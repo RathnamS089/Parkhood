@@ -16,7 +16,8 @@ Next.js 16 (App Router) · React 19 · TypeScript · Tailwind CSS 4 · Radix pri
 3. **Environment**: `cp .env.example .env.local` and fill in the three Supabase values. Everything else is optional for Phase 1.
 4. **Apply the database migrations**, either:
    - Supabase CLI: `npx supabase link --project-ref <ref>` then `npx supabase db push`, or
-   - Dashboard: open SQL Editor and run each file in `supabase/migrations/` in filename order.
+   - Dashboard (simplest): open SQL Editor, paste all of `supabase/setup/dev-reset-and-setup.sql` and run it once. It wipes the `public` schema first, so only use it on a project with no real data. It runs as one transaction and can be re-run safely. Rebuild it after changing migrations with `./scripts/build-setup-sql.sh`.
+   - Optional demo listings: run `supabase/seed.sql` the same way.
 5. **Auth settings** (Supabase → Authentication):
    - URL Configuration: Site URL `http://localhost:3000` (and your Vercel URL later); add `http://localhost:3000/auth/callback` and `https://<your-domain>/auth/callback` to Redirect URLs.
    - Email confirmations are on by default; leave them on.
