@@ -10,10 +10,10 @@ export const buttonVariants = cva(
     variants: {
       variant: {
         // Ink pill.
-        default: "bg-primary text-primary-foreground hover:-translate-y-0.5 active:translate-y-0",
+        default: "bg-primary text-primary-foreground shadow-[0_3px_0_var(--pop)] hover:-translate-y-0.5 hover:shadow-[0_5px_0_var(--pop)] active:translate-y-0.5 active:shadow-none",
         // Emerald ink with the navy plate that slips out on hover.
         accent: "pf-plate text-ink",
-        outline: "border-2 border-foreground bg-transparent hover:bg-foreground hover:text-background",
+        outline: "border-2 border-foreground bg-transparent hover:bg-foreground hover:text-background active:scale-[0.97]",
         ghost: "hover:bg-muted",
         destructive: "bg-destructive text-destructive-foreground hover:opacity-90",
         link: "pf-underline rounded-none px-0 text-foreground",

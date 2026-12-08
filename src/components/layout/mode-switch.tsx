@@ -2,6 +2,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Car, Home } from "lucide-react";
+import { motion } from "framer-motion";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import type { AppMode } from "@/types/db";
@@ -44,12 +45,15 @@ export function ModeSwitch({ mode, isHost }: { mode: AppMode; isHost: boolean })
           aria-checked={optimistic === value}
           onClick={() => switchTo(value)}
           className={cn(
-            "inline-flex h-8 items-center justify-center gap-1.5 rounded-full px-3 font-semibold transition-colors cursor-pointer",
-            optimistic === value ? "bg-primary text-primary-foreground" : "text-foreground hover:bg-muted",
+            "relative inline-flex h-8 items-center justify-center gap-1.5 rounded-full px-3 font-semibold transition-colors cursor-pointer active:scale-95",
+            optimistic === value ? "text-primary-foreground" : "text-foreground hover:text-accent-text",
           )}
         >
-          <Icon className="size-4" aria-hidden />
-          {label}
+          {optimistic === value && (
+            <motion.span layoutId="mode-pill" className="absolute inset-0 rounded-full bg-primary" transition={{ type: "spring", stiffness: 500, damping: 35 }} />
+          )}
+          <Icon className="relative size-4" aria-hidden />
+          <span className="relative">{label}</span>
         </button>
       ))}
     </div>

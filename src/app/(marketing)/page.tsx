@@ -4,6 +4,9 @@ import { Button } from "@/components/ui/button";
 import { Logo } from "@/components/layout/logo";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { StreetPoster } from "@/components/marketing/street-poster";
+import { MapPreview } from "@/components/marketing/map-preview";
+import { EveningTimeline } from "@/components/marketing/evening-timeline";
+import { Reveal } from "@/components/marketing/reveal";
 import { getSession } from "@/lib/auth";
 import { HeroSearch } from "./hero-search";
 
@@ -96,7 +99,7 @@ export default async function LandingPage() {
 
         {/* Problem */}
         <section className="mx-auto max-w-[1320px] px-5 py-16 sm:px-8">
-          <div className="grid gap-10 lg:grid-cols-2">
+          <Reveal className="grid gap-10 lg:grid-cols-2">
             <h2 className="font-display text-[clamp(2.8rem,6vw,5.2rem)] font-black leading-[0.88]">
               Drivers circle the block. <span className="text-deep dark:text-pop">Driveways sit empty.</span>
             </h2>
@@ -104,7 +107,16 @@ export default async function LandingPage() {
               <p>In busy neighbourhoods, finding a spot means circling, then parking where you shouldn't and risking a fine or a tow.</p>
               <p>Meanwhile, private spaces sit empty all day while their owners are at work. ParkFee matches the two: owners choose exactly when their space is bookable, and drivers only see spaces that are genuinely free and fit their vehicle.</p>
             </div>
-          </div>
+          </Reveal>
+        </section>
+
+        {/* Interactive search preview */}
+        <section className="mx-auto max-w-[1320px] px-5 pb-20 sm:px-8">
+          <Reveal>
+            <p className="font-mono text-[13px] text-muted-foreground">Try it</p>
+            <h2 className="mt-3 mb-8 font-display text-[clamp(2.8rem,6vw,5.2rem)] font-black leading-[0.88]">Only what's free, <span className="text-deep dark:text-pop">only what fits.</span></h2>
+          </Reveal>
+          <Reveal delay={0.1}><MapPreview /></Reveal>
         </section>
 
         {/* How it works: one evening */}
@@ -112,15 +124,7 @@ export default async function LandingPage() {
           <div className="mx-auto max-w-[1320px] px-5 sm:px-8">
             <p className="font-mono text-[13px] text-paper/60">One evening, start to finish</p>
             <h2 className="mt-3 font-display text-[clamp(2.8rem,6vw,5.2rem)] font-black leading-[0.88]">How ParkFee works.</h2>
-            <ol className="mt-12 grid gap-px overflow-hidden rounded-[22px] bg-paper/15 md:grid-cols-4">
-              {STEPS.map((s) => (
-                <li key={s.time} className="bg-night p-6">
-                  <p className="font-mono text-sm text-pop">{s.time}</p>
-                  <h3 className="mt-4 font-display text-3xl font-extrabold leading-none">{s.title}</h3>
-                  <p className="mt-3 text-sm leading-relaxed text-paper/75">{s.body}</p>
-                </li>
-              ))}
-            </ol>
+            <EveningTimeline steps={STEPS} />
           </div>
         </section>
 
@@ -137,7 +141,7 @@ export default async function LandingPage() {
               <p className="mt-2 max-w-md text-sm text-foreground/75">Earnings are settled to your bank through Razorpay after the booking completes.</p>
             </div>
           </div>
-          <div className="mx-auto w-full max-w-sm -rotate-[1.5deg]">
+          <Reveal className="mx-auto w-full max-w-sm -rotate-[1.5deg] transition-transform duration-500 hover:rotate-0">
             <div className="relative z-10 mx-[-10px] h-5 rounded-full bg-ink" aria-hidden />
             <div className="pf-zigzag -mt-2.5 bg-thermal px-7 pb-10 pt-8 font-mono text-[13px] text-ink shadow-[0_30px_60px_-30px_rgba(7,20,43,0.5)]">
               <p className="text-center font-display text-3xl font-black">ParkFee</p>
@@ -156,12 +160,12 @@ export default async function LandingPage() {
               <ReceiptLine label="ParkFee commission" value="₹15" />
               <p className="mt-6 text-center text-ink/60">Commission is 15% and set by the platform.</p>
             </div>
-          </div>
+          </Reveal>
         </section>
 
         {/* Ticket cards */}
         <section id="host" className="scroll-mt-10 mx-auto max-w-[1100px] space-y-5 px-5 pb-24 sm:px-8">
-          <div className="pf-ticket grid gap-6 rounded-[22px] bg-card p-7 sm:p-9 md:grid-cols-[1fr_auto]" style={{ ["--cut" as string]: "74%" }}>
+          <div className="pf-ticket transition-transform duration-500 hover:-translate-y-1 grid gap-6 rounded-[22px] bg-card p-7 sm:p-9 md:grid-cols-[1fr_auto]" style={{ ["--cut" as string]: "74%" }}>
             <div>
               <h2 className="font-display text-6xl font-black leading-none">Drivers</h2>
               <ul className="mt-6 grid gap-3 text-[15px] sm:grid-cols-2">
@@ -175,7 +179,7 @@ export default async function LandingPage() {
               <Button asChild variant="outline" size="lg"><Link href={start}>Find parking</Link></Button>
             </div>
           </div>
-          <div className="pf-ticket grid gap-6 rounded-[22px] bg-pop p-7 text-ink sm:p-9 md:grid-cols-[1fr_auto]" style={{ ["--cut" as string]: "74%" }}>
+          <div className="pf-ticket transition-transform duration-500 hover:-translate-y-1 grid gap-6 rounded-[22px] bg-pop p-7 text-ink sm:p-9 md:grid-cols-[1fr_auto]" style={{ ["--cut" as string]: "74%" }}>
             <div>
               <h2 className="font-display text-6xl font-black leading-none">Homeowners</h2>
               <ul className="mt-6 grid gap-3 text-[15px] sm:grid-cols-2">
@@ -200,8 +204,8 @@ export default async function LandingPage() {
             <h2 className="font-display text-[clamp(2.8rem,6vw,5.2rem)] font-black leading-[0.88]">House rules.</h2>
             <ol className="divide-y-2 divide-foreground/10">
               {RULES.map(([title, body], i) => (
-                <li key={title} className="grid grid-cols-[3rem_1fr] gap-4 py-6 first:pt-0">
-                  <span className="font-display text-4xl font-black leading-none text-deep dark:text-pop">{String(i + 1).padStart(2, "0")}</span>
+                <li key={title} className="group grid grid-cols-[3rem_1fr] gap-4 py-6 first:pt-0">
+                  <span className="font-display text-4xl font-black leading-none text-deep transition-transform duration-300 group-hover:-rotate-6 group-hover:scale-110 dark:text-pop">{String(i + 1).padStart(2, "0")}</span>
                   <div>
                     <h3 className="text-lg font-semibold">{title}</h3>
                     <p className="mt-1 text-foreground/75">{body}</p>

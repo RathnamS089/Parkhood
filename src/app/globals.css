@@ -191,6 +191,20 @@ body {
   transform: translate(1px, 1px);
 }
 
+/* Tactile card: lifts and casts a solid navy "plate" shadow on hover, presses down on click. */
+.pf-lift {
+  transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.pf-lift:hover,
+.pf-lift:focus-within {
+  transform: translate(-3px, -3px);
+  box-shadow: 6px 6px 0 var(--deep);
+}
+.pf-lift:active {
+  transform: translate(0, 0);
+  box-shadow: 2px 2px 0 var(--deep);
+}
+
 /* Hand-drawn underline that grows on hover. */
 .pf-underline {
   background: linear-gradient(currentColor, currentColor) left bottom / 0 2px no-repeat;

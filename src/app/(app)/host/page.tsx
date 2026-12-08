@@ -35,7 +35,7 @@ export default async function HostDashboard() {
       <div className="mb-6 grid gap-3 sm:grid-cols-3">
         {stats.map(({ label, value, Icon, href }) => (
           <Link key={label} href={href}>
-            <Card className="p-5 transition-transform hover:-translate-y-0.5">
+            <Card className="pf-lift p-5">
               <Icon className="size-5 text-accent-text" aria-hidden />
               <p className="mt-3 font-display text-5xl font-black leading-none">{value}</p>
               <p className="text-sm text-muted-foreground">{label}</p>
