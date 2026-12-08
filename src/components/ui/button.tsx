@@ -11,7 +11,7 @@ export const buttonVariants = cva(
       variant: {
         // Ink pill.
         default: "bg-primary text-primary-foreground hover:-translate-y-0.5 active:translate-y-0",
-        // Orange ink with the blue plate that slips out on hover.
+        // Emerald ink with the navy plate that slips out on hover.
         accent: "pf-plate text-ink",
         outline: "border-2 border-foreground bg-transparent hover:bg-foreground hover:text-background",
         ghost: "hover:bg-muted",

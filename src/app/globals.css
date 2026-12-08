@@ -3,61 +3,62 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 /*
- * ParkFee "riso poster" theme: every colour is an ink or the paper.
+ * ParkFee "riso poster" theme in navy and emerald: every colour is an ink or the paper.
  * Paper grain, halftone and the slipped-plate button are adapted from the
  * MIT-licensed Nightshift template (see THIRD_PARTY_NOTICES.md).
  */
 :root {
-  --paper: #e8ecec;
-  --ink: #151b5b;
-  --blue: #2c4be0;
-  --night: #0f1442;
-  --orange: #ff5a1f;
-  --sun: #ffc93c;
+  /* Inks */
+  --paper: #eef1ee;
+  --ink: #0b1f3f;     /* navy text */
+  --deep: #123f6e;    /* poster navy-blue */
+  --night: #07142b;
+  --pop: #12b886;     /* emerald */
+  --sun: #f6d365;
   --thermal: #fbfbf7;
 
   --background: var(--paper);
   --foreground: var(--ink);
-  --muted: #dde2e4;
-  --muted-foreground: #4c5285;
-  --card: #f4f5f2;
+  --muted: #e0e6e3;
+  --muted-foreground: #4a5a70;
+  --card: #f7f8f6;
   --card-foreground: var(--ink);
-  --border: #c9cfdc;
-  --input: #a9b0c8;
+  --border: #cbd5d1;
+  --input: #a6b3b9;
   --primary: var(--ink);
   --primary-foreground: var(--paper);
-  --accent: var(--orange);
+  --accent: var(--pop);
   --accent-foreground: var(--ink);
-  --accent-soft: #ffd9c8;
-  --accent-text: #c23d0c;
-  --plate: var(--blue);
+  --accent-soft: #c9f0e1;
+  --accent-text: #0a7a58;
+  --plate: var(--deep);
   --destructive: #c8261b;
   --destructive-foreground: #ffffff;
   --warning: #a86500;
-  --ring: var(--orange);
+  --ring: var(--pop);
   --radius: 1.1rem;
 }
 
 .dark {
   --background: var(--night);
-  --foreground: #e8ecec;
-  --muted: #1a2160;
-  --muted-foreground: #a9b0d8;
-  --card: #151b5b;
-  --card-foreground: #e8ecec;
-  --border: #2a3280;
-  --input: #3a4396;
-  --primary: #e8ecec;
+  --foreground: #e8eef0;
+  --muted: #10223f;
+  --muted-foreground: #9fb0c6;
+  --card: #0e2140;
+  --card-foreground: #e8eef0;
+  --border: #1f3557;
+  --input: #2e4a72;
+  --primary: #e8eef0;
   --primary-foreground: var(--night);
-  --accent: var(--orange);
+  --accent: var(--pop);
   --accent-foreground: var(--night);
-  --accent-soft: #3a2040;
-  --accent-text: #ff8a5c;
-  --plate: var(--blue);
+  --accent-soft: #0d3a33;
+  --accent-text: #3ddc97;
+  --plate: var(--deep);
   --destructive: #ff6b5e;
   --destructive-foreground: var(--night);
   --warning: var(--sun);
-  --ring: var(--orange);
+  --ring: var(--pop);
 }
 
 @theme inline {
@@ -82,9 +83,9 @@
   --color-ring: var(--ring);
   --color-paper: var(--paper);
   --color-ink: var(--ink);
-  --color-blue: var(--blue);
+  --color-deep: var(--deep);
   --color-night: var(--night);
-  --color-orange: var(--orange);
+  --color-pop: var(--pop);
   --color-sun: var(--sun);
   --color-thermal: var(--thermal);
   --radius-lg: var(--radius);
@@ -112,7 +113,7 @@ body {
 }
 
 ::selection {
-  background: var(--orange);
+  background: var(--pop);
   color: var(--ink);
 }
 
@@ -140,7 +141,7 @@ body {
 
 /* Paper grain over everything, so flat fills read as printed. */
 .pf-grain {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.08 0 0 0 0 0.1 0 0 0 0 0.35 0 0 0 .55 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.04 0 0 0 0 0.12 0 0 0 0 0.25 0 0 0 .55 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   opacity: 0.2;
 }
 .dark .pf-grain {
@@ -155,7 +156,7 @@ body {
   mix-blend-mode: multiply;
 }
 
-/* Slipped plate: a blue copy sits under the orange button and slides out on hover. */
+/* Slipped plate: a navy copy sits under the emerald button and slides out on hover. */
 .pf-plate {
   position: relative;
   isolation: isolate;
@@ -172,11 +173,11 @@ body {
 }
 .pf-plate::after {
   z-index: -1;
-  background: var(--orange);
+  background: var(--pop);
 }
 .pf-plate::before {
   z-index: -2;
-  background: var(--blue);
+  background: var(--deep);
 }
 .pf-plate:hover::before,
 .pf-plate:focus-visible::before {

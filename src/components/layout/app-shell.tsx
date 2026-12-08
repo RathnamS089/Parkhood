@@ -36,8 +36,8 @@ export function AppShell({
               <Link key={href} href={href} aria-current={isActive(href) ? "page" : undefined}
                 className={cn("relative px-3 py-2 text-[15px] font-medium", isActive(href) ? "text-foreground" : "text-muted-foreground hover:text-foreground")}>
                 <span className="relative z-10">{label}</span>
-                {isActive(href) && <span aria-hidden className="absolute inset-x-2 bottom-1.5 h-[9px] rounded-[2px] bg-orange pf-multiply dark:mix-blend-normal dark:opacity-70" />}
-                {href === "/notifications" && unread > 0 && <span className="relative z-10 ml-1 rounded-full bg-orange px-1.5 font-mono text-[10px] text-ink">{unread}</span>}
+                {isActive(href) && <span aria-hidden className="absolute inset-x-2 bottom-1.5 h-[9px] rounded-[2px] bg-pop pf-multiply dark:mix-blend-normal dark:opacity-70" />}
+                {href === "/notifications" && unread > 0 && <span className="relative z-10 ml-1 rounded-full bg-pop px-1.5 font-mono text-[10px] text-ink">{unread}</span>}
               </Link>
             ))}
             {isAdmin && (
@@ -69,7 +69,7 @@ export function AppShell({
               <li key={href}>
                 <Link href={href} aria-current={active ? "page" : undefined}
                   className={cn("relative flex flex-col items-center gap-1 py-2.5 text-[11px]", active ? "font-semibold" : "opacity-65")}>
-                  <span className={cn("grid h-7 w-12 place-items-center rounded-full transition-colors", active && "bg-orange text-ink")}>
+                  <span className={cn("grid h-7 w-12 place-items-center rounded-full transition-colors", active && "bg-pop text-ink")}>
                     <Icon className="size-5" aria-hidden />
                   </span>
                   {label}

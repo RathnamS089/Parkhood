@@ -6,7 +6,7 @@ export function Switch({ className, ...props }: React.ComponentProps<typeof Radi
   return (
     <RadixSwitch.Root
       className={cn(
-        "peer inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent bg-input transition-colors data-[state=checked]:bg-orange disabled:cursor-not-allowed disabled:opacity-50",
+        "peer inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent bg-input transition-colors data-[state=checked]:bg-pop disabled:cursor-not-allowed disabled:opacity-50",
         className,
       )}
       {...props}

@@ -54,7 +54,7 @@ export function StreetPoster() {
 
   return (
     <div
-      className="relative aspect-[4/5] w-full overflow-hidden rounded-[28px] bg-blue max-lg:aspect-[5/6]"
+      className="relative aspect-[4/5] w-full overflow-hidden rounded-[28px] bg-deep max-lg:aspect-[5/6]"
       onPointerMove={(e) => {
         const r = e.currentTarget.getBoundingClientRect();
         px.set((e.clientX - r.left) / r.width - 0.5);
@@ -72,9 +72,9 @@ export function StreetPoster() {
       ))}
 
       <motion.div aria-hidden className="absolute top-[9%] right-[12%] size-[30%]" style={{ x: moonX, y: moonY }}>
-        <div className="absolute inset-0 rounded-full bg-orange" />
+        <div className="absolute inset-0 rounded-full bg-pop" />
         <div className="pf-halftone pf-multiply absolute inset-0 rounded-full text-night/35" />
-        <div className="absolute top-[-14%] left-[32%] size-[86%] rounded-full bg-blue" />
+        <div className="absolute top-[-14%] left-[32%] size-[86%] rounded-full bg-deep" />
       </motion.div>
 
       <motion.div aria-hidden className="absolute bottom-0 left-1/2 aspect-[1200/420] w-[190%] -translate-x-1/2" style={{ x: streetX }}>
@@ -84,12 +84,12 @@ export function StreetPoster() {
               <rect x={h.x} y={H - h.h} width={h.w} height={h.h} fill="var(--night)" />
               {h.tank && <rect x={h.x + h.w - 46} y={H - h.h - 22} width={30} height={23} rx={4} fill="var(--night)" />}
               {h.windows.map((w, i) => (
-                <rect key={i} x={w.x} y={w.y} width={16} height={20} fill={w.on ? "var(--sun)" : "#1d2466"} />
+                <rect key={i} x={w.x} y={w.y} width={16} height={20} fill={w.on ? "var(--sun)" : "#16305a"} />
               ))}
             </g>
           ))}
-          {/* Your driveway: gate open, marked P, glowing orange. */}
-          <rect x={target.x + 14} y={H - 72} width={target.w - 28} height={72} fill="var(--orange)" />
+          {/* Your driveway: gate open, marked P, glowing emerald. */}
+          <rect x={target.x + 14} y={H - 72} width={target.w - 28} height={72} fill="var(--pop)" />
           <rect x={target.x + 14} y={H - 72} width={target.w - 28} height={72} className="pf-multiply" fill="url(#dots)" />
           <g transform={`translate(${target.x + target.w / 2 - 20} ${H - 64})`}>
             <rect width="40" height="40" rx="9" fill="var(--paper)" />

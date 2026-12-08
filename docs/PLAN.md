@@ -65,7 +65,7 @@ Price example (commission configurable in `platform_config.commission_bps`): par
 Legend: ✅ done · 🔜 next · ⏳ later
 
 ### Phase 1: Foundation ✅
-- Next.js 16 app, Tailwind 4 design tokens in a riso-poster style (paper, ink, blue, orange, sun; see THIRD_PARTY_NOTICES.md), light/dark/system theme saved to the profile
+- Next.js 16 app, Tailwind 4 design tokens in a riso-poster style in navy and emerald (see THIRD_PARTY_NOTICES.md), light/dark/system theme saved to the profile
 - Full database schema, RLS on every table, storage policies, exclusion constraint, state machine
 - Auth: email+password with verification, Google sign-in (flag), phone OTP (flag), forgot/reset password, PKCE callback, token-hash confirm, POST-only sign-out, safe `next` redirects
 - Onboarding with terms consent records, phone, first vehicle

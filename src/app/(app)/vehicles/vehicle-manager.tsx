@@ -66,7 +66,7 @@ export function VehicleManager({ initial }: { initial: Vehicle[] }) {
         {vehicles.map((v) => (
           <li key={v.id}>
             <Card className="flex items-center gap-4 p-4">
-              <div className="grid size-11 place-items-center rounded-full bg-sun text-ink">{v.vehicle_class === "two_wheeler" ? <Bike className="size-5" aria-hidden /> : <Car className="size-5" aria-hidden />}</div>
+              <div className="grid size-11 place-items-center rounded-full bg-accent-soft text-accent-text">{v.vehicle_class === "two_wheeler" ? <Bike className="size-5" aria-hidden /> : <Car className="size-5" aria-hidden />}</div>
               <div className="min-w-0 flex-1">
                 <p className="font-medium">{v.make_model}</p>
                 <p className="text-sm text-muted-foreground">{v.registration_number} · {VEHICLE_CLASS_LABELS[v.vehicle_class]}</p>

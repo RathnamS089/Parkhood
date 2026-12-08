@@ -81,8 +81,8 @@ export default async function LandingPage() {
               <h1 className="font-display text-[clamp(3.8rem,10.5vw,9.4rem)] font-black leading-[0.84]">
                 <span className="block">Park in a</span>
                 <span className="block">driveway,</span>
-                <span className="block text-blue dark:text-orange">not the</span>
-                <span className="block text-blue dark:text-orange">footpath.</span>
+                <span className="block text-deep dark:text-pop">not the</span>
+                <span className="block text-deep dark:text-pop">footpath.</span>
               </h1>
               <p className="mt-8 max-w-[34rem] text-[clamp(1.05rem,1.5vw,1.25rem)] leading-[1.5] text-foreground/80">
                 ParkFee lets homeowners rent out unused parking by the hour, day or month, and lets drivers book a guaranteed spot before they leave home.
@@ -98,7 +98,7 @@ export default async function LandingPage() {
         <section className="mx-auto max-w-[1320px] px-5 py-16 sm:px-8">
           <div className="grid gap-10 lg:grid-cols-2">
             <h2 className="font-display text-[clamp(2.8rem,6vw,5.2rem)] font-black leading-[0.88]">
-              Drivers circle the block. <span className="text-blue dark:text-orange">Driveways sit empty.</span>
+              Drivers circle the block. <span className="text-deep dark:text-pop">Driveways sit empty.</span>
             </h2>
             <div className="space-y-5 text-lg leading-relaxed text-foreground/80 lg:pt-3">
               <p>In busy neighbourhoods, finding a spot means circling, then parking where you shouldn't and risking a fine or a tow.</p>
@@ -115,7 +115,7 @@ export default async function LandingPage() {
             <ol className="mt-12 grid gap-px overflow-hidden rounded-[22px] bg-paper/15 md:grid-cols-4">
               {STEPS.map((s) => (
                 <li key={s.time} className="bg-night p-6">
-                  <p className="font-mono text-sm text-orange">{s.time}</p>
+                  <p className="font-mono text-sm text-pop">{s.time}</p>
                   <h3 className="mt-4 font-display text-3xl font-extrabold leading-none">{s.title}</h3>
                   <p className="mt-3 text-sm leading-relaxed text-paper/75">{s.body}</p>
                 </li>
@@ -139,7 +139,7 @@ export default async function LandingPage() {
           </div>
           <div className="mx-auto w-full max-w-sm -rotate-[1.5deg]">
             <div className="relative z-10 mx-[-10px] h-5 rounded-full bg-ink" aria-hidden />
-            <div className="pf-zigzag -mt-2.5 bg-thermal px-7 pb-10 pt-8 font-mono text-[13px] text-ink shadow-[0_30px_60px_-30px_rgba(15,20,66,0.5)]">
+            <div className="pf-zigzag -mt-2.5 bg-thermal px-7 pb-10 pt-8 font-mono text-[13px] text-ink shadow-[0_30px_60px_-30px_rgba(7,20,43,0.5)]">
               <p className="text-center font-display text-3xl font-black">ParkFee</p>
               <p className="mt-2 text-center text-ink/70">Example receipt</p>
               <p className="text-center text-ink/70">JP Nagar 6th Phase · Space A</p>
@@ -148,7 +148,7 @@ export default async function LandingPage() {
               <ReceiptLine label="Parking, 3 h" value="₹100" />
               <ReceiptLine label="Service fee" value="₹0" />
               <ReceiptLine label="Taxes" value="As shown" />
-              <div className="-mx-2 my-2 rounded-[4px] bg-orange px-2">
+              <div className="-mx-2 my-2 rounded-[4px] bg-pop px-2">
                 <ReceiptLine label="You pay" value="₹100" strong />
               </div>
               <div className="my-5 border-t-2 border-dashed border-ink/30" />
@@ -175,7 +175,7 @@ export default async function LandingPage() {
               <Button asChild variant="outline" size="lg"><Link href={start}>Find parking</Link></Button>
             </div>
           </div>
-          <div className="pf-ticket grid gap-6 rounded-[22px] bg-orange p-7 text-ink sm:p-9 md:grid-cols-[1fr_auto]" style={{ ["--cut" as string]: "74%" }}>
+          <div className="pf-ticket grid gap-6 rounded-[22px] bg-pop p-7 text-ink sm:p-9 md:grid-cols-[1fr_auto]" style={{ ["--cut" as string]: "74%" }}>
             <div>
               <h2 className="font-display text-6xl font-black leading-none">Homeowners</h2>
               <ul className="mt-6 grid gap-3 text-[15px] sm:grid-cols-2">
@@ -187,7 +187,7 @@ export default async function LandingPage() {
             <div className="flex flex-col justify-between gap-4 border-dashed border-ink/40 md:border-l-2 md:pl-9">
               <p className="font-mono text-xs text-ink/70">Your driveway<br />Weekdays 9 to 6</p>
               <Link href={session ? "/host/start" : "/signup?next=/host/start"}
-                className="inline-flex h-13 items-center justify-center gap-2 rounded-full border-2 border-ink px-7 font-semibold transition-colors hover:bg-ink hover:text-orange">
+                className="inline-flex h-13 items-center justify-center gap-2 rounded-full border-2 border-ink px-7 font-semibold transition-colors hover:bg-ink hover:text-pop">
                 Become a host <ArrowRight className="size-4" />
               </Link>
             </div>
@@ -201,7 +201,7 @@ export default async function LandingPage() {
             <ol className="divide-y-2 divide-foreground/10">
               {RULES.map(([title, body], i) => (
                 <li key={title} className="grid grid-cols-[3rem_1fr] gap-4 py-6 first:pt-0">
-                  <span className="font-display text-4xl font-black leading-none text-blue dark:text-orange">{String(i + 1).padStart(2, "0")}</span>
+                  <span className="font-display text-4xl font-black leading-none text-deep dark:text-pop">{String(i + 1).padStart(2, "0")}</span>
                   <div>
                     <h3 className="text-lg font-semibold">{title}</h3>
                     <p className="mt-1 text-foreground/75">{body}</p>
@@ -230,8 +230,8 @@ export default async function LandingPage() {
 
         {/* Final call */}
         <section className="px-5 pb-20 sm:px-8">
-          <div className="relative mx-auto max-w-[1320px] overflow-hidden rounded-[28px] bg-blue px-7 py-16 text-paper sm:px-14">
-            <div aria-hidden className="pf-halftone absolute -right-16 -top-16 size-72 rounded-full text-orange/80" />
+          <div className="relative mx-auto max-w-[1320px] overflow-hidden rounded-[28px] bg-deep px-7 py-16 text-paper sm:px-14">
+            <div aria-hidden className="pf-halftone absolute -right-16 -top-16 size-72 rounded-full text-pop/80" />
             <h2 className="relative max-w-3xl font-display text-[clamp(2.8rem,7vw,6rem)] font-black leading-[0.86]">
               Your driveway is empty from 9 to 6.
             </h2>

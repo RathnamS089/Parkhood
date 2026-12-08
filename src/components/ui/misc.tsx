@@ -8,10 +8,10 @@ export function Badge({
 }: React.HTMLAttributes<HTMLSpanElement> & { tone?: "neutral" | "success" | "warning" | "danger" | "demo" }) {
   const tones = {
     neutral: "bg-muted text-foreground/80",
-    success: "bg-sun text-ink",
+    success: "bg-accent-soft text-accent-text",
     warning: "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300",
     danger: "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300",
-    demo: "bg-blue text-paper",
+    demo: "bg-deep text-paper",
   } as const;
   return (
     <span
