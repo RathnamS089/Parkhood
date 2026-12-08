@@ -13,7 +13,7 @@ export default async function SignupPage({ searchParams }: PageProps<"/signup">)
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Create your ParkFee account</h1>
+        <h1 className="font-display text-5xl font-black leading-[0.9]">Create your ParkFee account</h1>
         <p className="mt-1 text-sm text-muted-foreground">One account to park and to host. You can switch modes any time.</p>
       </div>
       <SignupForm next={next} googleEnabled={features.googleAuth} />

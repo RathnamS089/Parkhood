@@ -27,13 +27,13 @@ export function NotificationList({ items }: { items: Item[] }) {
       <ul className="space-y-2">
         {list.map((n) => (
           <li key={n.id}>
-            <Card className={cn("p-4", !n.read_at && "border-accent/40 bg-accent-soft/40")}>
+            <Card className={cn("p-4", !n.read_at && "ring-2 ring-orange")}>
               <div className="flex justify-between gap-3">
                 <p className="font-medium">{n.title}</p>
                 <time className="shrink-0 text-xs text-muted-foreground">{formatIST(n.created_at)}</time>
               </div>
               <p className="mt-1 text-sm text-muted-foreground">{n.body}</p>
-              {n.link && <Link href={n.link} className="mt-2 inline-block text-sm font-medium text-accent">View</Link>}
+              {n.link && <Link href={n.link} className="mt-2 inline-block text-sm font-medium text-accent-text">View</Link>}
             </Card>
           </li>
         ))}

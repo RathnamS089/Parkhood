@@ -32,7 +32,7 @@ export function ModeSwitch({ mode, isHost }: { mode: AppMode; isHost: boolean })
   }
 
   return (
-    <div role="radiogroup" aria-label="App mode" className="relative grid grid-cols-2 rounded-full border bg-muted p-0.5 text-sm" aria-busy={pending}>
+    <div role="radiogroup" aria-label="App mode" className="relative grid grid-cols-2 rounded-full border-2 border-foreground p-1 text-sm" aria-busy={pending}>
       {([
         ["driver", "Driver", Car],
         ["host", "Host", Home],
@@ -44,8 +44,8 @@ export function ModeSwitch({ mode, isHost }: { mode: AppMode; isHost: boolean })
           aria-checked={optimistic === value}
           onClick={() => switchTo(value)}
           className={cn(
-            "inline-flex h-8 items-center justify-center gap-1.5 rounded-full px-3 font-medium transition-colors cursor-pointer",
-            optimistic === value ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
+            "inline-flex h-8 items-center justify-center gap-1.5 rounded-full px-3 font-semibold transition-colors cursor-pointer",
+            optimistic === value ? "bg-primary text-primary-foreground" : "text-foreground hover:bg-muted",
           )}
         >
           <Icon className="size-4" aria-hidden />

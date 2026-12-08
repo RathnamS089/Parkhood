@@ -47,7 +47,7 @@ export function OnboardingForm({ defaultName, defaultPhone }: { defaultName: str
   return (
     <form onSubmit={onSubmit} className="space-y-8" noValidate>
       <section className="space-y-4">
-        <h2 className="font-semibold">About you</h2>
+        <h2 className="font-display text-3xl font-extrabold leading-none">About you</h2>
         <Field label="Full name" htmlFor="full_name" error={errors.full_name}>
           <Input id="full_name" name="full_name" autoComplete="name" defaultValue={defaultName} required />
         </Field>
@@ -58,7 +58,7 @@ export function OnboardingForm({ defaultName, defaultPhone }: { defaultName: str
 
       <section className="space-y-4">
         <div className="flex items-center justify-between">
-          <h2 className="font-semibold">Your vehicle</h2>
+          <h2 className="font-display text-3xl font-extrabold leading-none">Your vehicle</h2>
           <button type="button" className="text-sm text-muted-foreground underline cursor-pointer" onClick={() => setAddVehicle((v) => !v)}>
             {addVehicle ? "I'll add it later" : "Add a vehicle"}
           </button>

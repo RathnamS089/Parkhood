@@ -5,24 +5,27 @@ import { Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-colors disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0 cursor-pointer",
+  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-full text-sm font-semibold transition-[transform,background-color,color,opacity] disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0 cursor-pointer",
   {
     variants: {
       variant: {
-        default: "bg-primary text-primary-foreground hover:opacity-90",
-        accent: "bg-accent text-accent-foreground hover:opacity-90",
-        outline: "border border-input bg-background hover:bg-muted",
+        // Ink pill.
+        default: "bg-primary text-primary-foreground hover:-translate-y-0.5 active:translate-y-0",
+        // Orange ink with the blue plate that slips out on hover.
+        accent: "pf-plate text-ink",
+        outline: "border-2 border-foreground bg-transparent hover:bg-foreground hover:text-background",
         ghost: "hover:bg-muted",
         destructive: "bg-destructive text-destructive-foreground hover:opacity-90",
-        link: "text-accent underline-offset-4 hover:underline px-0",
+        link: "pf-underline rounded-none px-0 text-foreground",
       },
       size: {
-        default: "h-11 px-4",
-        sm: "h-9 px-3",
-        lg: "h-12 px-6 text-base",
+        default: "h-11 px-5",
+        sm: "h-9 px-4",
+        lg: "h-13 px-7 text-base",
         icon: "size-10",
       },
     },
+    compoundVariants: [{ variant: "link", className: "h-auto" }],
     defaultVariants: { variant: "default", size: "default" },
   },
 );

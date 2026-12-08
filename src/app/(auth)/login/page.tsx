@@ -14,7 +14,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Sign in</h1>
+        <h1 className="font-display text-5xl font-black leading-[0.9]">Sign in</h1>
         <p className="mt-1 text-sm text-muted-foreground">Find parking or manage your space.</p>
       </div>
       {sp.error === "auth" && <Notice tone="danger" title="That sign-in link is invalid or has expired." />}

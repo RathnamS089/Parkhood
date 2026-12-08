@@ -89,7 +89,7 @@ export function SignupForm({ next, googleEnabled }: { next: string; googleEnable
         {errors.form && <p role="alert" className="text-sm text-destructive">{errors.form}</p>}
         <Button type="submit" className="w-full" loading={loading}>Create account</Button>
         <p className="text-center text-sm text-muted-foreground">
-          Already have an account? <Link href={`/login?next=${encodeURIComponent(next)}`} className="font-medium text-accent">Sign in</Link>
+          Already have an account? <Link href={`/login?next=${encodeURIComponent(next)}`} className="font-medium text-accent-text">Sign in</Link>
         </p>
       </form>
     </div>

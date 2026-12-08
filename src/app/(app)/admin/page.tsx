@@ -36,7 +36,7 @@ export default async function AdminPage() {
       <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-3">
         {stats.map(([label, value]) => (
           <Card key={label} className="p-4">
-            <p className="text-2xl font-semibold tabular-nums">{value}</p>
+            <p className="font-display text-5xl font-black leading-none">{value}</p>
             <p className="text-sm text-muted-foreground">{label}</p>
           </Card>
         ))}

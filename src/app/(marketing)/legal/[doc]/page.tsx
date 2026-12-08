@@ -22,7 +22,7 @@ export default async function LegalPage({ params }: PageProps<"/legal/[doc]">) {
     <div className="mx-auto max-w-2xl px-5 py-8">
       <Logo />
       <main id="main" className="mt-8">
-        <h1 className="text-3xl font-semibold tracking-tight">{d.title}</h1>
+        <h1 className="font-display text-5xl font-black leading-[0.9]">{d.title}</h1>
         <p className="mt-1 text-sm text-muted-foreground">Version {LEGAL_VERSION}</p>
         <div className="my-6"><Notice tone="warning" title="Pilot draft">This document is a working draft for the ParkFee pilot and is pending legal review.</Notice></div>
         <div className="space-y-6">

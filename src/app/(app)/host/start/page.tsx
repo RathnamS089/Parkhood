@@ -24,7 +24,7 @@ export default async function BecomeHostPage() {
       <div className="mb-8 grid gap-3 sm:grid-cols-2">
         {POINTS.map(({ Icon, title, body }) => (
           <Card key={title} className="p-4">
-            <Icon className="mb-2 size-5 text-accent" aria-hidden />
+            <Icon className="mb-2 size-5 text-accent-text" aria-hidden />
             <p className="font-medium">{title}</p>
             <p className="mt-1 text-sm text-muted-foreground">{body}</p>
           </Card>

@@ -29,7 +29,7 @@ export function ThemeToggle({ persist = false, showLabels = false }: { persist?:
   }
 
   return (
-    <div role="radiogroup" aria-label="Theme" className="inline-flex rounded-md border p-0.5">
+    <div role="radiogroup" aria-label="Theme" className="inline-flex rounded-full border-2 border-foreground p-0.5">
       {OPTIONS.map(({ value, label, Icon }) => (
         <button
           key={value}
@@ -39,8 +39,8 @@ export function ThemeToggle({ persist = false, showLabels = false }: { persist?:
           aria-label={label}
           onClick={() => choose(value)}
           className={cn(
-            "inline-flex h-8 items-center gap-1.5 rounded-[calc(var(--radius)-6px)] px-2 text-xs cursor-pointer",
-            current === value ? "bg-muted font-medium" : "text-muted-foreground hover:text-foreground",
+            "inline-flex h-8 items-center gap-1.5 rounded-full px-2.5 text-xs font-semibold cursor-pointer",
+            current === value ? "bg-primary text-primary-foreground" : "text-foreground/70 hover:text-foreground",
           )}
         >
           <Icon className="size-4" aria-hidden />

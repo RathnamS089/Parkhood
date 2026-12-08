@@ -27,7 +27,7 @@ export default function ForgotPasswordPage() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-semibold tracking-tight">Reset your password</h1>
+      <h1 className="font-display text-5xl font-black leading-[0.9]">Reset your password</h1>
       {sent ? (
         <Notice title="Check your email">If an account exists for that address, a reset link is on its way.</Notice>
       ) : (

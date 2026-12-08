@@ -5,7 +5,7 @@ export function Input({ className, ...props }: React.InputHTMLAttributes<HTMLInp
   return (
     <input
       className={cn(
-        "flex h-11 w-full rounded-md border border-input bg-background px-3 text-base sm:text-sm placeholder:text-muted-foreground disabled:opacity-50 aria-[invalid=true]:border-destructive",
+        "flex h-12 w-full rounded-md border-2 border-input bg-card px-4 transition-colors focus:border-foreground text-base sm:text-sm placeholder:text-muted-foreground disabled:opacity-50 aria-[invalid=true]:border-destructive",
         className,
       )}
       {...props}
@@ -16,14 +16,14 @@ export function Input({ className, ...props }: React.InputHTMLAttributes<HTMLInp
 export function Select({ className, ...props }: React.SelectHTMLAttributes<HTMLSelectElement>) {
   return (
     <select
-      className={cn("flex h-11 w-full rounded-md border border-input bg-background px-3 text-base sm:text-sm", className)}
+      className={cn("flex h-12 w-full rounded-md border-2 border-input bg-card px-4 transition-colors focus:border-foreground text-base sm:text-sm", className)}
       {...props}
     />
   );
 }
 
 export function Label({ className, ...props }: React.LabelHTMLAttributes<HTMLLabelElement>) {
-  return <label className={cn("text-sm font-medium leading-none", className)} {...props} />;
+  return <label className={cn("text-sm font-semibold leading-none", className)} {...props} />;
 }
 
 export function Field({

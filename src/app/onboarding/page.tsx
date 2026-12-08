@@ -13,7 +13,7 @@ export default async function OnboardingPage() {
     <div className="min-h-dvh">
       <header className="mx-auto max-w-xl px-5 pt-6"><Logo /></header>
       <main id="main" className="mx-auto max-w-xl px-5 py-8">
-        <h1 className="text-2xl font-semibold tracking-tight">Welcome to ParkFee</h1>
+        <h1 className="font-display text-5xl font-black leading-[0.9]">Welcome to ParkFee</h1>
         <p className="mt-1 mb-8 text-sm text-muted-foreground">A few details so hosts know who is arriving and spaces can be matched to your vehicle.</p>
         <OnboardingForm defaultName={s.profile.full_name ?? ""} defaultPhone={s.profile.phone?.replace("+91", "") ?? ""} />
       </main>

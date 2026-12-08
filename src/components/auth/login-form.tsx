@@ -68,7 +68,7 @@ export function LoginForm({ next, googleEnabled, phoneEnabled }: { next: string;
           <Button type="submit" className="w-full" loading={loading}>Sign in</Button>
           <div className="flex justify-between text-sm">
             <Link href="/forgot-password" className="text-muted-foreground hover:text-foreground">Forgot password?</Link>
-            <Link href={`/signup?next=${encodeURIComponent(next)}`} className="font-medium text-accent">Create account</Link>
+            <Link href={`/signup?next=${encodeURIComponent(next)}`} className="font-medium text-accent-text">Create account</Link>
           </div>
         </form>
       )}

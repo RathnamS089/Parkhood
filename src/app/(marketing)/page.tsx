@@ -1,16 +1,32 @@
 import Link from "next/link";
-import { ArrowRight, BadgeCheck, CalendarClock, Car, Clock, Home, KeyRound, Lock, MapPin, Navigation, ShieldCheck, Wallet } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Logo } from "@/components/layout/logo";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
+import { StreetPoster } from "@/components/marketing/street-poster";
 import { getSession } from "@/lib/auth";
 import { HeroSearch } from "./hero-search";
 
+const NAV = [
+  { href: "#how", label: "How it works" },
+  { href: "#receipt", label: "Pricing" },
+  { href: "#host", label: "Hosting" },
+  { href: "#faq", label: "FAQ" },
+];
+
+// An example evening, to show the flow. Times are illustrative.
 const STEPS = [
-  { Icon: MapPin, title: "Search where you're going", body: "Enter a metro station, hospital, office or address. We show spaces by walking distance from your destination, not just from you." },
-  { Icon: CalendarClock, title: "Book a time that's really free", body: "Availability is checked on the server and the space is held while you pay, so two people can never book the same slot." },
-  { Icon: Navigation, title: "Navigate, check in, park", body: "After payment you get the exact address, directions and entry steps. Check in with a code or QR at the gate." },
+  { time: "18:40", title: "Search where you're going", body: "Type a metro station, hospital, office or address. Spaces are sorted by walking distance from your destination, not from you." },
+  { time: "18:42", title: "Book a slot that's really free", body: "Availability is checked on the server and the space is held while you pay, so two people can never book the same slot." },
+  { time: "19:05", title: "Navigate, check in, park", body: "After payment you get the exact address, directions and entry steps. Check in at the gate with a one-time code or QR." },
+  { time: "21:00", title: "Check out, get a receipt", body: "Leave when your time is up, or extend from your phone if the space is still free. Then rate each other." },
+];
+
+const RULES = [
+  ["Every space is reviewed.", "Our team checks each listing and the host's permission to rent it before it can be booked. Nothing is marked verified unless it was."],
+  ["Addresses stay private.", "Drivers see an approximate area until they have paid. Entry instructions are shared only for confirmed bookings."],
+  ["Reviews come from real bookings.", "You can only rate a space or a driver after a completed booking."],
+  ["No clamps, no towing.", "Overstays are handled through the disclosed policy and support, never by locking anyone's car."],
 ];
 
 const FAQ = [
@@ -20,132 +36,223 @@ const FAQ = [
   ["How are payments handled?", "Through Razorpay (UPI, cards, net banking). ParkFee never stores your card details."],
 ];
 
+function ReceiptLine({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
+  return (
+    <div className={`flex items-baseline gap-2 py-1.5 ${strong ? "font-semibold" : ""}`}>
+      <span>{label}</span>
+      <span aria-hidden className="flex-1 translate-y-[-3px] border-b-2 border-dotted border-ink/25" />
+      <span className="tabular-nums">{value}</span>
+    </div>
+  );
+}
+
 export default async function LandingPage() {
   const session = await getSession();
+  const start = session ? "/explore" : "/signup";
   return (
-    <div className="flex min-h-dvh flex-col">
-      <header className="mx-auto flex w-full max-w-6xl items-center justify-between px-5 py-4">
+    <div className="relative flex min-h-dvh flex-col overflow-x-clip">
+      <header className="mx-auto flex h-20 w-full max-w-[1320px] items-center justify-between px-5 sm:px-8">
         <Logo />
-        <nav className="flex items-center gap-2">
-          <div className="hidden sm:block"><ThemeToggle /></div>
-          {session ? (
-            <Button asChild size="sm"><Link href="/explore">Open app</Link></Button>
-          ) : (
-            <>
-              <Button asChild variant="ghost" size="sm"><Link href="/login">Sign in</Link></Button>
-              <Button asChild size="sm"><Link href="/signup">Get started</Link></Button>
-            </>
-          )}
+        <nav aria-label="Main" className="hidden md:block">
+          <ul className="flex items-center">
+            {NAV.map((l) => (
+              <li key={l.href}>
+                <a href={l.href} className="pf-underline mx-3 py-1 text-[15px] font-medium">{l.label}</a>
+              </li>
+            ))}
+          </ul>
         </nav>
+        <div className="flex items-center gap-4">
+          <div className="hidden lg:block"><ThemeToggle /></div>
+          {session ? (
+            <Link href="/explore" className="pf-underline text-[15px] font-semibold">Open app</Link>
+          ) : (
+            <Link href="/login" className="pf-underline text-[15px] font-semibold">Sign in</Link>
+          )}
+        </div>
       </header>
 
       <main id="main" className="flex-1">
-        <section className="mx-auto max-w-6xl px-5 pb-16 pt-10 md:pt-20">
-          <p className="mb-4 inline-flex items-center gap-2 rounded-full bg-accent-soft px-3 py-1 text-xs font-medium text-accent">
-            Launching in JP Nagar, Bengaluru
-          </p>
-          <h1 className="max-w-3xl text-4xl font-semibold tracking-tight md:text-6xl">
-            Park in someone's empty driveway, <span className="text-accent">not on the footpath.</span>
-          </h1>
-          <p className="mt-5 max-w-xl text-lg text-muted-foreground">
-            ParkFee lets homeowners rent out unused parking by the hour, day or month, and lets drivers book a guaranteed spot before they leave.
-          </p>
-          <div className="mt-8 max-w-xl"><HeroSearch signedIn={!!session} /></div>
+        {/* Hero */}
+        <section className="pb-16 pt-6 sm:pt-10 lg:pb-24">
+          <div className="mx-auto grid max-w-[1320px] items-end gap-12 px-5 sm:px-8 lg:grid-cols-[1.05fr_1fr] lg:gap-14">
+            <div className="lg:pb-6">
+              <p className="mb-5 font-mono text-[13px] text-muted-foreground">Pilot: JP Nagar, Bengaluru</p>
+              <h1 className="font-display text-[clamp(3.8rem,10.5vw,9.4rem)] font-black leading-[0.84]">
+                <span className="block">Park in a</span>
+                <span className="block">driveway,</span>
+                <span className="block text-blue dark:text-orange">not the</span>
+                <span className="block text-blue dark:text-orange">footpath.</span>
+              </h1>
+              <p className="mt-8 max-w-[34rem] text-[clamp(1.05rem,1.5vw,1.25rem)] leading-[1.5] text-foreground/80">
+                ParkFee lets homeowners rent out unused parking by the hour, day or month, and lets drivers book a guaranteed spot before they leave home.
+              </p>
+              <div className="mt-8 max-w-xl"><HeroSearch signedIn={!!session} /></div>
+              <p className="mt-6 font-mono text-[13px] text-muted-foreground">Hourly · daily · weekly · monthly</p>
+            </div>
+            <StreetPoster />
+          </div>
         </section>
 
-        <section className="border-y bg-muted/50">
-          <div className="mx-auto grid max-w-6xl gap-8 px-5 py-14 md:grid-cols-2">
-            <div>
-              <h2 className="text-2xl font-semibold tracking-tight">The parking problem</h2>
-              <p className="mt-3 text-muted-foreground">
-                In busy neighbourhoods, drivers circle for 15 minutes, then park where they shouldn't and risk a fine or a tow. Meanwhile,
-                thousands of private spaces sit empty all day while their owners are at work.
-              </p>
-            </div>
-            <div>
-              <h2 className="text-2xl font-semibold tracking-tight">The fix</h2>
-              <p className="mt-3 text-muted-foreground">
-                Match the two. Owners choose exactly when their space is bookable. Drivers see only spaces that are genuinely free and fit their vehicle.
-              </p>
+        {/* Problem */}
+        <section className="mx-auto max-w-[1320px] px-5 py-16 sm:px-8">
+          <div className="grid gap-10 lg:grid-cols-2">
+            <h2 className="font-display text-[clamp(2.8rem,6vw,5.2rem)] font-black leading-[0.88]">
+              Drivers circle the block. <span className="text-blue dark:text-orange">Driveways sit empty.</span>
+            </h2>
+            <div className="space-y-5 text-lg leading-relaxed text-foreground/80 lg:pt-3">
+              <p>In busy neighbourhoods, finding a spot means circling, then parking where you shouldn't and risking a fine or a tow.</p>
+              <p>Meanwhile, private spaces sit empty all day while their owners are at work. ParkFee matches the two: owners choose exactly when their space is bookable, and drivers only see spaces that are genuinely free and fit their vehicle.</p>
             </div>
           </div>
         </section>
 
-        <section className="mx-auto max-w-6xl px-5 py-16">
-          <h2 className="text-2xl font-semibold tracking-tight">How ParkFee works</h2>
-          <ol className="mt-8 grid gap-4 md:grid-cols-3">
-            {STEPS.map(({ Icon, title, body }, i) => (
-              <li key={title}>
-                <Card className="h-full p-5">
-                  <div className="flex items-center gap-3">
-                    <span className="grid size-9 place-items-center rounded-full bg-primary text-sm font-semibold text-primary-foreground">{i + 1}</span>
-                    <Icon className="size-5 text-accent" aria-hidden />
+        {/* How it works: one evening */}
+        <section id="how" className="scroll-mt-10 bg-night py-20 text-paper">
+          <div className="mx-auto max-w-[1320px] px-5 sm:px-8">
+            <p className="font-mono text-[13px] text-paper/60">One evening, start to finish</p>
+            <h2 className="mt-3 font-display text-[clamp(2.8rem,6vw,5.2rem)] font-black leading-[0.88]">How ParkFee works.</h2>
+            <ol className="mt-12 grid gap-px overflow-hidden rounded-[22px] bg-paper/15 md:grid-cols-4">
+              {STEPS.map((s) => (
+                <li key={s.time} className="bg-night p-6">
+                  <p className="font-mono text-sm text-orange">{s.time}</p>
+                  <h3 className="mt-4 font-display text-3xl font-extrabold leading-none">{s.title}</h3>
+                  <p className="mt-3 text-sm leading-relaxed text-paper/75">{s.body}</p>
+                </li>
+              ))}
+            </ol>
+          </div>
+        </section>
+
+        {/* Receipt */}
+        <section id="receipt" className="scroll-mt-10 mx-auto grid max-w-[1320px] items-center gap-12 px-5 py-24 sm:px-8 lg:grid-cols-[1.1fr_0.9fr]">
+          <div>
+            <h2 className="font-display text-[clamp(2.8rem,6vw,5.2rem)] font-black leading-[0.88]">Every booking, <br />one honest receipt.</h2>
+            <p className="mt-6 max-w-xl text-lg leading-relaxed text-foreground/80">
+              You see every fee and tax before you pay. Hosts see exactly what they earn. ParkFee keeps a commission from the host's side, set openly by the platform.
+            </p>
+            <div className="mt-8 border-t-2 border-foreground pt-6">
+              <p className="font-mono text-xs text-muted-foreground">Host's view</p>
+              <p className="mt-2 font-display text-3xl font-extrabold leading-none">₹100 booked, ₹85 to you.</p>
+              <p className="mt-2 max-w-md text-sm text-foreground/75">Earnings are settled to your bank through Razorpay after the booking completes.</p>
+            </div>
+          </div>
+          <div className="mx-auto w-full max-w-sm -rotate-[1.5deg]">
+            <div className="relative z-10 mx-[-10px] h-5 rounded-full bg-ink" aria-hidden />
+            <div className="pf-zigzag -mt-2.5 bg-thermal px-7 pb-10 pt-8 font-mono text-[13px] text-ink shadow-[0_30px_60px_-30px_rgba(15,20,66,0.5)]">
+              <p className="text-center font-display text-3xl font-black">ParkFee</p>
+              <p className="mt-2 text-center text-ink/70">Example receipt</p>
+              <p className="text-center text-ink/70">JP Nagar 6th Phase · Space A</p>
+              <p className="text-center text-ink/70">Fri 18:00 to 21:00 IST</p>
+              <div className="my-5 border-t-2 border-dashed border-ink/30" />
+              <ReceiptLine label="Parking, 3 h" value="₹100" />
+              <ReceiptLine label="Service fee" value="₹0" />
+              <ReceiptLine label="Taxes" value="As shown" />
+              <div className="-mx-2 my-2 rounded-[4px] bg-orange px-2">
+                <ReceiptLine label="You pay" value="₹100" strong />
+              </div>
+              <div className="my-5 border-t-2 border-dashed border-ink/30" />
+              <ReceiptLine label="Host receives" value="₹85" />
+              <ReceiptLine label="ParkFee commission" value="₹15" />
+              <p className="mt-6 text-center text-ink/60">Commission is 15% and set by the platform.</p>
+            </div>
+          </div>
+        </section>
+
+        {/* Ticket cards */}
+        <section id="host" className="scroll-mt-10 mx-auto max-w-[1100px] space-y-5 px-5 pb-24 sm:px-8">
+          <div className="pf-ticket grid gap-6 rounded-[22px] bg-card p-7 sm:p-9 md:grid-cols-[1fr_auto]" style={{ ["--cut" as string]: "74%" }}>
+            <div>
+              <h2 className="font-display text-6xl font-black leading-none">Drivers</h2>
+              <ul className="mt-6 grid gap-3 text-[15px] sm:grid-cols-2">
+                {["Hourly to monthly bookings", "Only spaces your vehicle fits", "Full price before you pay", "Directions to the gate"].map((t) => (
+                  <li key={t} className="flex items-center gap-3"><span aria-hidden className="size-2 rounded-[2px] bg-foreground/70" />{t}</li>
+                ))}
+              </ul>
+            </div>
+            <div className="flex flex-col justify-between gap-4 border-dashed border-foreground/30 md:border-l-2 md:pl-9">
+              <p className="font-mono text-xs text-muted-foreground">Admit one vehicle<br />Any time it's free</p>
+              <Button asChild variant="outline" size="lg"><Link href={start}>Find parking</Link></Button>
+            </div>
+          </div>
+          <div className="pf-ticket grid gap-6 rounded-[22px] bg-orange p-7 text-ink sm:p-9 md:grid-cols-[1fr_auto]" style={{ ["--cut" as string]: "74%" }}>
+            <div>
+              <h2 className="font-display text-6xl font-black leading-none">Homeowners</h2>
+              <ul className="mt-6 grid gap-3 text-[15px] sm:grid-cols-2">
+                {["Bookable only when you're away", "Address shared only after payment", "Check drivers in with a code or QR", "You approve every price change"].map((t) => (
+                  <li key={t} className="flex items-center gap-3"><span aria-hidden className="size-2 rounded-[2px] bg-ink/70" />{t}</li>
+                ))}
+              </ul>
+            </div>
+            <div className="flex flex-col justify-between gap-4 border-dashed border-ink/40 md:border-l-2 md:pl-9">
+              <p className="font-mono text-xs text-ink/70">Your driveway<br />Weekdays 9 to 6</p>
+              <Link href={session ? "/host/start" : "/signup?next=/host/start"}
+                className="inline-flex h-13 items-center justify-center gap-2 rounded-full border-2 border-ink px-7 font-semibold transition-colors hover:bg-ink hover:text-orange">
+                Become a host <ArrowRight className="size-4" />
+              </Link>
+            </div>
+          </div>
+        </section>
+
+        {/* House rules */}
+        <section className="border-y-2 border-foreground/10">
+          <div className="mx-auto grid max-w-[1320px] gap-12 px-5 py-20 sm:px-8 lg:grid-cols-[0.8fr_1.2fr]">
+            <h2 className="font-display text-[clamp(2.8rem,6vw,5.2rem)] font-black leading-[0.88]">House rules.</h2>
+            <ol className="divide-y-2 divide-foreground/10">
+              {RULES.map(([title, body], i) => (
+                <li key={title} className="grid grid-cols-[3rem_1fr] gap-4 py-6 first:pt-0">
+                  <span className="font-display text-4xl font-black leading-none text-blue dark:text-orange">{String(i + 1).padStart(2, "0")}</span>
+                  <div>
+                    <h3 className="text-lg font-semibold">{title}</h3>
+                    <p className="mt-1 text-foreground/75">{body}</p>
                   </div>
-                  <h3 className="mt-4 font-semibold">{title}</h3>
-                  <p className="mt-1 text-sm text-muted-foreground">{body}</p>
-                </Card>
-              </li>
-            ))}
-          </ol>
-        </section>
-
-        <section className="mx-auto grid max-w-6xl gap-4 px-5 pb-16 md:grid-cols-2">
-          <Card className="p-6">
-            <Car className="size-6 text-accent" aria-hidden />
-            <h2 className="mt-3 text-xl font-semibold">For drivers</h2>
-            <ul className="mt-3 space-y-2 text-sm text-muted-foreground">
-              <li className="flex gap-2"><Clock className="size-4 shrink-0 translate-y-0.5" aria-hidden />Hourly, daily, weekly or monthly bookings</li>
-              <li className="flex gap-2"><BadgeCheck className="size-4 shrink-0 translate-y-0.5" aria-hidden />Only spaces your vehicle fits, with real dimensions</li>
-              <li className="flex gap-2"><Wallet className="size-4 shrink-0 translate-y-0.5" aria-hidden />Full price breakdown before you pay</li>
-            </ul>
-          </Card>
-          <Card className="p-6" id="host">
-            <Home className="size-6 text-accent" aria-hidden />
-            <h2 className="mt-3 text-xl font-semibold">For homeowners</h2>
-            <ul className="mt-3 space-y-2 text-sm text-muted-foreground">
-              <li className="flex gap-2"><CalendarClock className="size-4 shrink-0 translate-y-0.5" aria-hidden />Bookable only when you're away, on a weekly schedule</li>
-              <li className="flex gap-2"><Lock className="size-4 shrink-0 translate-y-0.5" aria-hidden />Address shared only with paid, confirmed drivers</li>
-              <li className="flex gap-2"><KeyRound className="size-4 shrink-0 translate-y-0.5" aria-hidden />Check drivers in with a one-time code or QR</li>
-            </ul>
-            <Button asChild variant="accent" className="mt-5">
-              <Link href={session ? "/host/start" : "/signup?next=/host/start"}>Become a host <ArrowRight /></Link>
-            </Button>
-          </Card>
-        </section>
-
-        <section className="border-y bg-muted/50">
-          <div className="mx-auto max-w-6xl px-5 py-14">
-            <div className="flex items-center gap-2"><ShieldCheck className="size-6 text-accent" aria-hidden /><h2 className="text-2xl font-semibold tracking-tight">Safety and trust</h2></div>
-            <div className="mt-6 grid gap-6 text-sm text-muted-foreground md:grid-cols-3">
-              <p><strong className="text-foreground">Reviewed listings.</strong> Every space is checked by our team before it can be booked. We never label a space verified unless it has been.</p>
-              <p><strong className="text-foreground">Real reviews only.</strong> Ratings can only be left after a completed booking.</p>
-              <p><strong className="text-foreground">Help when it goes wrong.</strong> Report a blocked gate, a vehicle that won't fit or damage from the booking itself, and we step in.</p>
-            </div>
+                </li>
+              ))}
+            </ol>
           </div>
         </section>
 
-        <section className="mx-auto max-w-3xl px-5 py-16">
-          <h2 className="text-2xl font-semibold tracking-tight">Questions</h2>
-          <div className="mt-6 space-y-2">
+        {/* FAQ */}
+        <section id="faq" className="scroll-mt-10 mx-auto max-w-3xl px-5 py-20 sm:px-8">
+          <h2 className="font-display text-6xl font-black leading-none">Questions.</h2>
+          <div className="mt-8 space-y-3">
             {FAQ.map(([q, a]) => (
-              <details key={q} className="rounded-lg border p-4">
-                <summary className="cursor-pointer font-medium">{q}</summary>
-                <p className="mt-2 text-sm text-muted-foreground">{a}</p>
+              <details key={q} className="group rounded-[18px] bg-card p-5">
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-lg font-semibold">
+                  {q}
+                  <span aria-hidden className="grid size-7 shrink-0 place-items-center rounded-full border-2 border-foreground font-mono text-sm transition-transform group-open:rotate-45">+</span>
+                </summary>
+                <p className="mt-3 text-foreground/75">{a}</p>
               </details>
             ))}
           </div>
         </section>
+
+        {/* Final call */}
+        <section className="px-5 pb-20 sm:px-8">
+          <div className="relative mx-auto max-w-[1320px] overflow-hidden rounded-[28px] bg-blue px-7 py-16 text-paper sm:px-14">
+            <div aria-hidden className="pf-halftone absolute -right-16 -top-16 size-72 rounded-full text-orange/80" />
+            <h2 className="relative max-w-3xl font-display text-[clamp(2.8rem,7vw,6rem)] font-black leading-[0.86]">
+              Your driveway is empty from 9 to 6.
+            </h2>
+            <p className="relative mt-5 max-w-xl text-lg text-paper/85">List it in a few minutes. It goes live once our team has checked it.</p>
+            <div className="relative mt-8 flex flex-wrap items-center gap-6">
+              <Button asChild variant="accent" size="lg"><Link href={session ? "/host/start" : "/signup?next=/host/start"}>Start hosting</Link></Button>
+              <Link href={start} className="pf-underline font-semibold">Or find parking</Link>
+            </div>
+          </div>
+        </section>
       </main>
 
-      <footer className="border-t">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-8 text-sm text-muted-foreground">
-          <p>© {new Date().getFullYear()} ParkFee · Bengaluru</p>
-          <nav className="flex flex-wrap gap-4">
-            <Link href="/legal/terms">Terms</Link>
-            <Link href="/legal/privacy">Privacy</Link>
-            <Link href="/legal/host-agreement">Host agreement</Link>
-            <Link href="/legal/cancellation">Cancellation and refunds</Link>
-            <Link href="/help">Contact</Link>
+      <footer className="border-t-2 border-foreground/10">
+        <div className="mx-auto flex max-w-[1320px] flex-wrap items-center justify-between gap-4 px-5 py-8 text-sm text-muted-foreground sm:px-8">
+          <p className="font-mono text-xs">© {new Date().getFullYear()} ParkFee · Bengaluru</p>
+          <nav aria-label="Legal" className="flex flex-wrap gap-5">
+            <Link className="pf-underline" href="/legal/terms">Terms</Link>
+            <Link className="pf-underline" href="/legal/privacy">Privacy</Link>
+            <Link className="pf-underline" href="/legal/host-agreement">Host agreement</Link>
+            <Link className="pf-underline" href="/legal/cancellation">Cancellation and refunds</Link>
+            <Link className="pf-underline" href="/help">Contact</Link>
           </nav>
         </div>
       </footer>

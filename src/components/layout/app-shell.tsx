@@ -28,15 +28,16 @@ export function AppShell({
 
   return (
     <div className="flex min-h-dvh flex-col">
-      <header className="sticky top-0 z-30 border-b bg-background/85 backdrop-blur">
-        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4">
+      <header className="sticky top-0 z-30 bg-background/90 backdrop-blur">
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4">
           <Logo href={mode === "host" ? "/host" : "/explore"} />
           <nav aria-label="Primary" className="hidden items-center gap-1 md:flex">
             {nav.map(({ href, label }) => (
               <Link key={href} href={href} aria-current={isActive(href) ? "page" : undefined}
-                className={cn("rounded-md px-3 py-2 text-sm", isActive(href) ? "bg-muted font-medium" : "text-muted-foreground hover:text-foreground")}>
-                {label}
-                {href === "/notifications" && unread > 0 && <span className="ml-1 rounded-full bg-accent px-1.5 text-xs text-accent-foreground">{unread}</span>}
+                className={cn("relative px-3 py-2 text-[15px] font-medium", isActive(href) ? "text-foreground" : "text-muted-foreground hover:text-foreground")}>
+                <span className="relative z-10">{label}</span>
+                {isActive(href) && <span aria-hidden className="absolute inset-x-2 bottom-1.5 h-[9px] rounded-[2px] bg-orange pf-multiply dark:mix-blend-normal dark:opacity-70" />}
+                {href === "/notifications" && unread > 0 && <span className="relative z-10 ml-1 rounded-full bg-orange px-1.5 font-mono text-[10px] text-ink">{unread}</span>}
               </Link>
             ))}
             {isAdmin && (
@@ -60,18 +61,20 @@ export function AppShell({
         {children}
       </motion.main>
 
-      <nav aria-label="Primary" className="pb-safe fixed inset-x-0 bottom-0 z-30 border-t bg-background/95 backdrop-blur md:hidden">
+      <nav aria-label="Primary" className="pb-safe fixed inset-x-0 bottom-0 z-30 bg-ink text-paper dark:bg-card md:hidden">
         <ul className="mx-auto grid max-w-md grid-cols-5">
           {nav.map(({ href, label, Icon }) => {
             const active = isActive(href);
             return (
               <li key={href}>
                 <Link href={href} aria-current={active ? "page" : undefined}
-                  className={cn("relative flex flex-col items-center gap-0.5 py-2 text-[11px]", active ? "text-accent font-medium" : "text-muted-foreground")}>
-                  <Icon className="size-5" aria-hidden />
+                  className={cn("relative flex flex-col items-center gap-1 py-2.5 text-[11px]", active ? "font-semibold" : "opacity-65")}>
+                  <span className={cn("grid h-7 w-12 place-items-center rounded-full transition-colors", active && "bg-orange text-ink")}>
+                    <Icon className="size-5" aria-hidden />
+                  </span>
                   {label}
                   {href === "/notifications" && unread > 0 && (
-                    <span className="absolute right-[28%] top-1 size-2 rounded-full bg-accent" aria-label={`${unread} unread`} />
+                    <span className="absolute right-[26%] top-1.5 size-2.5 rounded-full bg-sun ring-2 ring-ink dark:ring-card" aria-label={`${unread} unread`} />
                   )}
                 </Link>
               </li>

@@ -2,46 +2,62 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* ParkFee palette: deep navy, emerald, white, neutral greys. */
+/*
+ * ParkFee "riso poster" theme: every colour is an ink or the paper.
+ * Paper grain, halftone and the slipped-plate button are adapted from the
+ * MIT-licensed Nightshift template (see THIRD_PARTY_NOTICES.md).
+ */
 :root {
-  --background: #ffffff;
-  --foreground: #0b1730;
-  --muted: #f3f5f8;
-  --muted-foreground: #5b6476;
-  --card: #ffffff;
-  --card-foreground: #0b1730;
-  --border: #e3e7ee;
-  --input: #d6dbe4;
-  --primary: #0b1f3f;          /* navy */
-  --primary-foreground: #ffffff;
-  --accent: #059669;           /* emerald 600 */
-  --accent-foreground: #ffffff;
-  --accent-soft: #e7f7f0;
-  --destructive: #c62828;
+  --paper: #e8ecec;
+  --ink: #151b5b;
+  --blue: #2c4be0;
+  --night: #0f1442;
+  --orange: #ff5a1f;
+  --sun: #ffc93c;
+  --thermal: #fbfbf7;
+
+  --background: var(--paper);
+  --foreground: var(--ink);
+  --muted: #dde2e4;
+  --muted-foreground: #4c5285;
+  --card: #f4f5f2;
+  --card-foreground: var(--ink);
+  --border: #c9cfdc;
+  --input: #a9b0c8;
+  --primary: var(--ink);
+  --primary-foreground: var(--paper);
+  --accent: var(--orange);
+  --accent-foreground: var(--ink);
+  --accent-soft: #ffd9c8;
+  --accent-text: #c23d0c;
+  --plate: var(--blue);
+  --destructive: #c8261b;
   --destructive-foreground: #ffffff;
-  --warning: #b45309;
-  --ring: #10b981;
-  --radius: 0.85rem;
+  --warning: #a86500;
+  --ring: var(--orange);
+  --radius: 1.1rem;
 }
 
 .dark {
-  --background: #070f1e;
-  --foreground: #e8edf5;
-  --muted: #0f1b31;
-  --muted-foreground: #95a1b6;
-  --card: #0c1628;
-  --card-foreground: #e8edf5;
-  --border: #1d2a42;
-  --input: #2a3854;
-  --primary: #e8edf5;
-  --primary-foreground: #0b1730;
-  --accent: #10b981;
-  --accent-foreground: #04140d;
-  --accent-soft: #0c2a22;
-  --destructive: #ef5350;
-  --destructive-foreground: #ffffff;
-  --warning: #f59e0b;
-  --ring: #34d399;
+  --background: var(--night);
+  --foreground: #e8ecec;
+  --muted: #1a2160;
+  --muted-foreground: #a9b0d8;
+  --card: #151b5b;
+  --card-foreground: #e8ecec;
+  --border: #2a3280;
+  --input: #3a4396;
+  --primary: #e8ecec;
+  --primary-foreground: var(--night);
+  --accent: var(--orange);
+  --accent-foreground: var(--night);
+  --accent-soft: #3a2040;
+  --accent-text: #ff8a5c;
+  --plate: var(--blue);
+  --destructive: #ff6b5e;
+  --destructive-foreground: var(--night);
+  --warning: var(--sun);
+  --ring: var(--orange);
 }
 
 @theme inline {
@@ -58,30 +74,146 @@
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-accent-soft: var(--accent-soft);
+  --color-accent-text: var(--accent-text);
+  --color-plate: var(--plate);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
   --color-warning: var(--warning);
   --color-ring: var(--ring);
+  --color-paper: var(--paper);
+  --color-ink: var(--ink);
+  --color-blue: var(--blue);
+  --color-night: var(--night);
+  --color-orange: var(--orange);
+  --color-sun: var(--sun);
+  --color-thermal: var(--thermal);
   --radius-lg: var(--radius);
-  --radius-md: calc(var(--radius) - 4px);
-  --radius-sm: calc(var(--radius) - 8px);
-  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
-  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+  --radius-md: calc(var(--radius) - 6px);
+  --radius-sm: calc(var(--radius) - 10px);
+  --font-sans: var(--font-body), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-poster), ui-sans-serif, sans-serif;
+  --font-mono: var(--font-code), ui-monospace, monospace;
 }
 
 * {
   border-color: var(--border);
 }
 
+html {
+  background: var(--background);
+  scrollbar-color: var(--foreground) var(--background);
+}
+
 body {
   background: var(--background);
   color: var(--foreground);
   -webkit-tap-highlight-color: transparent;
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: var(--orange);
+  color: var(--ink);
 }
 
 :focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
+  outline: 2.5px solid var(--ring);
+  outline-offset: 3px;
+}
+
+.font-display {
+  font-family: var(--font-poster), ui-sans-serif, sans-serif;
+  font-feature-settings: "tnum";
+  text-transform: uppercase;
+  letter-spacing: -0.01em;
+}
+
+.font-mono {
+  font-stretch: 87.5%;
+}
+
+@layer base {
+  :where(a[href], button, [role="button"], summary, label[for], select) {
+    cursor: pointer;
+  }
+}
+
+/* Paper grain over everything, so flat fills read as printed. */
+.pf-grain {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.08 0 0 0 0 0.1 0 0 0 0 0.35 0 0 0 .55 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  opacity: 0.2;
+}
+.dark .pf-grain {
+  opacity: 0.12;
+}
+
+.pf-halftone {
+  background-image: radial-gradient(circle at center, currentColor 0 1.4px, transparent 1.6px);
+  background-size: 7px 7px;
+}
+.pf-multiply {
+  mix-blend-mode: multiply;
+}
+
+/* Slipped plate: a blue copy sits under the orange button and slides out on hover. */
+.pf-plate {
+  position: relative;
+  isolation: isolate;
+  background: none !important;
+  transition: transform 0.45s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.pf-plate::before,
+.pf-plate::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  transition: transform 0.45s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.pf-plate::after {
+  z-index: -1;
+  background: var(--orange);
+}
+.pf-plate::before {
+  z-index: -2;
+  background: var(--blue);
+}
+.pf-plate:hover::before,
+.pf-plate:focus-visible::before {
+  transform: translate(5px, 5px);
+}
+.pf-plate:hover {
+  transform: translate(-2px, -2px);
+}
+.pf-plate:active,
+.pf-plate:active::before {
+  transform: translate(1px, 1px);
+}
+
+/* Hand-drawn underline that grows on hover. */
+.pf-underline {
+  background: linear-gradient(currentColor, currentColor) left bottom / 0 2px no-repeat;
+  transition: background-size 0.45s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.pf-underline:hover,
+.pf-underline:focus-visible {
+  background-size: 100% 2px;
+}
+
+/* Torn receipt edge. */
+.pf-zigzag {
+  --z: 9px;
+  mask:
+    conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) bottom / calc(2 * var(--z)) var(--z) repeat-x,
+    linear-gradient(#000 0 0) top / 100% calc(100% - var(--z) + 1px) no-repeat;
+}
+
+/* Ticket perforation notches. */
+.pf-ticket {
+  --notch: 12px;
+  mask:
+    radial-gradient(circle var(--notch) at var(--cut, 72%) 0, #0000 98%, #000) top / 100% 51% no-repeat,
+    radial-gradient(circle var(--notch) at var(--cut, 72%) 100%, #0000 98%, #000) bottom / 100% 51% no-repeat;
 }
 
 @media (prefers-reduced-motion: reduce) {

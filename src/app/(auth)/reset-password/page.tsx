@@ -29,7 +29,7 @@ export default function ResetPasswordPage() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-semibold tracking-tight">Choose a new password</h1>
+      <h1 className="font-display text-5xl font-black leading-[0.9]">Choose a new password</h1>
       <form onSubmit={onSubmit} className="space-y-4">
         <Field label="New password" htmlFor="password">
           <Input id="password" name="password" type="password" autoComplete="new-password" required />

@@ -215,7 +215,7 @@ export function SettingsClient({ profile, email, providers, prefs: initialPrefs,
                 return (
                   <button key={mins} type="button" aria-pressed={on}
                     onClick={() => savePrefs({ ...prefs, reminder_minutes: on ? prefs.reminder_minutes.filter((m) => m !== mins) : [...prefs.reminder_minutes, mins].sort((a, b) => a - b) })}
-                    className={`rounded-full border px-3 py-1.5 text-sm cursor-pointer ${on ? "border-accent bg-accent-soft text-accent" : "text-muted-foreground"}`}>
+                    className={`rounded-full border-2 px-3 py-1.5 text-sm font-medium cursor-pointer ${on ? "border-foreground bg-primary text-primary-foreground" : "border-input text-muted-foreground"}`}>
                     {label}
                   </button>
                 );
