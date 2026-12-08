@@ -10,7 +10,9 @@ import { Badge } from "@/components/ui/misc";
 import { Switch } from "@/components/ui/switch";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { getBrowserClient } from "@/lib/supabase/client";
-import { passwordSchema, phoneSchema } from "@/lib/validation";
+import { phoneSchema } from "@/lib/validation";
+import { checkPassword } from "@/lib/password";
+import { PasswordField } from "@/components/auth/password-field";
 import type { HostRow, NotificationPreferences, Profile } from "@/types/db";
 
 type Prefs = Omit<NotificationPreferences, "user_id">;
@@ -74,6 +76,7 @@ export function SettingsClient({ profile, email, providers, prefs: initialPrefs,
   const [host, setHost] = useState(initialHost);
   const [saving, setSaving] = useState<string | null>(null);
   const [visibility, setVisibility] = useState(profile.profile_visibility);
+  const [pwKey, setPwKey] = useState(0);
   const geo = usePermission("geolocation");
   const notif = usePermission("notifications");
 
@@ -97,13 +100,15 @@ export function SettingsClient({ profile, email, providers, prefs: initialPrefs,
   async function changePassword(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = e.currentTarget;
-    const pw = passwordSchema.safeParse(new FormData(form).get("password"));
-    if (!pw.success) return toast.error(pw.error.issues[0].message);
+    const password = String(new FormData(form).get("password") ?? "");
+    const pw = checkPassword(password, { email, name: profile.full_name });
+    if (!pw.ok) return toast.error(pw.message ?? "Choose a stronger password");
     setSaving("password");
-    const { error } = await getBrowserClient().auth.updateUser({ password: pw.data });
+    const { error } = await getBrowserClient().auth.updateUser({ password });
     setSaving(null);
     if (error) return toast.error(error.message);
     form.reset();
+    setPwKey((k) => k + 1);
     toast.success("Password changed");
   }
 
@@ -190,9 +195,7 @@ export function SettingsClient({ profile, email, providers, prefs: initialPrefs,
             </div>
           </div>
           <form onSubmit={changePassword} className="space-y-3">
-            <Field label="New password" htmlFor="password" hint="8+ characters with letters and numbers">
-              <Input id="password" name="password" type="password" autoComplete="new-password" />
-            </Field>
+            <PasswordField key={pwKey} label="New password" context={{ email, name: profile.full_name }} />
             <Button type="submit" variant="outline" loading={saving === "password"}>Change password</Button>
           </form>
         </CardContent>

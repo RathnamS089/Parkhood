@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { apiAuth, dbError, jsonError, parseJson, sameOrigin } from "@/lib/api";
-import { vehicleSchema } from "@/lib/validation";
+import { vehicleSchema, withEv } from "@/lib/validation";
 
 const idSchema = z.uuid();
 
@@ -14,7 +14,7 @@ export async function PATCH(req: Request, ctx: RouteContext<"/api/vehicles/[id]"
   const body = await parseJson(req, vehicleSchema.partial());
   if (!body.ok) return body.response;
   if (body.data.is_default) await a.supabase.from("vehicles").update({ is_default: false }).eq("owner_id", a.user.id);
-  const { data, error } = await a.supabase.from("vehicles").update(body.data).eq("id", id).select("*").maybeSingle();
+  const { data, error } = await a.supabase.from("vehicles").update(withEv(body.data)).eq("id", id).select("*").maybeSingle();
   if (error) return dbError(error);
   if (!data) return jsonError(404, "Vehicle not found");
   return NextResponse.json({ vehicle: data });

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { apiAuth, dbError, jsonError, parseJson, sameOrigin } from "@/lib/api";
-import { vehicleSchema } from "@/lib/validation";
+import { vehicleSchema, withEv } from "@/lib/validation";
 
 export async function GET(req: Request) {
   const a = await apiAuth(req);
@@ -22,7 +22,7 @@ export async function POST(req: Request) {
   if (makeDefault) await a.supabase.from("vehicles").update({ is_default: false }).eq("owner_id", a.user.id);
   const { data, error } = await a.supabase
     .from("vehicles")
-    .insert({ ...body.data, is_default: makeDefault, owner_id: a.user.id })
+    .insert({ ...withEv(body.data), is_default: makeDefault, owner_id: a.user.id })
     .select("*")
     .single();
   if (error) return error.code === "23505" ? jsonError(409, "This vehicle is already saved") : dbError(error);

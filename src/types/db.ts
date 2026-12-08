@@ -25,6 +25,10 @@ export interface Vehicle {
   vehicle_class: VehicleClass;
   registration_number: string;
   make_model: string;
+  make: string | null;
+  model: string | null;
+  fuel_type: "petrol" | "diesel" | "cng" | "electric" | "hybrid" | null;
+  colour: string | null;
   length_cm: number | null;
   width_cm: number | null;
   height_cm: number | null;

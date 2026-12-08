@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { apiAuth, dbError, jsonError, parseJson, sameOrigin } from "@/lib/api";
-import { onboardingSchema } from "@/lib/validation";
+import { onboardingSchema, withEv } from "@/lib/validation";
 
 export async function POST(req: Request) {
   if (!sameOrigin(req)) return jsonError(403, "Cross-site request blocked");
@@ -17,7 +17,7 @@ export async function POST(req: Request) {
   if (vehicle) {
     const { error } = await a.supabase
       .from("vehicles")
-      .insert({ ...vehicle, owner_id: a.user.id, is_default: true });
+      .insert({ ...withEv(vehicle), owner_id: a.user.id, is_default: true });
     if (error && error.code !== "23505") return dbError(error);
   }
   const { error: consentErr } = await a.supabase.from("consent_records").insert([

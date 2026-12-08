@@ -6,7 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/input";
 import { Notice } from "@/components/ui/misc";
 import { getBrowserClient } from "@/lib/supabase/client";
-import { passwordSchema } from "@/lib/validation";
+import { checkPassword } from "@/lib/password";
+import { PasswordField } from "./password-field";
 import { GoogleButton } from "./google-button";
 
 export function SignupForm({ next, googleEnabled }: { next: string; googleEnabled: boolean }) {
@@ -14,17 +15,18 @@ export function SignupForm({ next, googleEnabled }: { next: string; googleEnable
   const [loading, setLoading] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [sentTo, setSentTo] = useState<string | null>(null);
+  const [who, setWho] = useState({ name: "", email: "" });
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
     const name = String(fd.get("name")).trim();
     const email = String(fd.get("email")).trim();
-    const pw = passwordSchema.safeParse(fd.get("password"));
+    const pw = checkPassword(String(fd.get("password") ?? ""), { name, email });
     const errs: Record<string, string> = {};
     if (name.length < 2) errs.name = "Enter your full name";
     if (!/^\S+@\S+\.\S+$/.test(email)) errs.email = "Enter a valid email";
-    if (!pw.success) errs.password = pw.error.issues[0].message;
+    if (!pw.ok) errs.password = pw.message ?? "Choose a stronger password";
     if (!fd.get("terms")) errs.terms = "Please accept the Terms and Privacy Policy";
     setErrors(errs);
     if (Object.keys(errs).length) return;
@@ -68,14 +70,12 @@ export function SignupForm({ next, googleEnabled }: { next: string; googleEnable
       )}
       <form onSubmit={onSubmit} className="space-y-4" noValidate>
         <Field label="Full name" htmlFor="name" error={errors.name}>
-          <Input id="name" name="name" autoComplete="name" required aria-invalid={!!errors.name} />
+          <Input id="name" name="name" autoComplete="name" required aria-invalid={!!errors.name} onChange={(e) => setWho((w) => ({ ...w, name: e.target.value }))} />
         </Field>
         <Field label="Email" htmlFor="email" error={errors.email}>
-          <Input id="email" name="email" type="email" autoComplete="email" required aria-invalid={!!errors.email} />
+          <Input id="email" name="email" type="email" autoComplete="email" required aria-invalid={!!errors.email} onChange={(e) => setWho((w) => ({ ...w, email: e.target.value }))} />
         </Field>
-        <Field label="Password" htmlFor="password" error={errors.password} hint="8+ characters with letters and numbers">
-          <Input id="password" name="password" type="password" autoComplete="new-password" required aria-invalid={!!errors.password} />
-        </Field>
+        <PasswordField error={errors.password} context={who} />
         <div className="space-y-1">
           <label className="flex items-start gap-2 text-sm">
             <input type="checkbox" name="terms" className="mt-0.5 size-4 accent-[var(--accent)]" />

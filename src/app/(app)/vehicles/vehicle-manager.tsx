@@ -8,6 +8,8 @@ import { Card } from "@/components/ui/card";
 import { Badge, EmptyState } from "@/components/ui/misc";
 import { VehicleFields, readVehicle } from "@/components/vehicles/vehicle-fields";
 import { vehicleSchema } from "@/lib/validation";
+import { parsePlate } from "@/lib/plates";
+import { FUEL_LABELS } from "@/content/vehicle-catalog";
 import { VEHICLE_CLASS_LABELS, type Vehicle } from "@/types/db";
 
 export function VehicleManager({ initial }: { initial: Vehicle[] }) {
@@ -69,7 +71,10 @@ export function VehicleManager({ initial }: { initial: Vehicle[] }) {
               <div className="grid size-11 place-items-center rounded-full bg-accent-soft text-accent-text">{v.vehicle_class === "two_wheeler" ? <Bike className="size-5" aria-hidden /> : <Car className="size-5" aria-hidden />}</div>
               <div className="min-w-0 flex-1">
                 <p className="font-medium">{v.make_model}</p>
-                <p className="text-sm text-muted-foreground">{v.registration_number} · {VEHICLE_CLASS_LABELS[v.vehicle_class]}</p>
+                <p className="text-sm text-muted-foreground">
+                  <span className="mr-1 rounded border border-foreground/30 px-1.5 py-px font-mono text-xs tracking-wider text-foreground">{(() => { const r = parsePlate(v.registration_number); return r.ok ? r.plate.display : v.registration_number; })()}</span>
+                  {" "}{[VEHICLE_CLASS_LABELS[v.vehicle_class], v.colour, v.fuel_type && v.fuel_type !== "electric" ? FUEL_LABELS[v.fuel_type] : null].filter(Boolean).join(" · ")}
+                </p>
                 <div className="mt-1 flex gap-1.5">
                   {v.is_default && <Badge tone="success">Default</Badge>}
                   {v.is_ev && <Badge><Zap className="size-3" aria-hidden /> EV</Badge>}
