@@ -5,7 +5,7 @@ import { CalendarDays, ParkingSquare, Wallet } from "lucide-react";
 import { PageHeader } from "@/components/layout/page-header";
 import { Card } from "@/components/ui/card";
 import { Badge, Notice } from "@/components/ui/misc";
-import { PlannedFeature } from "@/components/layout/coming-soon";
+import { NewListingButton } from "@/components/listings/listing-actions";
 import { requireOnboarded } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { formatINR } from "@/lib/utils";
@@ -52,7 +52,12 @@ export default async function HostDashboard() {
           {host?.payout_account_status === "active" ? "Connected" : "Not connected"}
         </Badge>
       </Card>
-      <PlannedFeature phase={2} title="Add a parking space" description="The guided 9-step listing flow with photos, AI listing help, availability, pricing and verification." />
+      <Card className="pf-grain relative overflow-hidden bg-deep p-6 text-paper">
+        <p className="font-mono text-xs text-paper/70">About 10 minutes</p>
+        <p className="mt-1 font-display text-4xl font-black leading-none">{listings ? "List another space" : "List your first space"}</p>
+        <p className="mt-2 max-w-md text-sm text-paper/80">Pin it on the map, add a few photos, choose when it's free and what it costs. Our team checks it before it goes live.</p>
+        <div className="mt-4"><NewListingButton label="Add a parking space" /></div>
+      </Card>
     </>
   );
 }

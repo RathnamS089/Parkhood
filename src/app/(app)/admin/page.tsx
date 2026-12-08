@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { PageHeader } from "@/components/layout/page-header";
 import { Card } from "@/components/ui/card";
 import { PlannedFeature } from "@/components/layout/coming-soon";
@@ -32,16 +33,17 @@ export default async function AdminPage() {
   ] as const;
   return (
     <>
-      <PageHeader title="Admin overview" description="Live counts from the database." />
+      <PageHeader title="Admin overview" description="Live counts from the database." action={<Link href="/admin/listings" className="pf-underline font-semibold">Verification queue →</Link>} />
       <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-3">
         {stats.map(([label, value]) => (
-          <Card key={label} className="p-4">
+          <Card key={label} className={label === "Awaiting verification" ? "pf-lift relative p-4" : "p-4"}>
             <p className="font-display text-5xl font-black leading-none">{value}</p>
             <p className="text-sm text-muted-foreground">{label}</p>
+            {label === "Awaiting verification" && <Link href="/admin/listings" className="absolute inset-0" aria-label="Open the verification queue" />}
           </Card>
         ))}
       </div>
-      <PlannedFeature phase={6} title="Management tools" description="Verification queue, bookings, refunds, disputes, audit logs, configuration and analytics." />
+      <PlannedFeature phase={6} title="Management tools" description="Bookings, refunds, disputes, audit logs, configuration and analytics." />
     </>
   );
 }

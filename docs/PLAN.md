@@ -75,12 +75,14 @@ Legend: ✅ done · 🔜 next · ⏳ later
 - Landing page (no fabricated stats or testimonials), legal drafts, help page, host intro, host dashboard and admin overview with live counts
 - Tests: 14 database tests (RLS, roles, verification gating, address privacy, overlap, buffers, concurrency, hold expiry, transitions, reviews) and 5 unit tests
 
-### Phase 2: Host marketplace 🔜
-- 9-step listing wizard (location with Maps pin + entrance, spaces and dimensions, photos to Storage, facilities, weekly availability + exceptions + buffer, pricing, access configuration, declarations, preview and submit)
-- Gemini listing assistant: title, description, visible features, obstacles, narrow-entrance flag, missing photos. Suggestions are editable and never certify dimensions, safety or ownership
-- Verification requests with private documents; admin approve/reject queue; audit log entries
-- Availability calendar with "host cannot silently invalidate confirmed bookings" check
-- Demo seed: sample host/driver/admin and clearly labelled demo listings in JP Nagar, Jayanagar, BTM Layout, Koramangala, HSR Layout
+### Phase 2: Host marketplace ✅
+- 9-step listing wizard at `/host/listings/[id]?step=N`: location (Google Maps pin + entrance pin when `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` is set; otherwise "use my location" or a pasted Google Maps link), spaces and sizes with fit warnings, photos (resized and EXIF-stripped in the browser, then uploaded to `listing-photos/<user>/<listing>/`), facilities, weekly hours with presets and overnight/24h windows, pricing with live take-home, access and cancellation policy, declarations, preview and submit
+- Listing assistant (`POST /api/host/listings/[id]/assist`): Gemini `generateContent` with JSON schema output and up to 4 photos (model from `GEMINI_MODEL`, default `gemini-3.8-flash`). Without a key, or on any error, it falls back to rule-based suggestions and says so. Max 20 uses per host per day, logged to `ai_usage`. Suggestions are editable and never certify sizes, safety or ownership
+- Readiness, submission and review in SQL (migration `000007_listings.sql`): `listing_missing_items()`, `submit_listing()` (optional documents in the private `verification` bucket), `review_listing()` (admin only, audit log + host notification). Admin queue at `/admin/listings`
+- Availability: `property_open_ranges()` returns bookable time as a multirange in Asia/Kolkata wall-clock time. Deferred constraint triggers refuse any schedule or exception change that removes time a live booking holds; archiving a listing or removing a space with upcoming bookings is also refused. Host calendar at `/host/calendar` (14 days, block off or open one-off time)
+- Demo data: `supabase/seed.sql` adds two demo hosts, one demo driver (no passwords) and 10 published listings marked `is_demo`, titled "Demo · …" and described as not real, across JP Nagar, Jayanagar, BTM Layout, Koramangala and HSR Layout. No photos
+- Tests: 9 more database tests (readiness, submit, review, overnight and 24h hours, booking protection, archive guard) and 5 more unit tests
+- Not yet tested against a hosted Supabase project, Google Maps or Gemini with real keys
 
 ### Phase 3: Driver marketplace ⏳
 Map + list search with price markers, destination geocoding, PostGIS distance from destination, walking directions, all filters, details page with approximate location, saved spaces.
