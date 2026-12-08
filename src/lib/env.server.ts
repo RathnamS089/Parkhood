@@ -1,0 +1,20 @@
+import "server-only";
+import { z } from "zod";
+
+const serverSchema = z.object({
+  SUPABASE_SERVICE_ROLE_KEY: z.string().min(20).optional(),
+  RAZORPAY_KEY_ID: z.string().optional(),
+  RAZORPAY_KEY_SECRET: z.string().optional(),
+  RAZORPAY_WEBHOOK_SECRET: z.string().optional(),
+  GEMINI_API_KEY: z.string().optional(),
+  RESEND_API_KEY: z.string().optional(),
+  EMAIL_FROM: z.string().optional(),
+  VAPID_PUBLIC_KEY: z.string().optional(),
+  VAPID_PRIVATE_KEY: z.string().optional(),
+  CRON_SECRET: z.string().optional(),
+  ACCESS_TOKEN_SECRET: z.string().optional(),
+});
+
+export const serverEnv = serverSchema.parse(
+  Object.fromEntries(Object.keys(serverSchema.shape).map((k) => [k, process.env[k] || undefined])),
+);
