@@ -144,15 +144,16 @@ export function ExploreScreen() {
           <div className="mb-3 flex items-baseline justify-between gap-2">
             <h1 className="text-lg font-semibold tracking-tight">
               {results.loading ? "Searching…" : `${items.length} space${items.length === 1 ? "" : "s"} near ${dest?.name ?? "…"}`}
+              {!results.loading && items.length > 0 && <span className="ml-2 text-sm font-normal text-muted-foreground">{items.filter((x) => x.availability !== "unavailable").length} free for your time</span>}
             </h1>
           </div>
-          <p className="mb-4 text-xs text-muted-foreground">Only spaces free for your whole time are shown. Exact addresses are shared after booking.</p>
+          <p className="mb-4 text-xs text-muted-foreground">Every space near this place, free ones first. Booked ones can still be opened to join the waiting queue. Locations are approximate until you book.</p>
           {results.error ? (
             <ErrorState message={results.error} onRetry={() => results.reload()} />
           ) : results.loading ? (
             <div className="grid gap-3 sm:grid-cols-2">{Array.from({ length: 4 }, (_, i) => <ParkingCardSkeleton key={i} />)}</div>
           ) : items.length === 0 ? (
-            <EmptyState icon={<MapIcon />} title="No parking free for this time" description="Try a different time, widen the distance or clear some filters." action={nFilters ? <Button variant="outline" onClick={() => setFilters({})}>Clear filters</Button> : <Button variant="outline" onClick={() => setTimeOpen(true)}>Change time</Button>} />
+            <EmptyState icon={<MapIcon />} title="No parking near this place" description="Try a different time, widen the distance or clear some filters." action={nFilters ? <Button variant="outline" onClick={() => setFilters({})}>Clear filters</Button> : <Button variant="outline" onClick={() => setTimeOpen(true)}>Change time</Button>} />
           ) : (
             <motion.ul layout className="grid gap-3 sm:grid-cols-2">
               <AnimatePresence initial={false}>

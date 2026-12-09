@@ -5,7 +5,7 @@ import { fromIST, istParts } from "@/driver/lib/time";
 import { parkingFee } from "@/driver/lib/money";
 import type { Availability, DayAvailability, ParkingDetails, ParkingSummary, Review, Slot, SlotState } from "@/driver/types";
 import { haversine, walkMinutes } from "@/content/places";
-import { MOCK_LISTINGS, photosFor, type MockListing } from "./fixtures";
+import { MOCK_LISTINGS, photosFor, siteFor, type MockListing } from "./fixtures";
 import { load, otherBookedSlots, slotMs, type MockState } from "./store";
 
 const SLOTS_PER_DAY = 1440 / RULES.slotMinutes;
@@ -50,7 +50,7 @@ export function slotState(l: MockListing, slotStart: number, now: number, s: Moc
   }
   const { date } = istParts(slotStart);
   const idx = Math.round((slotStart - fromIST(date).getTime()) / slotMs);
-  if (othersFor(l, date).has(idx)) return "booked";
+  if (othersFor(l, date).has(idx) && !s.released.includes(`${l.id}:${slotStart}`)) return "booked";
   return "available";
 }
 
@@ -103,6 +103,7 @@ export function toSummary(l: MockListing, opts: { dest?: { lat: number; lng: num
     availability: availabilityFor(l, opts.start ?? null, opts.end ?? null, opts.now, s),
     available_now: intervalFree(l, curr, curr + slotMs, opts.now, s),
     estimate_paise: opts.start != null && opts.end != null ? parkingFee(l.hourly_paise, (opts.end - opts.start) / 60_000) : null,
+    spaces_count: siteFor(l).spaces.length,
     is_mock: true,
   };
 }
@@ -114,6 +115,6 @@ export function toDetails(l: MockListing, now: number, s: MockState = load()): P
     description: l.description, photos: photosFor(l), owner: l.owner, dimensions: l.dimensions, entrance: l.entrance,
     facilities: l.facilities, house_rules: l.house_rules, cancellation_policy: POLICIES[l.policy], access_method: l.access_method,
     check_in_method: l.check_in_method, min_minutes: l.min_minutes, max_minutes: l.max_minutes, buffer_minutes: l.buffer_minutes,
-    hours: l.hours, reviews,
+    hours: l.hours, reviews, site: siteFor(l),
   };
 }

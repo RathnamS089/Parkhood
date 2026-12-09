@@ -45,7 +45,7 @@ type GMap = { setCenter(p: object): void; setZoom(z: number): void; fitBounds(b:
 type GMarker = { setMap(m: GMap | null): void; addListener(e: string, cb: () => void): void; setZIndex(z: number): void; setLabel(l: object): void };
 
 let loader: Promise<G> | null = null;
-function loadGoogle(): Promise<G> {
+export function loadGoogle(): Promise<G> {
   const w = window as unknown as { google?: G; __pfGmaps?: () => void };
   if (w.google?.maps) return Promise.resolve(w.google);
   loader ??= new Promise((resolve, reject) => {

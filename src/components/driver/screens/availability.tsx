@@ -2,8 +2,9 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
-import { AnimatePresence, motion } from "framer-motion";
-import { AlertCircle, CalendarDays } from "lucide-react";
+import { motion } from "framer-motion";
+import { AlertCircle, CalendarDays, CheckCircle2, GanttChart, Hourglass, Users } from "lucide-react";
+import { toast } from "sonner";
 import { RULES } from "@/driver/config";
 import { useSession } from "@/driver/hooks/session";
 import { useAsync } from "@/driver/hooks/use-async";
@@ -12,13 +13,16 @@ import { buildQuote, formatINR } from "@/driver/lib/money";
 import { selectionFromTimes, selectionTimes, tapSlot, type Selection } from "@/driver/lib/slots";
 import { addDays, fmtTime, formatMinutes, fromIST, istParts, relativeDay } from "@/driver/lib/time";
 import { tripFromParams, tripToParams } from "@/driver/lib/trip";
-import { availabilityService, parkingService, vehicleService } from "@/driver/services";
+import { availabilityService, errorMessage, parkingService, vehicleService, waitlistService } from "@/driver/services";
 import type { Quote } from "@/driver/types";
 import { cn } from "@/lib/utils";
 import { AppHeader } from "../shell";
-import { Timeline, TimelineLegend } from "../timeline";
+import { BookingSteps } from "./book-details";
+import { DayCalendar, Timeline, TimelineLegend } from "../timeline";
 import { VehicleChips } from "../trip-controls";
 import { Button, Card, ErrorState, Select, Skeleton, StickyBar } from "../ui";
+
+type View = "calendar" | "timeline";
 
 export function AvailabilityScreen({ id }: { id: string }) {
   const router = useRouter();
@@ -32,6 +36,10 @@ export function AvailabilityScreen({ id }: { id: string }) {
   const [vehicle, setVehicle] = useState<{ id: string | null; type: typeof trip.vehicleType }>({ id: trip.vehicleId, type: trip.vehicleType });
   const [quote, setQuote] = useState<Quote | null>(null);
   const [quoteErr, setQuoteErr] = useState<string | null>(null);
+  const [view, setView] = useState<View>("calendar");
+  const [queue, setQueue] = useState<Selection | null>(null);
+  const [joining, setJoining] = useState(false);
+  const terms = sp.get("terms");
 
   const parking = useAsync(() => parkingService.get(id), [id]);
   const day = useAsync(() => availabilityService.day(id, date), [id, date]);
@@ -77,6 +85,38 @@ export function AvailabilityScreen({ id }: { id: string }) {
     const r = tapSlot(slots, sel, i);
     setSel(r.selection);
     setHint(r.error ?? (r.selection && r.selection.start === r.selection.end ? "Now tap when you'll leave." : null));
+    // Tapping booked time offers the waiting queue for that booking's block.
+    if (slots[i]?.state === "booked") {
+      let a = i, b = i;
+      while (slots[a - 1]?.state === "booked") a--;
+      while (slots[b + 1]?.state === "booked") b++;
+      const minSlots = Math.ceil(limits.min / RULES.slotMinutes);
+      while (b - a + 1 < minSlots && slots[b + 1] && slots[b + 1].state !== "unavailable") b++;
+      setQueue({ start: a, end: b });
+    } else setQueue(null);
+  }
+
+  const bookParams = (extra: Record<string, string> = {}) =>
+    tripToParams({ ...trip, ...(times ? { start: times.starts_at, end: times.ends_at } : {}), vehicleId: vehicle.id, vehicleType: vehicle.type }, extra);
+
+  async function joinQueue() {
+    if (!queue) return;
+    const range = selectionTimes(slots, queue);
+    if (!session) return router.push(`/login?next=${encodeURIComponent(`/parking/${id}/availability?${bookParams()}`)}`);
+    if (!terms || !vehicle.id) {
+      toast("Add your booking details first", { description: "Then come back to join the queue." });
+      return router.push(`/parking/${id}/book?${tripToParams({ ...trip, start: range.starts_at, end: range.ends_at })}`);
+    }
+    setJoining(true);
+    try {
+      const w = await waitlistService.join({ parking_id: id, vehicle_id: vehicle.id, ...range, terms_version: terms });
+      toast.success(`You're number ${w.position} in the queue`, { description: `If the driver hasn't checked in ${RULES.noShowGraceMinutes} min after start, or cancels, we'll offer it to you.` });
+      setQueue(null);
+    } catch (e) {
+      toast.error(errorMessage(e));
+    } finally {
+      setJoining(false);
+    }
   }
   function onTimes(startIso: string, endIso: string) {
     const r = selectionFromTimes(slots, startIso, endIso, limits, RULES.slotMinutes);
@@ -85,10 +125,12 @@ export function AvailabilityScreen({ id }: { id: string }) {
 
   function next() {
     if (!times) return;
-    const params = tripToParams({ ...trip, start: times.starts_at, end: times.ends_at, vehicleId: vehicle.id, vehicleType: vehicle.type }, { parking: id });
-    if (!session) return router.push(`/login?next=${encodeURIComponent(`/checkout?${params}`)}`);
-    if (!vehicles.data?.length) return router.push(`/vehicles/new?next=${encodeURIComponent(`/parking/${id}/availability?${params}`)}`);
-    router.push(`/checkout?${params}`);
+    // Booking details (licence, ID, fit, owner's terms) come first; they return here with the time kept.
+    if (!terms) {
+      const back = `/parking/${id}/book?${bookParams()}`;
+      return router.push(session ? back : `/login?next=${encodeURIComponent(back)}`);
+    }
+    router.push(`/checkout?${bookParams({ parking: id, terms })}`);
   }
 
   const openStarts = slots.filter((s) => s.state === "available");
@@ -99,6 +141,7 @@ export function AvailabilityScreen({ id }: { id: string }) {
     <div className="pb-8">
       <AppHeader title="Choose your time" subtitle={p?.title} back={`/parking/${id}?${tripToParams(trip)}`} />
       <div className="mx-auto max-w-3xl space-y-5 px-4 pt-4 md:px-6">
+        {terms && <BookingSteps step={2} />}
         {/* Date selector */}
         <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4" role="radiogroup" aria-label="Date">
           {Array.from({ length: RULES.maxAdvanceDays }, (_, i) => addDays(today, i)).map((d) => (
@@ -112,15 +155,29 @@ export function AvailabilityScreen({ id }: { id: string }) {
         <Card className="space-y-4 p-4">
           <div className="flex items-center justify-between gap-2">
             <h2 className="flex items-center gap-2 font-semibold"><CalendarDays className="size-4 text-accent-text" />{relativeDay(date)}</h2>
-            <TimelineLegend className="hidden sm:flex" />
+            <div className="flex rounded-full bg-muted p-0.5 text-xs font-medium" role="radiogroup" aria-label="Availability view">
+              {([["calendar", "Calendar", CalendarDays], ["timeline", "Timeline", GanttChart]] as const).map(([k, label, Icon]) => (
+                <button key={k} type="button" role="radio" aria-checked={view === k} onClick={() => setView(k)} className={cn("flex items-center gap-1 rounded-full px-3 py-1", view === k ? "bg-card shadow-sm" : "text-muted-foreground")}><Icon className="size-3.5" />{label}</button>
+              ))}
+            </div>
           </div>
-          {day.error ? <ErrorState message={day.error} onRetry={() => day.reload()} /> : day.loading ? <Skeleton className="h-20" /> : (
+          {day.error ? <ErrorState message={day.error} onRetry={() => day.reload()} /> : day.loading ? <Skeleton className="h-20" /> : view === "calendar" ? (
+            <DayCalendar slots={slots} selection={sel} onTap={onTap} eventTitle={p ? `Parking · ${p.title}` : undefined} eventDetail={shown ? formatINR(shown.total_paise) : undefined} />
+          ) : (
             <Timeline slots={slots} selection={sel} onTap={onTap} scrollToIndex={sel?.start ?? slots.findIndex((s) => s.state === "available")} />
           )}
+          {times && !hint && (
+            <p role="status" className="flex items-center gap-2 rounded-lg bg-accent-soft px-3 py-2 text-sm text-accent-text"><CheckCircle2 className="size-4 shrink-0" />{fmtTime(times.starts_at)}–{fmtTime(times.ends_at)} is free. Not booked yet: it's yours once you pay.</p>
+          )}
+          {queue && (
+            <div className="space-y-2 rounded-xl border border-border bg-muted/50 p-3 text-sm">
+              <p className="flex items-center gap-2 font-medium"><Users className="size-4" />Booked {fmtTime(slots[queue.start].starts_at)}–{fmtTime(slots[queue.end].ends_at)}</p>
+              <p className="text-muted-foreground">Join the waiting queue. If that driver cancels or hasn't checked in {RULES.noShowGraceMinutes} minutes after their start, the first driver in the queue gets {RULES.waitlistOfferMinutes} minutes to accept.</p>
+              <Button size="sm" variant="outline" loading={joining} onClick={joinQueue}><Hourglass />Join waiting queue</Button>
+            </div>
+          )}
           <TimelineLegend className="sm:hidden" />
-          <AnimatePresence mode="wait">
-            {hint && <motion.p key={hint} initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><AlertCircle className="size-4 shrink-0" />{hint}</motion.p>}
-          </AnimatePresence>
+          {hint && <motion.p key={hint} initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><AlertCircle className="size-4 shrink-0" />{hint}</motion.p>}
           <div className="grid grid-cols-2 gap-3">
             <label className="space-y-1.5"><span className="text-sm font-medium">Start time</span>
               <Select value={startIso} onChange={(e) => { const s = e.target.value; const dur = Math.max(minutes, limits.min) * 60_000; onTimes(s, new Date(Date.parse(s) + dur).toISOString()); }} disabled={!openStarts.length}>
@@ -139,7 +196,12 @@ export function AvailabilityScreen({ id }: { id: string }) {
 
         <section className="space-y-2">
           <h2 className="text-sm font-medium">Vehicle</h2>
-          <VehicleChips vehicles={vehicles.data} value={vehicle.id} type={vehicle.type} onChange={setVehicle} />
+          {terms && vehicle.id ? (
+            <p className="flex items-center justify-between gap-2 rounded-xl bg-muted/60 px-3 py-2 text-sm">
+              <span>{(() => { const v = vehicles.data?.find((x) => x.id === vehicle.id); return v ? `${v.registration_number} · ${VEHICLE_LABEL[v.type]} · fits, terms accepted` : "…"; })()}</span>
+              <Link className="font-medium text-accent-text" href={`/parking/${id}/book?${bookParams()}`}>Change</Link>
+            </p>
+          ) : <VehicleChips vehicles={vehicles.data} value={vehicle.id} type={vehicle.type} onChange={setVehicle} />}
           {!vehicleOk && p && <p className="text-sm text-destructive">This space takes {p.vehicle_types.map((t) => VEHICLE_LABEL[t]).join(", ")} only.</p>}
           {session && vehicles.data?.length === 0 && <p className="text-sm text-muted-foreground">You'll add your vehicle before paying. <Link className="text-accent-text underline" href="/vehicles/new">Add now</Link></p>}
         </section>
@@ -163,7 +225,7 @@ export function AvailabilityScreen({ id }: { id: string }) {
             </>
           ) : <p className="text-sm text-muted-foreground">Tap a start and end on the timeline</p>}
         </div>
-        <Button size="lg" disabled={!times || tooShort || tooLong || !vehicleOk || !!quoteErr} onClick={next}>Continue</Button>
+        <Button size="lg" disabled={!times || tooShort || tooLong || !vehicleOk || !!quoteErr} onClick={next}>{terms ? "Continue" : "Next: booking details"}</Button>
       </StickyBar>
     </div>
   );

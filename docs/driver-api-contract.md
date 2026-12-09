@@ -57,6 +57,15 @@ payload are returned only inside `Booking.access`, and only when the booking
 belongs to the caller and is `confirmed`, `active`, `completed` or `disputed`.
 Otherwise `access` is `null`.
 
+## Booking rules added on 2026-12-09
+
+- **Booking details step.** Before booking, the driver picks a vehicle (registration number and type), the app checks it fits the bay (length, width, roof/gate height, gate 20 cm wider than the car; same rule as `src/lib/fit.ts`), the driver gives a driving licence number and an ID (type + number), and accepts the owner's terms. The backend must re-check the fit and that licence + ID are on file.
+- **Identity data kept.** Full driving licence number, ID type, and only the **last 4 characters** of the ID number. The browser cuts the ID before sending; the backend must not accept or store more. No document photos. Owners see `licence_masked` (`KA01••••••••345`), the ID type and last 4.
+- **Owner's terms.** `ParkingDetails.site.terms` with `terms_version`. `POST /driver/bookings` and `POST /driver/waitlist` send the `terms_version` the driver accepted; 409 if it isn't the current one.
+- **No-show.** `Booking.check_in_deadline` = start + 10 minutes. A `confirmed` booking not checked in by then becomes `no_show`, with **no refund**, and its time is released to the waiting queue. Check-in is refused after the deadline.
+- **Waiting queue.** A driver can queue for booked time. When time is released (cancellation, no-show, expired hold), the first driver waiting (by join time) whose whole window is now free gets an offer for **5 minutes** (`offer_expires_at`); accepting creates a normal 10-minute payment hold, even on request-to-book spaces. A lapsed offer becomes `expired` and passes to the next driver.
+- **Search** returns every space near the destination, free ones first; spaces booked for the interval come back with `availability: "unavailable"` so drivers can open them and join the queue. `ParkingSummary.spaces_count` gives the number of bays.
+
 ## Endpoints
 
 ### Account
@@ -74,7 +83,7 @@ Sign in, sign up, Google OAuth, password reset and sign out go straight to Supab
 | Method and path | Body / query | Returns |
 |---|---|---|
 | `GET /driver/parking/search` | `lat, lng, q, starts_at, ends_at, vehicle_type?, radius_m?` plus filters `max_hourly_paise?, max_distance_m?, covered?, cctv?, verified?, available_now?` and `sort` = `recommended`, `distance`, `price` or `rating` | `{ items: ParkingSummary[], total, server_now }`. Only spaces open and free for the whole interval, for that vehicle type. |
-| `GET /driver/parking/:id` | | `ParkingDetails`: photos, owner (first name, verified, rating, response time), dimensions, entrance description, facilities, house rules, cancellation policy, min/max stay, instant book, check-in method, recent reviews. No exact address. |
+| `GET /driver/parking/:id` | | `ParkingDetails`: photos, owner (first name, verified, rating, response time), dimensions, entrance, facilities, house rules, cancellation policy, min/max stay, instant book, check-in method, recent reviews, and `site { spaces[] (label, length/width/height cm, covered, vehicle_types), layout, terms[], terms_version }`. No exact address. |
 | `GET /driver/parking/:id/reviews` | | `Review[]` |
 | `GET /driver/parking/:id/availability` | `date=YYYY-MM-DD` | `DayAvailability`: 48 slots for the IST day, each `available`, `unavailable` (closed, past, beyond the advance window) or `booked` |
 | `GET /driver/parking/recommended` | `lat, lng` | `ParkingSummary[]` |
@@ -87,7 +96,7 @@ Sign in, sign up, Google OAuth, password reset and sign out go straight to Supab
 | Method and path | Body | Returns and rules |
 |---|---|---|
 | `POST /driver/bookings/quote` | `{ parking_id, starts_at, ends_at }` | `Quote` with `source: "backend"`. Parking fee per started 30 minutes at the hourly rate; platform fee 10% of that, minimum ₹5; GST 18% on the platform fee only. 422 for min/max stay or off-step times. |
-| `POST /driver/bookings` | `{ parking_id, vehicle_id, starts_at, ends_at }` + `Idempotency-Key` | `Booking`. Checks the vehicle is the caller's and fits the space, the window is valid, and no overlap (409 otherwise, decided in the database, not in the app). Instant-book spaces start `payment_pending` with `hold_expires_at` = now + 10 min; others `pending_approval`. The total is fixed here and never taken from the browser. |
+| `POST /driver/bookings` | `{ parking_id, vehicle_id, starts_at, ends_at, terms_version }` + `Idempotency-Key` | `Booking`. Checks the vehicle is the caller's and fits the space, the window is valid, and no overlap (409 otherwise, decided in the database, not in the app). Instant-book spaces start `payment_pending` with `hold_expires_at` = now + 10 min; others `pending_approval`. The total is fixed here and never taken from the browser. |
 | `GET /driver/bookings` | | `Booking[]`, newest start first. The app groups them into Upcoming, Active, Completed and Cancelled tabs. |
 | `GET /driver/bookings/active` | | The caller's `active` booking, else the next `confirmed` one, else `null` |
 | `GET /driver/bookings/:id` | | `Booking` (caller's only, 404 otherwise) |
@@ -98,6 +107,22 @@ Sign in, sign up, Google OAuth, password reset and sign out go straight to Supab
 | `POST /driver/bookings/:id/issues` | `{ booking_id, category, message }`, category one of `access`, `space_taken`, `safety`, `payment`, `damage`, `other` | `{ id }` |
 | `POST /driver/bookings/:id/messages` | `{ message }` | `null` (relayed to the owner app) |
 | `POST /driver/bookings/:id/review` | `{ booking_id, parking_rating 1–5, owner_rating 1–5, comment? }` | `Review`. Only `completed`, once. |
+
+### Driver identity
+
+| Method and path | Body | Returns and rules |
+|---|---|---|
+| `GET /driver/identity` | | `DriverDetails { licence_number, id_type, id_last4, updated_at }` or `null` |
+| `PUT /driver/identity` | `{ licence_number, id_type, id_last4 }` | `DriverDetails`. `id_type` is `aadhaar`, `pan`, `passport` or `voter_id`. Licence format: state code + RTO (2) + year (4) + 7 digits. Never send or store the full ID number. |
+
+### Waiting queue
+
+| Method and path | Body | Returns and rules |
+|---|---|---|
+| `GET /driver/waitlist` | | `WaitlistEntry[]`: `status` `waiting`, `offered`, `accepted`, `expired` or `left`; `position` (1 = next); `offer_expires_at` while offered |
+| `POST /driver/waitlist` | `{ parking_id, vehicle_id, starts_at, ends_at, terms_version }` | `WaitlistEntry`. 409 if the time is actually free (book it instead) or the terms changed. Same vehicle and identity checks as a booking. |
+| `DELETE /driver/waitlist/:id` | | `null`. A live offer passes to the next driver. |
+| `POST /driver/waitlist/:id/accept` | | `Booking` in `payment_pending` with a 10-minute hold. 409 when there is no live offer. |
 
 ### Payments
 

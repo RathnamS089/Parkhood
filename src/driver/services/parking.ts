@@ -38,9 +38,11 @@ export const mockParking: ParkingService = {
     let items = MOCK_LISTINGS.map((l) => toSummary(l, { dest: q.destination.location, start, end, now, s }))
       .filter((p) => (p.distance_m ?? 0) <= radius)
       .filter((p) => !q.vehicle_type || p.vehicle_types.includes(q.vehicle_type));
-    // Like the backend: only spaces eligible for the interval. The UI shows the count of hidden ones.
-    items = applyFilters(items.filter((p) => p.availability !== "unavailable"), filters);
-    return { items: sortResults(items, sort), total: items.length, server_now: new Date(now).toISOString() };
+    // Every space near the place; ones booked for the interval come last (drivers can join their waiting queue).
+    items = applyFilters(items, filters);
+    const sorted = sortResults(items, sort);
+    const ordered = [...sorted.filter((p) => p.availability !== "unavailable"), ...sorted.filter((p) => p.availability === "unavailable")];
+    return { items: ordered, total: ordered.length, server_now: new Date(now).toISOString() };
   },
   async get(id) {
     await latency(300);

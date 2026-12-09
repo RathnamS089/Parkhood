@@ -37,4 +37,10 @@ export const RULES = {
   platformFeeMinPaise: 500, // ₹5
   gstBps: 1800, // GST 18 % on the platform fee only
   maxAdvanceDays: 14,
+  /** A booking not checked in this long after its start becomes no_show and the slot goes to the waiting queue. */
+  noShowGraceMinutes: 10,
+  /** How long the next driver in the queue has to accept a released slot. */
+  waitlistOfferMinutes: 5,
+  /** Share of the parking fee refunded on a no-show (fees are never refunded). */
+  noShowRefundPercent: 0,
 } as const;

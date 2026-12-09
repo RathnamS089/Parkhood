@@ -3,9 +3,11 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { motion } from "framer-motion";
-import { AlertTriangle, CalendarClock, Car, CheckCircle2, Copy, KeyRound, MapPin, MessageCircle, Navigation, Receipt, Timer, XCircle } from "lucide-react";
+import { AlertTriangle, BellRing, CalendarClock, CalendarPlus, Car, CheckCircle2, Copy, Download, KeyRound, MapPin, MessageCircle, Navigation, Receipt, Timer, XCircle } from "lucide-react";
 import { toast } from "sonner";
-import { isMockMode } from "@/driver/config";
+import { isMockMode, RULES } from "@/driver/config";
+import { alertsEnabled, alertsSupported, enableAlerts } from "@/driver/lib/alerts";
+import { googleCalendarUrl, icsFor } from "@/driver/lib/calendar";
 import { useAsync } from "@/driver/hooks/use-async";
 import { VEHICLE_LABEL } from "@/driver/lib/labels";
 import { formatINR } from "@/driver/lib/money";
@@ -53,6 +55,20 @@ export function BookingDetailsScreen({ id }: { id: string }) {
             <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ delay: 0.15, type: "spring" }}><CheckCircle2 className="size-8" /></motion.span>
             <div><p className="font-semibold">You're booked!</p><p className="text-sm opacity-90">{isMockMode ? "Mock payment: no money moved." : "Payment received."} The address and entry steps are below.</p></div>
           </motion.div>
+        )}
+
+        {b.status === "confirmed" && (
+          <Card className="space-y-3 p-4">
+            <p className="flex items-start gap-2 text-sm"><Timer className="mt-0.5 size-4 shrink-0 text-accent-text" /><span>Check in by <strong>{fmtTime(b.check_in_deadline)}</strong> ({RULES.noShowGraceMinutes} min after your start). After that the booking is cancelled as a no-show, with no refund, and the slot goes to the next driver in the queue.</span></p>
+            <div className="flex flex-wrap gap-2">
+              <Button asChild size="sm" variant="outline"><a href={googleCalendarUrl(b)} target="_blank" rel="noreferrer"><CalendarPlus />Add to Google Calendar</a></Button>
+              <Button size="sm" variant="outline" onClick={() => downloadIcs(b)}><Download />.ics</Button>
+              {alertsSupported() && !alertsEnabled() && <Button size="sm" variant="outline" onClick={async () => toast[(await enableAlerts()) ? "success" : "error"]((alertsEnabled() ? "Alerts on" : "Alerts are blocked in your browser settings"))}><BellRing />Turn on alerts</Button>}
+            </div>
+          </Card>
+        )}
+        {b.status === "no_show" && (
+          <Notice tone="warning" title="Cancelled: no-show">You didn't check in within {RULES.noShowGraceMinutes} minutes of the start, so the slot went to the next driver. No refund for no-shows.</Notice>
         )}
 
         <Card className="overflow-hidden">
@@ -141,4 +157,11 @@ export function BookingDetailsScreen({ id }: { id: string }) {
       <MockPaymentSheet {...pay.mockSheet} />
     </div>
   );
+}
+
+function downloadIcs(b: Booking) {
+  const url = URL.createObjectURL(new Blob([icsFor(b)], { type: "text/calendar" }));
+  const a = Object.assign(document.createElement("a"), { href: url, download: `parkfee-${b.reference}.ics` });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

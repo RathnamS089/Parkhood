@@ -136,3 +136,55 @@ describe("time (Asia/Kolkata) and server clock", () => {
     syncServerClock(new Date().toISOString());
   });
 });
+
+import { maskLicence, parseIdNumber, parseLicence, toStoredDetails, verhoeffDigit, verhoeffValid } from "@/driver/lib/identity";
+import { checkFit, vehicleDims } from "@/driver/lib/fit";
+import { googleCalendarUrl, icsFor } from "@/driver/lib/calendar";
+
+describe("licence and ID", () => {
+  it("parses Indian driving licence numbers", () => {
+    expect(parseLicence("KA01 20190012345")).toEqual({ ok: true, value: "KA0120190012345" });
+    expect(parseLicence("ZZ0120190012345").ok).toBe(false);
+    expect(parseLicence("KA0130190012345", new Date("2026-12-09")).ok).toBe(false); // year 3019
+    expect(maskLicence("KA0120190012345")).toBe("KA01••••••••345");
+  });
+  it("checks ID formats, including the Aadhaar check digit", () => {
+    const base = "23456789012";
+    const good = base + verhoeffDigit(base);
+    expect(verhoeffValid(good)).toBe(true);
+    expect(parseIdNumber("aadhaar", good).ok).toBe(true);
+    expect(parseIdNumber("aadhaar", base + ((Number(verhoeffDigit(base)) + 1) % 10))).toMatchObject({ ok: false, error: expect.stringMatching(/typo/) });
+    expect(parseIdNumber("aadhaar", "123456789012").ok).toBe(false);
+    expect(parseIdNumber("pan", "ABCDE1234F").ok).toBe(true);
+    expect(parseIdNumber("passport", "K1234567").ok).toBe(true);
+    expect(parseIdNumber("voter_id", "ABC1234567").ok).toBe(true);
+  });
+  it("stores only the last 4 of the ID", () => {
+    const r = toStoredDetails({ licence_number: "KA0120190012345", id_type: "passport", id_number: "k1234567" });
+    expect(r).toEqual({ ok: true, value: { licence_number: "KA0120190012345", id_type: "passport", id_last4: "4567" } });
+  });
+});
+
+describe("vehicle fits the bay", () => {
+  const bay = { id: "b", label: "Driveway bay", length_cm: 450, width_cm: 250, height_cm: 200, covered: false, vehicle_types: ["hatchback", "sedan", "suv"] as const };
+  const space = { ...bay, vehicle_types: [...bay.vehicle_types] };
+  it("uses catalog sizes and checks length, width, height and the gate", () => {
+    expect(vehicleDims({ type: "hatchback", make: "Maruti Suzuki", model: "Swift" })).toMatchObject({ length_cm: 386, source: "catalog" });
+    expect(checkFit({ type: "hatchback", make: "Maruti Suzuki", model: "Swift" }, [space], { width_cm: 260, height_cm: null }).fits).toBe(true);
+    const r = checkFit({ type: "sedan", make: null, model: null, length_cm: 470, width_cm: 180 }, [space], { width_cm: 190, height_cm: null });
+    expect(r.fits).toBe(false);
+    expect(r.spaces[0].issues.join(" ")).toMatch(/too short.*Gate is 190 cm/);
+    expect(checkFit({ type: "two_wheeler", make: null, model: null }, [space], { width_cm: 260, height_cm: null }).spaces[0].issues[0]).toMatch(/Takes/);
+  });
+});
+
+describe("calendar export", () => {
+  const b = { id: "x", reference: "PF-AB12", parking: { title: "Driveway", approx_area: "JP Nagar" }, vehicle: { registration_number: "KA05MN4821" }, starts_at: "2027-01-11T04:30:00.000Z", ends_at: "2027-01-11T06:00:00.000Z", access: null } as never;
+  it("builds a Google Calendar link and an .ics event", () => {
+    const u = new URL(googleCalendarUrl(b));
+    expect(u.searchParams.get("dates")).toBe("20270111T043000Z/20270111T060000Z");
+    expect(u.searchParams.get("text")).toBe("Parking: Driveway");
+    expect(icsFor(b)).toContain("DTSTART:20270111T043000Z");
+    expect(icsFor(b)).toContain("TRIGGER:-PT30M");
+  });
+});

@@ -4,7 +4,7 @@
  * place to park. Photos are illustrations. The UI labels mock data as such.
  */
 import { POLICIES } from "@/driver/lib/labels";
-import type { AccessMethod, CheckInMethod, Facility, OwnerPublic, Photo, Review, VehicleType, WeeklyWindow } from "@/driver/types";
+import type { AccessMethod, CheckInMethod, Facility, OwnerPublic, Photo, Review, SiteInfo, VehicleType, WeeklyWindow } from "@/driver/types";
 
 export interface MockListing {
   id: string;
@@ -220,3 +220,32 @@ export const MOCK_USER = {
   full_name: "Demo Driver",
   phone: "+91 98450 00000",
 };
+
+const LAYOUT: Record<MockListing["scene"], string> = {
+  driveway: "Open driveway in front of an independent house. The bay runs from the gate to the porch; the house is on your right as you drive in.",
+  carport: "Roofed carport on the side of the house, reached through the main gate. One car-width bay under the roof.",
+  basement: "Marked bay in a residential basement, down a single ramp from the street. Pillars on both sides of the bay.",
+  bike: "Paved yard inside the compound wall with marked two-wheeler spots along the wall.",
+};
+const BAY_NAME: Record<MockListing["scene"], string> = { driveway: "Driveway bay", carport: "Carport bay", basement: "Basement bay B-7", bike: "Bike spot 2" };
+
+/** MOCK site plan and owner terms, derived from the listing. */
+export function siteFor(l: MockListing): SiteInfo {
+  return {
+    spaces: [{
+      id: `${l.id}-bay-1`, label: BAY_NAME[l.scene], length_cm: l.dimensions.length_cm, width_cm: l.dimensions.width_cm,
+      height_cm: l.dimensions.height_cm, covered: l.facilities.includes("covered") || l.scene === "carport" || l.scene === "basement",
+      vehicle_types: l.vehicle_types,
+    }],
+    layout: LAYOUT[l.scene],
+    terms: [
+      ...l.house_rules,
+      "Park only in the bay named in your booking, inside its markings.",
+      "Arrive within 10 minutes of your start time. After that the booking is cancelled as a no-show and the bay goes to the next driver in the queue.",
+      "Leave by your departure time. Overstay after a 10-minute grace is charged at 1.5× the hourly rate.",
+      "Keep the gate closed behind you and don't block neighbours or the owner's own vehicle.",
+      `${l.owner.first_name} and ParkFee aren't responsible for valuables left in the vehicle.`,
+    ],
+    terms_version: `${l.id.slice(-2)}-2026-12-01`,
+  };
+}

@@ -72,3 +72,62 @@ export function Timeline({ slots, selection, onTap, compact, scrollToIndex }: {
     </div>
   );
 }
+
+const ROW = 30; // px per 30-minute slot
+
+/**
+ * Google Calendar–style day view of the same slots: hours down the side,
+ * booked time as blocks, your selection as an event. Tap a start and an end,
+ * exactly like the horizontal timeline.
+ */
+export function DayCalendar({ slots, selection, onTap, eventTitle, eventDetail }: {
+  slots: Slot[]; selection: Selection | null; onTap: (i: number) => void; eventTitle?: string; eventDetail?: string;
+}) {
+  const scroller = useRef<HTMLDivElement>(null);
+  const first = Math.max(0, slots.findIndex((s) => s.state !== "unavailable"));
+  const focus = selection?.start ?? first;
+  useEffect(() => {
+    scroller.current?.scrollTo({ top: Math.max(0, focus * ROW - ROW * 2), behavior: "smooth" });
+  }, [focus]);
+  // Runs of booked slots, drawn as one block each.
+  const runs: { start: number; end: number }[] = [];
+  slots.forEach((s, i) => {
+    if (s.state !== "booked") return;
+    const last = runs.at(-1);
+    if (last && last.end === i - 1) last.end = i; else runs.push({ start: i, end: i });
+  });
+  return (
+    <div ref={scroller} className="relative h-[26rem] overflow-y-auto rounded-xl border border-border bg-card" role="group" aria-label="Day calendar, tap a start and an end">
+      <div className="relative" style={{ height: slots.length * ROW }}>
+        {slots.map((s, i) => {
+          const v = viewState(slots, selection, i);
+          const onHour = istParts(s.starts_at).minutesOfDay % 60 === 0;
+          return (
+            <div key={s.starts_at} className={cn("absolute inset-x-0 flex", onHour ? "border-t border-border" : "border-t border-dashed border-border/50")} style={{ top: i * ROW, height: ROW }}>
+              <span className="w-16 shrink-0 -translate-y-2 pr-2 text-right text-[11px] text-muted-foreground">{onHour ? fmtTime(s.starts_at) : ""}</span>
+              <button
+                type="button"
+                onClick={() => onTap(i)}
+                data-state={v}
+                aria-pressed={v === "selected"}
+                aria-label={`${fmtTime(s.starts_at)} to ${fmtTime(s.ends_at)}, ${LABEL[v]}`}
+                className={cn("mr-2 flex-1 transition-colors", v === "available" ? "hover:bg-[var(--slot-available)]" : v === "unavailable" ? "cursor-not-allowed bg-[repeating-linear-gradient(135deg,transparent_0_4px,rgb(0_0_0/0.05)_4px_6px)]" : "")}
+              />
+            </div>
+          );
+        })}
+        {runs.map((r) => (
+          <div key={r.start} aria-hidden className="pointer-events-none absolute left-16 right-2 rounded-md border-l-4 border-[var(--slot-booked)] bg-[color-mix(in_oklab,var(--slot-booked)_30%,transparent)] px-2 py-1 text-xs font-medium" style={{ top: r.start * ROW + 1, height: (r.end - r.start + 1) * ROW - 2 }}>
+            Booked · {fmtTime(slots[r.start].starts_at)}–{fmtTime(slots[r.end].ends_at)}
+          </div>
+        ))}
+        {selection && (
+          <motion.div layout aria-hidden className="pointer-events-none absolute left-16 right-2 rounded-md bg-[var(--slot-selected)] px-2 py-1 text-xs text-white shadow-md" style={{ top: selection.start * ROW + 1, height: (selection.end - selection.start + 1) * ROW - 2 }}>
+            <p className="font-semibold">{eventTitle ?? "Your parking"}</p>
+            <p className="opacity-90">{fmtTime(slots[selection.start].starts_at)} – {fmtTime(slots[selection.end].ends_at)}{eventDetail ? ` · ${eventDetail}` : ""}</p>
+          </motion.div>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -2,7 +2,8 @@
 import { z } from "zod";
 import { checkPassword } from "@/lib/password";
 import { parsePlate } from "@/lib/plates";
-import { VEHICLE_TYPES } from "./types";
+import { ID_TYPES, VEHICLE_TYPES } from "./types";
+import { parseIdNumber, parseLicence } from "./lib/identity";
 
 export const emailSchema = z.string().trim().toLowerCase().pipe(z.email("Enter a valid email address."));
 
@@ -52,3 +53,17 @@ export const vehicleFormSchema = z.object({
 });
 export type VehicleFormInput = z.input<typeof vehicleFormSchema>;
 export type VehicleFormValues = z.output<typeof vehicleFormSchema>;
+
+/* Booking details: licence + ID. Only the ID's last 4 are kept (lib/identity.ts). */
+export const driverDetailsSchema = z.object({
+  licence_number: z.string().trim().superRefine((v, ctx) => {
+    const r = parseLicence(v);
+    if (!r.ok) ctx.addIssue({ code: "custom", message: r.error });
+  }),
+  id_type: z.enum(ID_TYPES, { error: "Choose an ID type." }),
+  id_number: z.string().trim(),
+}).superRefine((v, ctx) => {
+  const r = parseIdNumber(v.id_type, v.id_number);
+  if (!r.ok) ctx.addIssue({ code: "custom", path: ["id_number"], message: r.error });
+});
+export type DriverDetailsForm = z.infer<typeof driverDetailsSchema>;

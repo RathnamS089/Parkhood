@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, BadgeCheck, Clock, DoorOpen, Footprints, Heart, Lock, Ruler, Share2, ShieldCheck, Star } from "lucide-react";
+import { ArrowLeft, BadgeCheck, Clock, DoorOpen, Footprints, Heart, Lock, MapPin, Ruler, Share2, ShieldCheck, Star } from "lucide-react";
 import { toast } from "sonner";
 import { useSession } from "@/driver/hooks/session";
 import { useAsync } from "@/driver/hooks/use-async";
@@ -16,6 +16,7 @@ import { cn } from "@/lib/utils";
 import { MapView } from "../map-view";
 import { VehicleIcon } from "../parking-card";
 import { ParkingPhoto } from "../parking-photo";
+import { SiteView } from "../site-view";
 import { Timeline, TimelineLegend } from "../timeline";
 import { Badge, Button, Card, Divider, ErrorState, MockBadge, Rating, Skeleton, StickyBar } from "../ui";
 
@@ -54,6 +55,7 @@ export function ParkingDetailsScreen({ id }: { id: string }) {
   if (parking.error) return <div className="mx-auto max-w-3xl p-4"><ErrorState message={parking.error} onRetry={() => parking.reload()} /></div>;
   const p = parking.data;
   const availabilityHref = `/parking/${id}/availability?${tripToParams(trip)}`;
+  const bookHref = `/parking/${id}/book?${tripToParams(trip)}`;
 
   return (
     <div className="mx-auto max-w-5xl md:px-6 md:pt-6">
@@ -100,6 +102,28 @@ export function ParkingDetailsScreen({ id }: { id: string }) {
             </Card>
 
             <p className="text-[15px] leading-relaxed">{p.description}</p>
+
+            <section className="space-y-3" aria-labelledby="site-h">
+              <h2 id="site-h" className="font-semibold">The site</h2>
+              <SiteView p={p} />
+              <div className="overflow-hidden rounded-xl border border-border">
+                <table className="w-full text-sm">
+                  <caption className="sr-only">Bays on this site</caption>
+                  <thead className="bg-muted/70 text-left text-xs text-muted-foreground"><tr><th className="px-3 py-2 font-medium">Bay</th><th className="px-3 py-2 font-medium">L × W</th><th className="px-3 py-2 font-medium">Height</th><th className="px-3 py-2 font-medium">Takes</th></tr></thead>
+                  <tbody>
+                    {p.site.spaces.map((b) => (
+                      <tr key={b.id} className="border-t border-border">
+                        <td className="px-3 py-2 font-medium">{b.label}{b.covered && <span className="block text-xs font-normal text-muted-foreground">Covered</span>}</td>
+                        <td className="px-3 py-2">{cm(b.length_cm)} × {cm(b.width_cm)}</td>
+                        <td className="px-3 py-2">{cm(b.height_cm)}</td>
+                        <td className="px-3 py-2">{b.vehicle_types.map((t) => VEHICLE_LABEL[t]).join(", ")}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p className="flex items-center gap-2 text-sm text-muted-foreground"><MapPin className="size-4 shrink-0" />Approx. {p.approx_location.lat.toFixed(4)}, {p.approx_location.lng.toFixed(4)} · {p.approx_area}</p>
+            </section>
 
             <section className="space-y-3">
               <h2 className="font-semibold">Space and entrance</h2>
@@ -168,7 +192,7 @@ export function ParkingDetailsScreen({ id }: { id: string }) {
             <Card className="sticky top-24 space-y-4 p-5">
               <p><span className="text-2xl font-semibold">{formatINR(p.hourly_paise)}</span><span className="text-muted-foreground"> / hour</span></p>
               <p className="text-sm text-muted-foreground">{fmtDay(trip.start)} · {fmtTime(trip.start)} – {fmtTime(trip.end)}</p>
-              <Button asChild block size="lg"><Link href={availabilityHref}>Book parking</Link></Button>
+              <Button asChild block size="lg"><Link href={bookHref}>Book parking</Link></Button>
               <p className="text-center text-xs text-muted-foreground">You won't be charged yet</p>
             </Card>
           </aside>
@@ -181,7 +205,7 @@ export function ParkingDetailsScreen({ id }: { id: string }) {
             <p><span className="text-lg font-semibold">{formatINR(p.hourly_paise)}</span><span className="text-sm text-muted-foreground"> / hour</span></p>
             <p className="text-xs text-muted-foreground">{p.cancellation_policy.title} cancellation</p>
           </div>
-          <Button asChild size="lg"><Link href={availabilityHref}>Book Parking</Link></Button>
+          <Button asChild size="lg"><Link href={bookHref}>Book Parking</Link></Button>
         </StickyBar>
       )}
     </div>

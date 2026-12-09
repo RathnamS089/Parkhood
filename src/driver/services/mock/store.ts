@@ -6,7 +6,7 @@
  */
 import { RULES } from "@/driver/config";
 import { addDays, fromIST, istParts } from "@/driver/lib/time";
-import type { BookingStatus, IssueReport, Notification, NotificationPrefs, PaymentStatus, PriceLine, Review, User, Vehicle } from "@/driver/types";
+import type { BookingStatus, DriverDetails, DriverDetailsPublic, IssueReport, Notification, NotificationPrefs, PaymentStatus, PriceLine, Review, User, Vehicle, WaitlistStatus } from "@/driver/types";
 import { readJSON, writeJSON } from "../storage";
 import { MOCK_LISTINGS, MOCK_USER } from "./fixtures";
 
@@ -37,6 +37,22 @@ export interface MockBooking {
   reviewed: boolean;
   created_at: string;
   idempotency_key?: string;
+  terms_version?: string | null;
+  driver_details?: DriverDetailsPublic | null;
+}
+
+export interface MockWaitlist {
+  id: string;
+  user_id: string;
+  listing_id: string;
+  vehicle_id: string;
+  starts_at: string;
+  ends_at: string;
+  terms_version: string;
+  status: WaitlistStatus;
+  offer_expires_at: string | null;
+  booking_id: string | null;
+  created_at: string;
 }
 
 export interface MockState {
@@ -51,6 +67,11 @@ export interface MockState {
   reviews: (Review & { listing_id: string })[];
   issues: (IssueReport & { id: string; created_at: string })[];
   orders: { id: string; booking_id: string; amount_paise: number; purpose: "booking" | "extension"; extension_ends_at?: string; status: "created" | "paid" | "failed" }[];
+  /** Driver licence + ID (last 4 only), per user. */
+  driverDetails: Record<string, DriverDetails>;
+  waitlist: MockWaitlist[];
+  /** Fictional other drivers' slots that were released ("listingId:slotStartMs"). */
+  released: string[];
 }
 
 export const uuid = () =>
@@ -105,6 +126,11 @@ function seed(): MockState {
     reviews: [],
     issues: [],
     orders: [],
+    driverDetails: {
+      [MOCK_USER.id]: { licence_number: "KA0520180012345", id_type: "aadhaar", id_last4: "0123", updated_at: created },
+    },
+    waitlist: [],
+    released: [],
   };
 }
 
@@ -114,6 +140,10 @@ export function load(): MockState {
   if (cache) return cache;
   const s = readJSON<MockState | null>(STORE_KEY, null);
   cache = s && s.version === 1 ? s : seed();
+  // Older mock stores (before identity and the waiting queue) get the new fields.
+  cache.driverDetails ??= {};
+  cache.waitlist ??= [];
+  cache.released ??= [];
   return cache;
 }
 
@@ -144,7 +174,14 @@ export function currentUserId(s = load()) {
   return s.sessionUserId;
 }
 
-/** Time moves on between visits: expire stale holds and mark no-shows, like the backend's sweeps. */
+export function notify(s: MockState, userId: string, n: { kind: "booking" | "payment" | "reminder" | "system"; title: string; body: string; href: string | null }) {
+  s.notifications.unshift({ id: uuid(), user_id: userId, read_at: null, created_at: new Date().toISOString(), ...n });
+}
+
+/**
+ * Time moves on between visits: expire stale holds, mark no-shows and hand
+ * released time to the waiting queue, like the backend's sweeps.
+ */
 export function sweep(s: MockState, now = Date.now()) {
   for (const b of s.bookings) {
     if (b.status === "payment_pending" && b.hold_expires_at && Date.parse(b.hold_expires_at) < now) {
@@ -152,8 +189,34 @@ export function sweep(s: MockState, now = Date.now()) {
       b.payment_status = b.payment_status === "pending" ? "failed" : b.payment_status;
     }
     if (b.status === "pending_approval" && Date.parse(b.starts_at) < now) b.status = "expired";
-    if (b.status === "confirmed" && Date.parse(b.ends_at) < now) b.status = "no_show";
+    // No-show: not checked in 10 minutes after the start. The slot is released.
+    if (b.status === "confirmed" && now >= Date.parse(b.starts_at) + RULES.noShowGraceMinutes * 60_000) {
+      b.status = "no_show";
+      const refund = Math.round((b.parking_fee_paise * RULES.noShowRefundPercent) / 100);
+      b.refund_paise = refund;
+      if (refund > 0) b.payment_status = "partially_refunded";
+      notify(s, b.driver_id, {
+        kind: "booking", title: "Booking cancelled: no-show",
+        body: `You didn't check in within ${RULES.noShowGraceMinutes} minutes of your start time, so the slot went to the next driver.${refund ? "" : " No refund for no-shows."}`,
+        href: `/bookings/${b.id}`,
+      });
+    }
   }
+  // Waiting queue: lapsed offers pass on; free time is offered to the next driver in line.
+  for (const w of s.waitlist) {
+    if (w.status === "offered" && w.offer_expires_at && Date.parse(w.offer_expires_at) < now) {
+      w.status = "expired";
+      notify(s, w.user_id, { kind: "booking", title: "Queue offer expired", body: "You didn't accept in time, so the slot went to the next driver.", href: "/bookings?tab=upcoming" });
+    }
+    if (w.status === "waiting" && Date.parse(w.starts_at) + RULES.noShowGraceMinutes * 60_000 < now && Date.parse(w.ends_at) < now) w.status = "expired";
+  }
+  if (queueHook) queueHook(s, now);
+}
+
+/** Set by mock/queue.ts (avoids an import cycle with the availability engine). */
+let queueHook: ((s: MockState, now: number) => void) | null = null;
+export function setQueueHook(fn: (s: MockState, now: number) => void) {
+  queueHook = fn;
 }
 
 /** Deterministic pseudo-random [0,1) from a string. */

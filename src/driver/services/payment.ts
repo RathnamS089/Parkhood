@@ -66,7 +66,10 @@ export const mockPayment: PaymentService = {
       const l = findListing(b.listing_id)!;
       if (response.mock_outcome !== "success") {
         o.status = "failed";
-        if (o.purpose === "booking") b.payment_status = "failed";
+        if (o.purpose === "booking") {
+          b.payment_status = "failed";
+          notify(s, uid, { kind: "payment", title: "Not booked: payment failed", body: `${l.title} is still held for you until the 10-minute timer ends. Try paying again.`, href: `/checkout?booking=${b.id}` });
+        }
         return { result: { status: "failed" as const, provider: "mock" as const, payment_id: null, message: "Mock payment declined (simulated). No money moved." }, booking: toBooking(b) };
       }
       o.status = "paid";

@@ -16,10 +16,20 @@ import { ServiceError } from "./errors";
 import { request } from "./http";
 import { holdExpiry, notify, toBooking } from "./mock/bookings";
 import { findListing, intervalFree } from "./mock/engine";
+import { siteFor } from "./mock/fixtures";
+import { checkFit } from "@/driver/lib/fit";
+import { publicDetails } from "@/driver/lib/identity";
 import { requireUserId } from "./mock/session";
-import { latency, load, mutate, otp, reference, sweep, uuid } from "./mock/store";
+import { latency, load, mutate, otp, reference, sweep, uuid, type MockBooking, type MockState } from "./mock/store";
 
-export interface CreateBookingInput { parking_id: string; vehicle_id: string; starts_at: string; ends_at: string }
+export interface CreateBookingInput {
+  parking_id: string;
+  vehicle_id: string;
+  starts_at: string;
+  ends_at: string;
+  /** The owner's terms version the driver agreed to (SiteInfo.terms_version). */
+  terms_version: string;
+}
 export interface CheckInInput { method: "otp" | "qr" | "self"; arrival_photo?: string | null }
 
 export interface BookingService {
@@ -32,6 +42,48 @@ export interface BookingService {
   checkOut(id: string): Promise<CheckoutSummary>;
   reportIssue(input: IssueReport): Promise<{ id: string }>;
   messageOwner(id: string, message: string): Promise<void>;
+}
+
+/**
+ * MOCK booking insert, shared by checkout and the waiting queue. Applies the
+ * backend's rules: own vehicle that fits, licence/ID on file, current terms,
+ * valid window, no overlap. Instant-book spaces start as a 10-minute hold.
+ */
+export function insertMockBooking(s: MockState, uid: string, input: CreateBookingInput, idempotencyKey: string, opts: { forceInstant?: boolean } = {}) {
+  const l = findListing(input.parking_id);
+  if (!l) throw new ServiceError("This parking space isn't available any more.", "not_found", 404);
+  const v = s.vehicles.find((x) => x.id === input.vehicle_id && x.owner_id === uid);
+  if (!v) throw new ServiceError("Choose one of your vehicles.", "validation", 422);
+  if (!l.vehicle_types.includes(v.type)) throw new ServiceError("This space doesn't take that vehicle type.", "validation", 422);
+  const site = siteFor(l);
+  const fit = checkFit(v, site.spaces, l.entrance);
+  if (!fit.fits) throw new ServiceError(`Your vehicle doesn't fit this space: ${fit.spaces[0]?.issues[0] ?? "size"}.`, "validation", 422);
+  const details = s.driverDetails[uid];
+  if (!details) throw new ServiceError("Add your driving licence and ID before booking.", "validation", 422);
+  if (input.terms_version !== site.terms_version) throw new ServiceError("The owner's terms changed. Read and accept them again.", "conflict", 409);
+  const now = Date.now();
+  const err = validateWindow(l, input.starts_at, input.ends_at, now);
+  if (err) throw new ServiceError(err, "validation", 422);
+  if (!intervalFree(l, Date.parse(input.starts_at), Date.parse(input.ends_at), now, s)) {
+    throw new ServiceError("Someone just booked part of that time. Pick another slot, or join the waiting queue.", "conflict", 409);
+  }
+  const instant = l.instant_book || !!opts.forceInstant;
+  const q = buildQuote({ parkingId: l.id, hourlyPaise: l.hourly_paise, startsAt: input.starts_at, endsAt: input.ends_at, source: "mock" });
+  const id = uuid();
+  const b: MockBooking = {
+    id, reference: reference(), listing_id: l.id, driver_id: uid,
+    vehicle: { id: v.id, type: v.type, registration_number: v.registration_number, make: v.make, model: v.model, colour: v.colour },
+    starts_at: input.starts_at, ends_at: input.ends_at,
+    status: instant ? "payment_pending" : "pending_approval",
+    payment_status: "not_started", hold_expires_at: instant ? holdExpiry(now) : null,
+    parking_fee_paise: q.parking_fee_paise, platform_fee_paise: q.platform_fee_paise, tax_paise: q.tax_paise, total_paise: q.total_paise,
+    additional_charges: [], refund_paise: 0, checked_in_at: null, checked_out_at: null, extensions: [],
+    otp: otp(), qr_payload: `parkfee:mock:${id}`, reviewed: false, created_at: new Date(now).toISOString(), idempotency_key: idempotencyKey,
+    terms_version: input.terms_version, driver_details: publicDetails(details),
+  };
+  s.bookings.push(b);
+  if (!instant) notify(s, uid, { kind: "booking", title: "Request sent", body: `${l.owner.first_name} will confirm your request for ${l.title}.`, href: `/bookings/${id}` });
+  return b;
 }
 
 function own(id: string) {
@@ -51,32 +103,7 @@ export const mockBooking: BookingService & { simulateOwnerApproval(id: string): 
       sweep(s);
       const dup = s.bookings.find((b) => b.idempotency_key === idempotencyKey && b.driver_id === uid);
       if (dup) return toBooking(dup);
-      const l = findListing(input.parking_id);
-      if (!l) throw new ServiceError("This parking space isn't available any more.", "not_found", 404);
-      const v = s.vehicles.find((x) => x.id === input.vehicle_id && x.owner_id === uid);
-      if (!v) throw new ServiceError("Choose one of your vehicles.", "validation", 422);
-      if (!l.vehicle_types.includes(v.type)) throw new ServiceError("This space doesn't take that vehicle type.", "validation", 422);
-      const now = Date.now();
-      const err = validateWindow(l, input.starts_at, input.ends_at, now);
-      if (err) throw new ServiceError(err, "validation", 422);
-      if (!intervalFree(l, Date.parse(input.starts_at), Date.parse(input.ends_at), now, s)) {
-        throw new ServiceError("Someone just booked part of that time. Pick another slot.", "conflict", 409);
-      }
-      const q = buildQuote({ parkingId: l.id, hourlyPaise: l.hourly_paise, startsAt: input.starts_at, endsAt: input.ends_at, source: "mock" });
-      const id = uuid();
-      const b = {
-        id, reference: reference(), listing_id: l.id, driver_id: uid,
-        vehicle: { id: v.id, type: v.type, registration_number: v.registration_number, make: v.make, model: v.model, colour: v.colour },
-        starts_at: input.starts_at, ends_at: input.ends_at,
-        status: l.instant_book ? ("payment_pending" as const) : ("pending_approval" as const),
-        payment_status: "not_started" as const, hold_expires_at: l.instant_book ? holdExpiry(now) : null,
-        parking_fee_paise: q.parking_fee_paise, platform_fee_paise: q.platform_fee_paise, tax_paise: q.tax_paise, total_paise: q.total_paise,
-        additional_charges: [], refund_paise: 0, checked_in_at: null, checked_out_at: null, extensions: [],
-        otp: otp(), qr_payload: `parkfee:mock:${id}`, reviewed: false, created_at: new Date(now).toISOString(), idempotency_key: idempotencyKey,
-      };
-      s.bookings.push(b);
-      if (!l.instant_book) notify(s, uid, { kind: "booking", title: "Request sent", body: `${l.owner.first_name} will confirm your request for ${l.title}.`, href: `/bookings/${id}` });
-      return toBooking(b, now);
+      return toBooking(insertMockBooking(s, uid, input, idempotencyKey));
     });
   },
   async list() {
@@ -127,6 +154,7 @@ export const mockBooking: BookingService & { simulateOwnerApproval(id: string): 
       if (b.status !== "confirmed") throw new ServiceError("Only confirmed bookings can be checked in.", "conflict", 409);
       if (now < checkInOpensAt(b)) throw new ServiceError(`Check-in opens ${RULES.checkInOpensMinutesBefore} minutes before your arrival time.`, "conflict", 409);
       if (now >= Date.parse(b.ends_at)) throw new ServiceError("This booking has ended.", "conflict", 409);
+      if (now >= Date.parse(b.starts_at) + RULES.noShowGraceMinutes * 60_000) throw new ServiceError(`Check-in closed ${RULES.noShowGraceMinutes} minutes after your start time.`, "conflict", 409);
       const l = findListing(b.listing_id)!;
       if (l.check_in_method !== input.method && !(input.method === "self" && l.check_in_method === "self")) {
         throw new ServiceError("Use the check-in method shown for this space.", "validation", 422);

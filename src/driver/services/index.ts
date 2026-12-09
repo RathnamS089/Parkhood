@@ -10,6 +10,8 @@ export { paymentService, openRazorpayCheckout } from "./payment";
 export { vehicleService } from "./vehicle";
 export { notificationService } from "./notification";
 export { reviewService } from "./review";
+export { identityService } from "./identity";
+export { waitlistService, mockWaitlist } from "./waitlist";
 export { placesService, recentSearches } from "./places";
 export { ServiceError, errorMessage, isServiceError } from "./errors";
 export { resetMockStore } from "./mock/store";

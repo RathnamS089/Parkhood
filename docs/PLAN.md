@@ -101,6 +101,13 @@ Legend: ✅ done · 🔜 next · ⏳ later
 - Mock pricing is the spec's simple model (30-minute blocks, 10% platform fee min ₹5, 18% GST on the fee). In shared mode the backend's quote is the price shown and charged, so `src/lib/pricing.ts` rules (weekend rate, caps) apply there
 - Tests: 26 unit tests for pricing, slots, search, booking rules, clock and the full mock lifecycle; 6 component tests (timeline, sign in, register); Playwright flow on a phone and a desktop viewport (`npm run test:e2e`)
 
+### Driver app follow-up (2026-12-09) ✅ mock mode
+- Results list every space near the chosen place (free first) with approximate latitude/longitude and bay count. Details add "The site": Google photorealistic 3D map (`Map3DElement`) when a Maps key is set, otherwise a labelled to-scale site sketch with a tilt toggle, plus a bay table with dimensions
+- New booking-details step (`/parking/[id]/book`): vehicle registration and type, fit check against the bay and gate, driving licence + ID (format checks incl. Aadhaar Verhoeff; only the ID's last 4 kept, as the owner decided), owner's terms to accept (versioned)
+- Availability gets a Google Calendar–style day view (default) next to the timeline, "free / not booked yet" and booked notices, browser alerts when enabled, and "Add to Google Calendar" / .ics after booking
+- No-show: not checked in 10 minutes after start → `no_show`, no refund (owner's decision), slot released to the waiting queue; first driver waiting gets 5 minutes to accept. Queue on the Upcoming tab, with a mock-only "simulate no-show" button
+- Contract additions in [driver-api-contract.md](driver-api-contract.md) (identity, waitlist, terms_version, check_in_deadline)
+
 ### Phase 4: Booking and payments ⏳
 As above, plus cancellation policy engine, refunds, receipts, reconciliation job.
 

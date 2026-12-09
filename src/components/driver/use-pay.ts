@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { toast } from "sonner";
+import { localAlert } from "@/driver/lib/alerts";
 import { useSession } from "@/driver/hooks/session";
 import { errorMessage, openRazorpayCheckout, paymentService } from "@/driver/services";
 import type { Booking, PaymentOrder } from "@/driver/types";
@@ -21,7 +22,10 @@ export function usePay(onPaid: (b: Booking) => void) {
       const { result, booking } = await paymentService.confirm(o, response);
       setOrder(null);
       if (result.status === "captured") onPaid(booking);
-      else toast.error("Payment failed", { description: result.message ?? "You weren't charged. Try again." });
+      else {
+        toast.error("Payment failed: not booked yet", { description: result.message ?? "You weren't charged. Your hold stays until its timer ends, so you can try again." });
+        localAlert("Not booked", "Payment failed. Try again before your 10-minute hold ends.");
+      }
     } catch (e) {
       setOrder(null);
       toast.error(errorMessage(e));

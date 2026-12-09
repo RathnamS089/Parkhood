@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { motion } from "framer-motion";
-import { BadgeCheck, Bike, Car, Footprints, Heart, ShieldCheck, Umbrella, Zap } from "lucide-react";
+import { BadgeCheck, Bike, Car, Footprints, Heart, MapPin, ShieldCheck, Umbrella, Zap } from "lucide-react";
 import { formatINR } from "@/driver/lib/money";
 import { VEHICLE_LABEL } from "@/driver/lib/labels";
 import type { Availability, ParkingSummary, VehicleType } from "@/driver/types";
@@ -16,7 +16,7 @@ export function VehicleIcon({ type, className }: { type: VehicleType; className?
 const AVAIL: Record<Availability, { label: string; tone: "success" | "warning" | "danger" }> = {
   available: { label: "Available", tone: "success" },
   limited: { label: "Limited", tone: "warning" },
-  unavailable: { label: "Unavailable", tone: "danger" },
+  unavailable: { label: "Booked for your time", tone: "danger" },
 };
 
 export function AvailabilityBadge({ value }: { value: Availability }) {
@@ -49,7 +49,8 @@ export function ParkingCard({ p, href, saved, onToggleSave, active, onHover }: {
       onMouseEnter={() => onHover?.(p.id)}
       onMouseLeave={() => onHover?.(null)}
       onFocus={() => onHover?.(p.id)}
-      className={cn("group flex gap-3 rounded-2xl border bg-card p-2.5 shadow-card transition-[border-color,transform] hover:-translate-y-0.5 sm:flex-col sm:p-0", active ? "border-primary" : "border-border")}
+      data-unavailable={p.availability === "unavailable"}
+      className={cn("group flex gap-3 rounded-2xl border bg-card p-2.5 data-[unavailable=true]:opacity-75 shadow-card transition-[border-color,transform] hover:-translate-y-0.5 sm:flex-col sm:p-0", active ? "border-primary" : "border-border")}
     >
       <div className="relative aspect-square w-28 shrink-0 overflow-hidden rounded-xl bg-muted sm:aspect-[4/3] sm:w-full sm:rounded-b-none sm:rounded-t-2xl">
         <ParkingPhoto photo={p.cover_photo} className="transition-transform duration-500 group-hover:scale-[1.03]" />
@@ -64,6 +65,9 @@ export function ParkingCard({ p, href, saved, onToggleSave, active, onHover }: {
         <p className="truncate text-sm text-muted-foreground">
           {p.approx_area}
           {p.walk_minutes != null && <> · <Footprints className="inline size-3.5 align-[-2px]" aria-hidden /> {p.walk_minutes} min walk</>}
+        </p>
+        <p className="flex items-center gap-1 text-xs text-muted-foreground">
+          <MapPin className="size-3.5 shrink-0" aria-hidden /><span className="font-mono">{p.approx_location.lat.toFixed(4)}, {p.approx_location.lng.toFixed(4)}</span><span>(approx.) · {p.spaces_count} bay{p.spaces_count === 1 ? "" : "s"}</span>
         </p>
         <div className="flex flex-wrap items-center gap-1.5">
           <AvailabilityBadge value={p.availability} />

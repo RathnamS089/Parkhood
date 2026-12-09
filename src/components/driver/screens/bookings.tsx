@@ -3,18 +3,21 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { AlertTriangle, CalendarDays, ChevronRight, LogIn, LogOut, Navigation, Plus, Receipt, Timer, XCircle } from "lucide-react";
+import { AlertTriangle, CalendarDays, ChevronRight, Hourglass, LogIn, LogOut, Navigation, Plus, Receipt, Timer, XCircle } from "lucide-react";
+import { toast } from "sonner";
+import { isMockMode } from "@/driver/config";
+import { useCountdown } from "@/driver/hooks/use-countdown";
 import { useAsync } from "@/driver/hooks/use-async";
 import { BOOKING_TABS, type BookingTab } from "@/driver/lib/labels";
 import { formatINR } from "@/driver/lib/money";
 import { bookingActions } from "@/driver/lib/rules";
 import { fmtTime, istParts, relativeDay, serverNow } from "@/driver/lib/time";
-import { bookingService } from "@/driver/services";
-import type { Booking } from "@/driver/types";
+import { bookingService, errorMessage, mockWaitlist, waitlistService } from "@/driver/services";
+import type { Booking, WaitlistEntry } from "@/driver/types";
 import { CancelSheet, ReportIssueSheet, StatusBadge, directionsUrl } from "../booking-bits";
 import { ParkingPhoto } from "../parking-photo";
 import { AppHeader, Page } from "../shell";
-import { Button, Card, EmptyState, ErrorState, Skeleton, Tabs } from "../ui";
+import { Badge, Button, Card, EmptyState, ErrorState, Skeleton, Tabs } from "../ui";
 import { ExtendSheet } from "./active";
 
 const TAB_LABEL: Record<BookingTab, string> = { upcoming: "Upcoming", active: "Active", completed: "Completed", cancelled: "Cancelled" };
@@ -32,6 +35,8 @@ export function BookingsScreen() {
     return out;
   }, [q.data]);
   const list = groups[tab];
+  const queue = useAsync(() => waitlistService.list(), []);
+  const live = (queue.data ?? []).filter((w) => w.status === "waiting" || w.status === "offered");
 
   return (
     <div>
@@ -39,9 +44,15 @@ export function BookingsScreen() {
       <Page className="space-y-4 pt-3">
         <Tabs value={tab} onValueChange={(v) => router.replace(v === "upcoming" ? "/bookings" : `/bookings?tab=${v}`, { scroll: false })}
           items={(Object.keys(TAB_LABEL) as BookingTab[]).map((k) => ({ value: k, label: TAB_LABEL[k], count: k === "active" || k === "upcoming" ? groups[k].length : undefined }))} />
+        {tab === "upcoming" && live.length > 0 && (
+          <section className="space-y-2" aria-labelledby="queue-h">
+            <h2 id="queue-h" className="flex items-center gap-2 text-sm font-semibold"><Hourglass className="size-4" />Waiting queue</h2>
+            <ul className="space-y-2">{live.map((w) => <li key={w.id}><QueueRow w={w} onChange={() => { queue.reload(true); q.reload(true); }} /></li>)}</ul>
+          </section>
+        )}
         {q.error ? <ErrorState message={q.error} onRetry={() => q.reload()} /> : q.loading ? (
           <div className="space-y-3">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-36" />)}</div>
-        ) : list.length === 0 ? (
+        ) : list.length === 0 && !(tab === "upcoming" && live.length) ? (
           <EmptyState icon={<CalendarDays />} title={`No ${TAB_LABEL[tab].toLowerCase()} bookings`} description={tab === "upcoming" ? "Find a driveway near where you're going." : undefined} action={tab === "upcoming" ? <Button asChild><Link href="/">Find parking</Link></Button> : undefined} />
         ) : (
           <ul className="space-y-3">
@@ -93,6 +104,37 @@ function BookingRow({ b, onSheet }: { b: Booking; onSheet: (k: "cancel" | "repor
         {(b.status === "completed" || b.status === "cancelled") && <Button size="sm" variant="secondary" asChild><Link href={`/bookings/${b.id}/receipt`}><Receipt />Receipt</Link></Button>}
         {act.review && <Button size="sm" variant="secondary" asChild><Link href={`/bookings/${b.id}/check-out`}>Rate</Link></Button>}
         {act.report && <Button size="sm" variant="ghost" onClick={() => onSheet("report")}><AlertTriangle />Report</Button>}
+      </div>
+    </Card>
+  );
+}
+
+function QueueRow({ w, onChange }: { w: WaitlistEntry; onChange: () => void }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const left = useCountdown(w.offer_expires_at);
+  async function run(fn: () => Promise<unknown>) {
+    setBusy(true);
+    try { await fn(); } catch (e) { toast.error(errorMessage(e)); } finally { setBusy(false); }
+  }
+  return (
+    <Card className="space-y-2 p-3">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className="truncate font-semibold">{w.parking.title}</p>
+          <p className="text-sm text-muted-foreground">{relativeDay(istParts(w.starts_at).date)} · {fmtTime(w.starts_at)} – {fmtTime(w.ends_at)}</p>
+        </div>
+        {w.status === "offered" ? <Badge tone="success">Slot free for you</Badge> : <Badge tone="warning">#{w.position} in queue</Badge>}
+      </div>
+      {w.status === "offered" && left && left.ms > 0 && <p role="timer" className="text-sm font-medium text-accent-text">Accept within {left.m}:{String(left.s).padStart(2, "0")} or it goes to the next driver.</p>}
+      <div className="flex flex-wrap gap-2">
+        {w.status === "offered" && (
+          <Button size="sm" loading={busy} onClick={() => run(async () => { const b = await waitlistService.accept(w.id); toast.success("Slot is yours for 10 minutes. Pay to book it."); router.push(`/checkout?booking=${b.id}`); })}>Accept and pay</Button>
+        )}
+        {w.status === "waiting" && isMockMode && (
+          <Button size="sm" variant="outline" loading={busy} onClick={() => run(async () => { await mockWaitlist.simulateRelease(w.id); toast("Simulated: the driver didn't show up"); onChange(); })}>Simulate no-show (mock)</Button>
+        )}
+        <Button size="sm" variant="ghost" disabled={busy} onClick={() => run(async () => { await waitlistService.leave(w.id); toast("Left the queue"); onChange(); })}>Leave queue</Button>
       </div>
     </Card>
   );

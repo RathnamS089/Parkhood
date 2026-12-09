@@ -76,6 +76,10 @@ export interface Vehicle {
   model: string | null;
   colour: string | null;
   fuel: "petrol" | "diesel" | "cng" | "electric" | "hybrid" | null;
+  /** Outer size in cm, for the "does it fit this slot" check. Optional: prefilled from the model catalog. */
+  length_cm?: number | null;
+  width_cm?: number | null;
+  height_cm?: number | null;
   is_default: boolean;
   created_at: ISODateTime;
 }
@@ -139,6 +143,8 @@ export interface ParkingSummary {
   available_now: boolean;
   /** Parking fee for the requested interval, when one was given. */
   estimate_paise: Paise | null;
+  /** Bays on the site. */
+  spaces_count: number;
   is_mock: boolean;
 }
 
@@ -174,6 +180,28 @@ export interface Review {
 
 export interface WeeklyWindow { weekday: number; start: string; end: string }
 
+/** One bay on the site, as the owner listed it. */
+export interface SiteSpace {
+  id: string;
+  label: string;
+  length_cm: number;
+  width_cm: number;
+  height_cm: number | null;
+  covered: boolean;
+  vehicle_types: VehicleType[];
+}
+
+/** How the site is laid out and what the owner asks drivers to agree to. */
+export interface SiteInfo {
+  spaces: SiteSpace[];
+  /** e.g. "Single driveway bay in front of the house, gate on the street side". */
+  layout: string;
+  /** Owner's terms the driver must accept before booking. */
+  terms: string[];
+  /** Changes whenever the terms change; the booking records which version was accepted. */
+  terms_version: string;
+}
+
 export interface ParkingDetails extends ParkingSummary {
   description: string;
   photos: Photo[];
@@ -191,6 +219,7 @@ export interface ParkingDetails extends ParkingSummary {
   /** Weekly opening hours in Bengaluru time. */
   hours: WeeklyWindow[];
   reviews: Review[];
+  site: SiteInfo;
 }
 
 export type SlotState = "available" | "unavailable" | "booked";
@@ -263,6 +292,11 @@ export interface Booking {
   access: BookingAccess | null;
   extensions: BookingExtension[];
   reviewed: boolean;
+  /** Latest check-in time: start + 10 min. After it the booking becomes no_show and the slot goes to the waiting queue. */
+  check_in_deadline: ISODateTime;
+  /** What the owner sees about the driver: masked. */
+  driver_details: DriverDetailsPublic | null;
+  terms_version: string | null;
   created_at: ISODateTime;
   /** Server clock when this object was produced, for countdowns. */
   server_now: ISODateTime;
@@ -315,4 +349,45 @@ export interface IssueReport {
   booking_id: UUID;
   category: "access" | "space_taken" | "safety" | "payment" | "damage" | "other";
   message: string;
+}
+
+/* ------------------------- driver identity ------------------------------ */
+export const ID_TYPES = ["aadhaar", "pan", "passport", "voter_id"] as const;
+export type IdType = (typeof ID_TYPES)[number];
+
+/** What the driver types. The ID number is cut to its last 4 digits before it is stored. */
+export interface DriverDetailsInput {
+  licence_number: string;
+  id_type: IdType;
+  id_number: string;
+}
+/** What is stored and shown back. Never the full ID number. */
+export interface DriverDetails {
+  licence_number: string;
+  id_type: IdType;
+  id_last4: string;
+  updated_at: ISODateTime;
+}
+/** What an owner sees on a booking. */
+export interface DriverDetailsPublic {
+  licence_masked: string;
+  id_type: IdType;
+  id_last4: string;
+}
+
+/* ---------------------------- waiting queue ----------------------------- */
+export type WaitlistStatus = "waiting" | "offered" | "accepted" | "expired" | "left";
+export interface WaitlistEntry {
+  id: UUID;
+  parking: Pick<ParkingSummary, "id" | "title" | "approx_area" | "cover_photo" | "is_mock">;
+  vehicle_id: UUID;
+  starts_at: ISODateTime;
+  ends_at: ISODateTime;
+  status: WaitlistStatus;
+  /** 1 = next in line. */
+  position: number;
+  /** While offered: accept before this or it passes to the next driver. */
+  offer_expires_at: ISODateTime | null;
+  booking_id: UUID | null;
+  created_at: ISODateTime;
 }

@@ -3,7 +3,7 @@ import { POLICIES } from "@/driver/lib/labels";
 import type { Booking } from "@/driver/types";
 import { findListing } from "./engine";
 import { photosFor } from "./fixtures";
-import { uuid, type MockBooking, type MockState } from "./store";
+import type { MockBooking } from "./store";
 
 const REVEAL = new Set(["confirmed", "active", "completed", "disputed"]);
 
@@ -24,11 +24,11 @@ export function toBooking(b: MockBooking, now = Date.now()): Booking {
       check_in_method: l.check_in_method, otp: l.check_in_method === "otp" ? b.otp : null, qr_payload: l.check_in_method === "qr" ? b.qr_payload : null,
     } : null,
     extensions: b.extensions, reviewed: b.reviewed, created_at: b.created_at, server_now: new Date(now).toISOString(),
+    check_in_deadline: new Date(Date.parse(b.starts_at) + RULES.noShowGraceMinutes * 60_000).toISOString(),
+    driver_details: b.driver_details ?? null, terms_version: b.terms_version ?? null,
   };
 }
 
-export function notify(s: MockState, userId: string, n: { kind: "booking" | "payment" | "reminder" | "system"; title: string; body: string; href: string | null }) {
-  s.notifications.unshift({ id: uuid(), user_id: userId, read_at: null, created_at: new Date().toISOString(), ...n });
-}
+export { notify } from "./store";
 
 export const holdExpiry = (now: number) => new Date(now + RULES.holdMinutes * 60_000).toISOString();

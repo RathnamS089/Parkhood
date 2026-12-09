@@ -1,16 +1,20 @@
 "use client";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Car, Clock, Lock, ShieldCheck } from "lucide-react";
+import { Car, Check, Clock, FileCheck2, IdCard, Lock, Ruler, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
-import { isMockMode } from "@/driver/config";
+import { isMockMode, RULES } from "@/driver/config";
 import { useAsync } from "@/driver/hooks/use-async";
 import { useCountdown } from "@/driver/hooks/use-countdown";
 import { VEHICLE_LABEL } from "@/driver/lib/labels";
 import { formatINR } from "@/driver/lib/money";
 import { fmtLongDay, fmtTime, formatMinutes } from "@/driver/lib/time";
 import { tripFromParams, tripToParams } from "@/driver/lib/trip";
-import { availabilityService, bookingService, errorMessage, parkingService, paymentService, vehicleService } from "@/driver/services";
+import { availabilityService, bookingService, errorMessage, identityService, parkingService, paymentService, vehicleService } from "@/driver/services";
+import { checkFit } from "@/driver/lib/fit";
+import { localAlert } from "@/driver/lib/alerts";
+import { ID_LABEL, maskLicence } from "@/driver/lib/identity";
+import { BookingSteps } from "./book-details";
 import type { Booking } from "@/driver/types";
 import { MockPaymentSheet } from "../payment-sheet";
 import { ParkingPhoto } from "../parking-photo";
@@ -38,6 +42,8 @@ export function CheckoutScreen() {
   const pid = booking?.parking.id ?? parkingId;
   const parking = useAsync(() => (pid ? parkingService.get(pid) : Promise.reject(new Error("Nothing to check out. Pick a parking space first."))), [pid]);
   const vehicles = useAsync(() => vehicleService.list(), []);
+  const details = useAsync(() => identityService.get(), []);
+  const terms = sp.get("terms");
   const starts = booking?.starts_at ?? trip.start, ends = booking?.ends_at ?? trip.end;
   const quote = useAsync(() => (booking || !pid ? Promise.resolve(null) : availabilityService.quote(pid, starts, ends)), [pid, starts, ends, Boolean(booking)]);
   const vehicle = booking?.vehicle ?? vehicles.data?.find((v) => v.id === trip.vehicleId) ?? vehicles.data?.find((v) => v.is_default) ?? vehicles.data?.[0];
@@ -45,6 +51,7 @@ export function CheckoutScreen() {
 
   const onPaid = useCallback((b: Booking) => {
     toast.success(isMockMode ? "Booking confirmed (mock payment)" : "Payment received. Booking confirmed.");
+    localAlert("Booked", `${b.parking.title}, ${fmtTime(b.starts_at)}–${fmtTime(b.ends_at)}. Ref ${b.reference}.`);
     router.replace(`/bookings/${b.id}?confirmed=1`);
   }, [router]);
   const pay = usePay(onPaid);
@@ -55,7 +62,8 @@ export function CheckoutScreen() {
     try {
       let b = booking;
       if (!b) {
-        b = await bookingService.create({ parking_id: pid, vehicle_id: vehicle.id, starts_at: starts, ends_at: ends }, idemKey);
+        if (!terms) { router.push(`/parking/${pid}/book?${tripToParams(trip)}`); return; }
+        b = await bookingService.create({ parking_id: pid, vehicle_id: vehicle.id, starts_at: starts, ends_at: ends, terms_version: terms }, idemKey);
         setBooking(b);
         router.replace(`/checkout?booking=${b.id}`, { scroll: false });
       }
@@ -87,6 +95,7 @@ export function CheckoutScreen() {
     <div>
       <AppHeader title="Checkout" back />
       <div className="mx-auto max-w-3xl space-y-4 px-4 pt-4 md:px-6">
+        <BookingSteps step={3} />
         {isMockMode && <Notice tone="mock" title="Mock mode">Payment uses a simulated provider. No money moves and nothing is booked for real.</Notice>}
         {booking?.status === "payment_pending" && hold && !expired && (
           <p className="flex items-center gap-2 rounded-xl bg-accent-soft px-3 py-2 text-sm text-accent-text"><Clock className="size-4" />We're holding this space for {hold.m}:{String(hold.s).padStart(2, "0")}. Pay before the timer ends.</p>
@@ -111,6 +120,25 @@ export function CheckoutScreen() {
           <Row label="Vehicle" value={vehicle ? <span className="inline-flex items-center gap-1.5"><Car className="size-4" />{vehicle.make ? `${vehicle.make} ${vehicle.model ?? ""}` : VEHICLE_LABEL[vehicle.type]} · {vehicle.registration_number}</span> : vehicles.loading ? "…" : "Add a vehicle"} />
           {!booking && <button type="button" onClick={() => router.push(`/parking/${pid}/availability?${tripToParams(trip)}`)} className="text-sm font-medium text-accent-text">Change time or vehicle</button>}
         </Card>
+
+        {p && vehicle && (
+          <Card className="space-y-2 p-4">
+            <h2 className="pb-1 font-semibold">Finalised details</h2>
+            {(() => {
+              const full = vehicles.data?.find((v) => v.id === vehicle.id) ?? vehicle;
+              const fit = checkFit(full, p.site.spaces, p.entrance);
+              const d = booking?.driver_details ?? (details.data ? { licence_masked: maskLicence(details.data.licence_number), id_type: details.data.id_type, id_last4: details.data.id_last4 } : null);
+              return (
+                <ul className="space-y-1.5 text-sm">
+                  <li className="flex items-center gap-2"><Ruler className="size-4 text-accent-text" />{fit.fits ? `${vehicle.registration_number} fits ${fit.best?.label}` : "Vehicle doesn't fit this bay"}</li>
+                  <li className="flex items-center gap-2"><IdCard className="size-4 text-accent-text" />{d ? `Licence ${d.licence_masked} · ${ID_LABEL[d.id_type]} ending ${d.id_last4}` : "Licence and ID missing"}</li>
+                  <li className="flex items-center gap-2"><FileCheck2 className="size-4 text-accent-text" />{booking?.terms_version || terms ? `${p.owner.first_name}'s terms accepted` : "Terms not accepted yet"}<Check className="size-4 text-accent-text" /></li>
+                  <li className="flex items-center gap-2"><Clock className="size-4 text-accent-text" />Arrive by {fmtTime(Date.parse(starts) + RULES.noShowGraceMinutes * 60_000)} or the booking is cancelled as a no-show (no refund)</li>
+                </ul>
+              );
+            })()}
+          </Card>
+        )}
 
         <Card className="space-y-2 p-4">
           <h2 className="pb-1 font-semibold">Price details</h2>
