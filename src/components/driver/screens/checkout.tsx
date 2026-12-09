@@ -1,7 +1,7 @@
 "use client";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Car, Check, Clock, FileCheck2, IdCard, Lock, Ruler, ShieldCheck } from "lucide-react";
+import { Check, Clock, FileCheck2, IdCard, Lock, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { isMockMode, RULES } from "@/driver/config";
 import { useAsync } from "@/driver/hooks/use-async";
@@ -20,7 +20,8 @@ import { MockPaymentSheet } from "../payment-sheet";
 import { ParkingPhoto } from "../parking-photo";
 import { AppHeader } from "../shell";
 import { usePay } from "../use-pay";
-import { Button, Card, ErrorState, MockBadge, Notice, Skeleton, StickyBar } from "../ui";
+import { AnimatedINR, Button, Card, ErrorState, MockBadge, Notice, Skeleton, StickyBar } from "../ui";
+import { CarThumb } from "../car3d";
 
 function Row({ label, value, strong }: { label: string; value: React.ReactNode; strong?: boolean }) {
   return <div className={strong ? "flex justify-between pt-1 text-base font-semibold" : "flex justify-between text-sm"}><span className={strong ? "" : "text-muted-foreground"}>{label}</span><span>{value}</span></div>;
@@ -117,7 +118,7 @@ export function CheckoutScreen() {
           <Row label="Arrival" value={fmtTime(starts)} />
           <Row label="Departure" value={fmtTime(ends)} />
           <Row label="Duration" value={formatMinutes(minutes)} />
-          <Row label="Vehicle" value={vehicle ? <span className="inline-flex items-center gap-1.5"><Car className="size-4" />{vehicle.make ? `${vehicle.make} ${vehicle.model ?? ""}` : VEHICLE_LABEL[vehicle.type]} · {vehicle.registration_number}</span> : vehicles.loading ? "…" : "Add a vehicle"} />
+          <Row label="Vehicle" value={vehicle ? <span className="inline-flex items-center gap-1.5"><CarThumb vehicle={vehicle} className="-my-1 h-6 w-9" />{vehicle.make ? `${vehicle.make} ${vehicle.model ?? ""}` : VEHICLE_LABEL[vehicle.type]} · {vehicle.registration_number}</span> : vehicles.loading ? "…" : "Add a vehicle"} />
           {!booking && <button type="button" onClick={() => router.push(`/parking/${pid}/availability?${tripToParams(trip)}`)} className="text-sm font-medium text-accent-text">Change time or vehicle</button>}
         </Card>
 
@@ -130,7 +131,7 @@ export function CheckoutScreen() {
               const d = booking?.driver_details ?? (details.data ? { licence_masked: maskLicence(details.data.licence_number), id_type: details.data.id_type, id_last4: details.data.id_last4 } : null);
               return (
                 <ul className="space-y-1.5 text-sm">
-                  <li className="flex items-center gap-2"><Ruler className="size-4 text-accent-text" />{fit.fits ? `${vehicle.registration_number} fits ${fit.best?.label}` : "Vehicle doesn't fit this bay"}</li>
+                  <li className="flex items-center gap-2"><CarThumb vehicle={full} className="-my-1 -ml-1 h-8 w-12" />{fit.fits ? `${vehicle.registration_number} fits ${fit.best?.label}` : "Vehicle doesn't fit this bay"}</li>
                   <li className="flex items-center gap-2"><IdCard className="size-4 text-accent-text" />{d ? `Licence ${d.licence_masked} · ${ID_LABEL[d.id_type]} ending ${d.id_last4}` : "Licence and ID missing"}</li>
                   <li className="flex items-center gap-2"><FileCheck2 className="size-4 text-accent-text" />{booking?.terms_version || terms ? `${p.owner.first_name}'s terms accepted` : "Terms not accepted yet"}<Check className="size-4 text-accent-text" /></li>
                   <li className="flex items-center gap-2"><Clock className="size-4 text-accent-text" />Arrive by {fmtTime(Date.parse(starts) + RULES.noShowGraceMinutes * 60_000)} or the booking is cancelled as a no-show (no refund)</li>
@@ -163,7 +164,7 @@ export function CheckoutScreen() {
 
       <StickyBar>
         <div className="min-w-0 flex-1">
-          <p className="text-lg font-semibold">{q ? formatINR(q.total_paise) : "…"}</p>
+          <p className="text-lg font-semibold">{q ? <AnimatedINR paise={q.total_paise} format={formatINR} /> : "…"}</p>
           <p className="truncate text-xs text-muted-foreground">{needsApproval ? "Owner approves, then you pay" : isMockMode ? "Mock payment · no money moves" : "Secure payment"}</p>
         </div>
         <Button size="lg" onClick={proceed} loading={creating || pay.busy} disabled={!q || !vehicle || !!expired || booking?.status === "pending_approval"}>

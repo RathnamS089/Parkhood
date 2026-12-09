@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { motion } from "framer-motion";
-import { AlertTriangle, BellRing, CalendarClock, CalendarPlus, Car, CheckCircle2, Copy, Download, KeyRound, MapPin, MessageCircle, Navigation, Receipt, Timer, XCircle } from "lucide-react";
+import { AlertTriangle, BellRing, CalendarClock, CalendarPlus, CheckCircle2, Copy, Download, KeyRound, MapPin, MessageCircle, Navigation, Receipt, Timer, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { isMockMode, RULES } from "@/driver/config";
 import { alertsEnabled, alertsSupported, enableAlerts } from "@/driver/lib/alerts";
@@ -18,6 +18,7 @@ import type { Booking } from "@/driver/types";
 import { CancelSheet, ContactOwnerSheet, PaymentBadge, ReportIssueSheet, StatusBadge, directionsUrl } from "../booking-bits";
 import { MockPaymentSheet } from "../payment-sheet";
 import { ParkingPhoto } from "../parking-photo";
+import { CarThumb } from "../car3d";
 import { AppHeader } from "../shell";
 import { usePay } from "../use-pay";
 import { Button, Card, ErrorState, MockBadge, Notice, Skeleton, StickyBar } from "../ui";
@@ -86,7 +87,7 @@ export function BookingDetailsScreen({ id }: { id: string }) {
               ["Date", fmtLongDay(b.starts_at)],
               ["Parking time", `${fmtTime(b.starts_at)} – ${fmtTime(b.ends_at)}`],
               ["Duration", formatMinutes((Date.parse(b.ends_at) - Date.parse(b.starts_at)) / 60_000)],
-              ["Vehicle", <span key="v" className="inline-flex items-center gap-1"><Car className="size-3.5" />{b.vehicle.make ? `${b.vehicle.make} ${b.vehicle.model ?? ""}` : VEHICLE_LABEL[b.vehicle.type]}</span>],
+              ["Vehicle", <span key="v" className="inline-flex items-center gap-1"><CarThumb vehicle={b.vehicle} className="-my-1 -ml-1 h-6 w-9" />{b.vehicle.make ? `${b.vehicle.make} ${b.vehicle.model ?? ""}` : VEHICLE_LABEL[b.vehicle.type]}</span>],
               ["Plate", b.vehicle.registration_number],
             ].map(([k, v]) => <div key={String(k)} className="bg-card p-3"><dt className="text-xs text-muted-foreground">{k}</dt><dd className="mt-0.5 font-medium">{v}</dd></div>)}
           </dl>

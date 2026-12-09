@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { AnimatePresence, motion } from "framer-motion";
@@ -17,7 +17,7 @@ import { COLOURS, FUEL_LABELS, makesFor, modelsFor } from "@/content/vehicle-cat
 import { formatPlateInput, plateHint } from "@/lib/plates";
 import { safeNext } from "@/driver/lib/nav";
 import { cn } from "@/lib/utils";
-import { VehicleIcon } from "../parking-card";
+import { Car3D, CarThumb } from "../car3d";
 import { AppHeader, Page } from "../shell";
 import { Badge, Button, Card, EmptyState, ErrorState, Field, Input, Select, Sheet, Skeleton, StickyBar } from "../ui";
 
@@ -48,7 +48,7 @@ export function VehiclesScreen() {
               {q.data.map((v) => (
                 <motion.li key={v.id} layout exit={{ opacity: 0, x: -20 }}>
                   <Card className="flex items-center gap-3 p-4">
-                    <span className="flex size-11 items-center justify-center rounded-full bg-accent-soft text-accent-text"><VehicleIcon type={v.type} className="size-5" /></span>
+                    <CarThumb vehicle={v} className="h-14 w-24 shrink-0 rounded-lg bg-muted/70 text-accent-text" />
                     <div className="min-w-0 flex-1">
                       <p className="flex items-center gap-2 font-semibold">{v.registration_number}{v.is_default && <Badge tone="success">Default</Badge>}</p>
                       <p className="truncate text-sm text-muted-foreground">{[v.make, v.model].filter(Boolean).join(" ") || VEHICLE_LABEL[v.type]}{v.colour ? ` · ${v.colour}` : ""} · {VEHICLE_LABEL[v.type]}</p>
@@ -95,6 +95,8 @@ export function VehicleFormScreen({ id }: { id?: string }) {
   const make = form.watch("make") ?? "";
   const plate = form.watch("registration_number");
   const two = type === "two_wheeler";
+  const [model, colour, fuel] = form.watch(["model", "colour", "fuel"]);
+  const preview = useMemo(() => ({ type, make: make || null, model: model || null, colour: colour || null, fuel: (fuel || null) as Vehicle["fuel"] }), [type, make, model, colour, fuel]);
   const hint = plate ? plateHint(plate) : null;
   const errors = form.formState.errors;
 
@@ -115,12 +117,13 @@ export function VehicleFormScreen({ id }: { id?: string }) {
       <AppHeader title={id ? "Edit vehicle" : "Add vehicle"} back={id ? "/vehicles" : true} />
       <Page className="pt-3">
         <form id="vehicle-form" onSubmit={submit} className="space-y-5" noValidate>
+          <Car3D vehicle={preview} className="aspect-[16/9] w-full" />
           <Field label="Vehicle type" error={errors.type?.message}>
             <div className="grid grid-cols-3 gap-2 sm:grid-cols-5" role="radiogroup" aria-label="Vehicle type">
               {VEHICLE_TYPES.map((t) => (
                 <button key={t} type="button" role="radio" aria-checked={type === t} onClick={() => form.setValue("type", t, { shouldDirty: true })}
                   className={cn("flex flex-col items-center gap-1 rounded-xl border p-3 text-sm font-medium transition-colors", type === t ? "border-primary bg-accent-soft text-accent-text" : "border-border bg-card hover:bg-muted")}>
-                  <VehicleIcon type={t} className="size-5" />{VEHICLE_LABEL[t]}
+                  <CarThumb vehicle={{ type: t, make: null, model: null, colour: colour || null }} className="h-9 w-16" />{VEHICLE_LABEL[t]}
                 </button>
               ))}
             </div>

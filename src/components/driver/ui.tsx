@@ -269,3 +269,29 @@ export function useHydrated() {
 export function ClientOnly({ children, fallback = null }: { children: React.ReactNode; fallback?: React.ReactNode }) {
   return useHydrated() ? <>{children}</> : <>{fallback}</>;
 }
+
+/**
+ * A rupee amount that rolls to its new value when it changes (about a third
+ * of a second), so a price update is noticed. Still under reduced motion.
+ */
+export function AnimatedINR({ paise, format, className }: { paise: number; format: (p: number) => string; className?: string }) {
+  const [shown, setShown] = React.useState(paise);
+  const from = React.useRef(paise);
+  React.useEffect(() => {
+    const start = from.current;
+    if (start === paise) return;
+    const ms = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? 1 : 350;
+    let raf = 0;
+    const t0 = performance.now();
+    const tick = (t: number) => {
+      const k = Math.min(1, (t - t0) / ms);
+      const v = Math.round(start + (paise - start) * (1 - Math.pow(1 - k, 3)));
+      from.current = v;
+      setShown(k >= 1 ? paise : v);
+      if (k < 1) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [paise]);
+  return <span className={cn("tabular-nums", className)}><span className="sr-only">{format(paise)}</span><span aria-hidden>{format(shown)}</span></span>;
+}

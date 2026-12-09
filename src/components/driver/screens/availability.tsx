@@ -20,7 +20,7 @@ import { AppHeader } from "../shell";
 import { BookingSteps } from "./book-details";
 import { DayCalendar, Timeline, TimelineLegend } from "../timeline";
 import { VehicleChips } from "../trip-controls";
-import { Button, Card, ErrorState, Select, Skeleton, StickyBar } from "../ui";
+import { AnimatedINR, Button, Card, ErrorState, Select, Skeleton, StickyBar } from "../ui";
 
 type View = "calendar" | "timeline";
 
@@ -209,7 +209,7 @@ export function AvailabilityScreen({ id }: { id: string }) {
         {shown && (
           <Card className="space-y-2 p-4 text-sm" aria-live="polite">
             {shown.lines.map((l) => <div key={l.label} className="flex justify-between"><span className="text-muted-foreground">{l.label}</span><span>{formatINR(l.paise)}</span></div>)}
-            <div className="flex justify-between border-t border-border pt-2 text-base font-semibold"><span>Total</span><span>{formatINR(shown.total_paise)}</span></div>
+            <div className="flex justify-between border-t border-border pt-2 text-base font-semibold"><span>Total</span><AnimatedINR paise={shown.total_paise} format={formatINR} /></div>
             <p className="text-xs text-muted-foreground">{quote ? (quote.source === "mock" ? "Priced by the mock backend." : "Priced by ParkFee.") : "Estimate. Confirming price…"}</p>
           </Card>
         )}
@@ -221,7 +221,7 @@ export function AvailabilityScreen({ id }: { id: string }) {
           {times ? (
             <>
               <p className="truncate font-semibold">{fmtTime(times.starts_at)} – {fmtTime(times.ends_at)} · {formatMinutes(minutes)}</p>
-              <p className="text-sm text-muted-foreground">{shown ? formatINR(shown.total_paise) : "…"} total{tooShort ? ` · min ${limits.min / 60} h` : tooLong ? ` · max ${limits.max / 60} h` : ""}</p>
+              <p className="text-sm text-muted-foreground">{shown ? <AnimatedINR paise={shown.total_paise} format={formatINR} /> : "…"} total{tooShort ? ` · min ${limits.min / 60} h` : tooLong ? ` · max ${limits.max / 60} h` : ""}</p>
             </>
           ) : <p className="text-sm text-muted-foreground">Tap a start and end on the timeline</p>}
         </div>

@@ -15,6 +15,7 @@ import { driverDetailsSchema, type DriverDetailsForm } from "@/driver/schemas";
 import { errorMessage, identityService, parkingService, vehicleService } from "@/driver/services";
 import { ID_TYPES, type VehicleType } from "@/driver/types";
 import { cn } from "@/lib/utils";
+import { FitPreview3D } from "../car3d";
 import { AppHeader } from "../shell";
 import { VehicleChips } from "../trip-controls";
 import { Button, Card, ErrorState, Field, Input, Notice, Select, Skeleton, StickyBar } from "../ui";
@@ -119,6 +120,10 @@ export function BookDetailsScreen({ id }: { id: string }) {
         {p && vehicle && fit && (
           <Card className="space-y-3 p-4" aria-live="polite">
             <h2 className="flex items-center gap-2 font-semibold"><Ruler className="size-4 text-accent-text" />Does it fit?</h2>
+            {(() => {
+              const shown = fit.spaces.find((f) => f.fits) ?? fit.spaces[0];
+              return shown ? <FitPreview3D vehicle={vehicle} space={shown.space} entrance={p.entrance} fits={shown.fits} className="aspect-[16/10] w-full" /> : null;
+            })()}
             {fit.spaces.map(({ space, issues, fits }) => (
               <div key={space.id} className="space-y-2">
                 <p className={cn("flex items-center gap-2 text-sm font-medium", fits ? "text-accent-text" : "text-destructive")}>

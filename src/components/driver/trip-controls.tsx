@@ -9,6 +9,7 @@ import { placesService, recentSearches } from "@/driver/services";
 import type { Place, PlaceCategory, Vehicle, VehicleType } from "@/driver/types";
 import { VEHICLE_TYPES } from "@/driver/types";
 import { cn } from "@/lib/utils";
+import { CarThumb } from "./car3d";
 import { VehicleIcon } from "./parking-card";
 import { Button, Chip, MockBadge, Select, Sheet } from "./ui";
 
@@ -234,7 +235,7 @@ export function VehicleChips({ vehicles, value, type, onChange }: {
       <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4" role="radiogroup" aria-label="Vehicle">
         {vehicles.map((v) => (
           <Chip key={v.id} role="radio" aria-checked={value === v.id} active={value === v.id} onClick={() => onChange({ id: v.id, type: v.type })}>
-            <VehicleIcon type={v.type} />{v.make && v.model ? `${v.model}` : VEHICLE_LABEL[v.type]} · {v.registration_number.slice(-4)}
+            <CarThumb vehicle={v} className="-my-1 -ml-1 h-7 w-11" />{v.make && v.model ? `${v.model}` : VEHICLE_LABEL[v.type]} · {v.registration_number.slice(-4)}
           </Chip>
         ))}
       </div>
