@@ -1,7 +1,7 @@
 import { Bell, Bookmark, CalendarDays, CalendarRange, Compass, LayoutDashboard, ParkingSquare, User, Wallet } from "lucide-react";
 
 export const DRIVER_NAV = [
-  { href: "/explore", label: "Explore", Icon: Compass },
+  { href: "/", label: "Explore", Icon: Compass },
   { href: "/bookings", label: "Bookings", Icon: CalendarDays },
   { href: "/saved", label: "Saved", Icon: Bookmark },
   { href: "/notifications", label: "Alerts", Icon: Bell },

@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Big_Shoulders, Martian_Mono, Schibsted_Grotesk } from "next/font/google";
 import { Providers } from "@/components/providers";
+import { ServiceWorkerRegister } from "@/components/driver/sw-register";
 import "./globals.css";
 
 // Poster type system: condensed display caps, a friendly grotesk for reading, a narrow mono for labels.
@@ -14,12 +15,13 @@ export const metadata: Metadata = {
     "Book unused private parking near where you are going in Bengaluru, or earn from your empty driveway. Hourly, daily and monthly.",
   applicationName: "ParkFee",
   appleWebApp: { capable: true, title: "ParkFee", statusBarStyle: "default" },
+  icons: { icon: "/icons/icon-192.png", apple: "/icons/apple-touch-icon.png" },
 };
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#e8ecec" },
-    { media: "(prefers-color-scheme: dark)", color: "#0f1442" },
+    { media: "(prefers-color-scheme: light)", color: "#f7f7f3" },
+    { media: "(prefers-color-scheme: dark)", color: "#101315" },
   ],
   width: "device-width",
   initialScale: 1,
@@ -35,6 +37,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         </a>
         <div aria-hidden className="pf-grain pointer-events-none fixed inset-0 z-[70]" />
         <Providers>{children}</Providers>
+        <ServiceWorkerRegister />
       </body>
     </html>
   );

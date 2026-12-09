@@ -3,7 +3,7 @@
  * Coordinates are approximate (rounded to ~100 m) and good enough to rank
  * nearby parking; the UI labels them as approximate.
  */
-export type PlaceKind = "metro" | "hospital" | "mall" | "office" | "landmark" | "area" | "station" | "college";
+export type PlaceKind = "metro" | "hospital" | "mall" | "office" | "landmark" | "area" | "station" | "college" | "restaurant";
 export interface Place { name: string; kind: PlaceKind; lat: number; lng: number; aliases?: string[] }
 
 export const PLACES: Place[] = [
@@ -75,6 +75,15 @@ export const PLACES: Place[] = [
   { name: "ITPL Whitefield", kind: "office", lat: 12.9857, lng: 77.7337, aliases: ["itpb", "itpl"] },
   { name: "Infosys Electronic City", kind: "office", lat: 12.8452, lng: 77.6602 },
   { name: "RMZ Ecospace", kind: "office", lat: 12.9260, lng: 77.6830, aliases: ["ecospace"] },
+  // Restaurants (approximate)
+  { name: "Vidyarthi Bhavan, Basavanagudi", kind: "restaurant", lat: 12.9450, lng: 77.5712, aliases: ["vidyarthi bhavan"] },
+  { name: "MTR, Lalbagh Road", kind: "restaurant", lat: 12.9551, lng: 77.5857, aliases: ["mtr", "mavalli tiffin room"] },
+  { name: "Brahmin's Coffee Bar, Shankarapuram", kind: "restaurant", lat: 12.9493, lng: 77.5682, aliases: ["brahmins coffee bar"] },
+  { name: "CTR, Malleshwaram", kind: "restaurant", lat: 12.9987, lng: 77.5694, aliases: ["ctr", "central tiffin room"] },
+  { name: "Meghana Foods, Koramangala", kind: "restaurant", lat: 12.9339, lng: 77.6159, aliases: ["meghana"] },
+  { name: "Toit, Indiranagar", kind: "restaurant", lat: 12.9791, lng: 77.6408, aliases: ["toit"] },
+  { name: "Udupi Garden, BTM Layout", kind: "restaurant", lat: 12.9150, lng: 77.6105 },
+  { name: "Adigas, JP Nagar", kind: "restaurant", lat: 12.9085, lng: 77.5855, aliases: ["adigas"] },
   // Landmarks, stations, colleges
   { name: "Lalbagh Botanical Garden", kind: "landmark", lat: 12.9507, lng: 77.5848, aliases: ["lalbagh"] },
   { name: "Cubbon Park", kind: "landmark", lat: 12.9763, lng: 77.5929 },
@@ -114,7 +123,7 @@ export function searchPlaces(q: string, limit = 8): Place[] {
 }
 
 export const PLACE_KIND_LABEL: Record<PlaceKind, string> = {
-  metro: "Metro", hospital: "Hospital", mall: "Shopping", office: "Office", landmark: "Landmark", area: "Area", station: "Station", college: "College",
+  metro: "Metro", hospital: "Hospital", restaurant: "Restaurant", mall: "Shopping", office: "Office", landmark: "Landmark", area: "Area", station: "Station", college: "College",
 };
 
 /** Great-circle distance in metres. */

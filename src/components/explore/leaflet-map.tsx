@@ -42,13 +42,15 @@ export default function LeafletMap({
     // The map may start hidden (mobile list view): re-measure when it gets a size.
     let hidden = el.current.clientWidth === 0;
     const ro = new ResizeObserver(([entry]) => {
-      map.current?.invalidateSize();
+      map.current?.invalidateSize({ animate: false });
       const nowHidden = entry.contentRect.width === 0;
       if (hidden && !nowHidden) refit.current?.();
       hidden = nowHidden;
     });
     ro.observe(el.current);
-    return () => { ro.disconnect(); map.current?.remove(); map.current = null; };
+    // Stop any pan/zoom animation first: an animation frame that fires after
+    // remove() throws "_leaflet_pos" when the page changes mid-animation.
+    return () => { ro.disconnect(); const m = map.current; map.current = null; layer.current = null; refit.current = null; if (m) { m.stop(); m.off(); m.remove(); } };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- created once; updates below
   }, []);
 
@@ -78,9 +80,9 @@ export default function LeafletMap({
     refit.current = () => {
       if (pins.length && !areaCircle) {
         const b = L.latLngBounds(pins.map((p) => [p.lat, p.lng] as [number, number]).concat([[center.lat, center.lng]]));
-        m.fitBounds(b, { padding: [48, 48], maxZoom: 16 });
+        m.fitBounds(b, { padding: [48, 48], maxZoom: 16, animate: false });
       } else {
-        m.setView([center.lat, center.lng], zoom);
+        m.setView([center.lat, center.lng], zoom, { animate: false });
       }
     };
     refit.current();

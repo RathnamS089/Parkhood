@@ -1,7 +1,17 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
-const PROTECTED = ["/explore", "/bookings", "/saved", "/notifications", "/profile", "/settings", "/vehicles", "/host", "/admin", "/onboarding"];
+// Driver screens that need a session. Browsing (/, /explore, /parking/*, /help) stays public.
+const DRIVER_PROTECTED = ["/bookings", "/checkout", "/saved", "/notifications", "/profile", "/settings", "/vehicles", "/onboarding"];
+const PROTECTED = [...DRIVER_PROTECTED, "/host", "/admin"];
+const matches = (list: string[], path: string) => list.some((p) => path === p || path.startsWith(`${p}/`));
+
+function toLogin(request: NextRequest) {
+  const login = request.nextUrl.clone();
+  login.pathname = "/login";
+  login.search = `?next=${encodeURIComponent(request.nextUrl.pathname + request.nextUrl.search)}`;
+  return NextResponse.redirect(login);
+}
 
 /**
  * Refreshes the Supabase session cookie on every navigation and redirects
@@ -9,6 +19,12 @@ const PROTECTED = ["/explore", "/bookings", "/saved", "/notifications", "/profil
  * again in each page / API route and by RLS; this is only the first gate.
  */
 export async function proxy(request: NextRequest) {
+  // Mock mode (NEXT_PUBLIC_APP_MODE != "shared"): the mock auth adapter sets a
+  // cookie. It only decides which screens render; mock data never leaves the browser.
+  if (process.env.NEXT_PUBLIC_APP_MODE !== "shared") {
+    if (matches(DRIVER_PROTECTED, request.nextUrl.pathname) && !request.cookies.has("pf_mock_session")) return toLogin(request);
+    return NextResponse.next();
+  }
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   if (!url || !key) return NextResponse.next();
@@ -32,12 +48,7 @@ export async function proxy(request: NextRequest) {
   const signedIn = Boolean(data?.claims?.sub);
   const path = request.nextUrl.pathname;
 
-  if (!signedIn && PROTECTED.some((p) => path === p || path.startsWith(`${p}/`))) {
-    const login = request.nextUrl.clone();
-    login.pathname = "/login";
-    login.search = `?next=${encodeURIComponent(path + request.nextUrl.search)}`;
-    return NextResponse.redirect(login);
-  }
+  if (!signedIn && matches(PROTECTED, path)) return toLogin(request);
   return response;
 }
 

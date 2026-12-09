@@ -30,7 +30,7 @@ export function AppShell({
     <div className="flex min-h-dvh flex-col">
       <header className="sticky top-0 z-30 bg-background/90 backdrop-blur">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4">
-          <Logo href={mode === "host" ? "/host" : "/explore"} />
+          <Logo href={mode === "host" ? "/host" : "/"} />
           <nav aria-label="Primary" className="hidden items-center gap-1 md:flex">
             {nav.map(({ href, label }) => (
               <Link key={href} href={href} aria-current={isActive(href) ? "page" : undefined}

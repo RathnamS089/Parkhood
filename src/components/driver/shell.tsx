@@ -1,0 +1,171 @@
+"use client";
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import { motion } from "framer-motion";
+import { Bell, Bookmark, CalendarDays, Car, Compass, Home, Timer, User } from "lucide-react";
+import { toast } from "sonner";
+import { APP_MODE, isMockMode } from "@/driver/config";
+import { useSession } from "@/driver/hooks/session";
+import { useCountdown } from "@/driver/hooks/use-countdown";
+import { bookingService, notificationService } from "@/driver/services";
+import type { Booking } from "@/driver/types";
+import { cn } from "@/lib/utils";
+import { AppLogo } from "./brand";
+import { MockBadge } from "./ui";
+
+export const DRIVER_TABS = [
+  { href: "/", label: "Explore", Icon: Compass, match: (p: string) => p === "/" || p.startsWith("/explore") },
+  { href: "/bookings", label: "Bookings", Icon: CalendarDays, match: (p: string) => p.startsWith("/bookings") },
+  { href: "/saved", label: "Saved", Icon: Bookmark, match: (p: string) => p.startsWith("/saved") },
+  { href: "/profile", label: "Profile", Icon: User, match: (p: string) => ["/profile", "/vehicles", "/settings", "/help", "/notifications"].some((x) => p.startsWith(x)) },
+] as const;
+
+/** Flow screens (details, booking, checkout, active parking) use a sticky action bar instead of the tab bar. */
+export const isFlowRoute = (p: string) => /^\/(parking\/|checkout|bookings\/[^/]+)/.test(p);
+
+function useLiveCounts(pathname: string, signedIn: boolean) {
+  const [unread, setUnread] = useState(0);
+  const [current, setCurrent] = useState<Booking | null>(null);
+  useEffect(() => {
+    if (!signedIn) return;
+    let alive = true;
+    const run = () => {
+      notificationService.unreadCount().then((n) => alive && setUnread(n)).catch(() => {});
+      bookingService.active().then((b) => alive && setCurrent(b)).catch(() => {});
+    };
+    run();
+    const t = setInterval(run, 30_000);
+    return () => { alive = false; clearInterval(t); };
+  }, [pathname, signedIn]);
+  return { unread, current };
+}
+
+function ModeSwitch() {
+  const router = useRouter();
+  async function toHost() {
+    if (APP_MODE !== "shared") {
+      toast.info("Hosting runs on the shared backend", { description: "In mock mode the owner side isn't connected. Set NEXT_PUBLIC_APP_MODE=shared with Supabase to use it." });
+      return;
+    }
+    const res = await fetch("/api/me/mode", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ mode: "host" }) });
+    router.push(res.ok ? "/host" : "/host/start");
+  }
+  return (
+    <div role="radiogroup" aria-label="App mode" className="grid grid-cols-2 rounded-full bg-muted p-1 text-xs font-semibold">
+      <span role="radio" aria-checked className="inline-flex h-7 items-center gap-1 rounded-full bg-card px-3 shadow-card"><Car className="size-3.5" />Driver</span>
+      <button type="button" role="radio" aria-checked={false} onClick={toHost} className="inline-flex h-7 items-center gap-1 rounded-full px-3 text-muted-foreground hover:text-foreground"><Home className="size-3.5" />Host</button>
+    </div>
+  );
+}
+
+export function DriverShell({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  const { session } = useSession();
+  const { unread, current } = useLiveCounts(pathname, Boolean(session));
+  const flow = isFlowRoute(pathname);
+  const initial = session?.user.full_name?.[0]?.toUpperCase() ?? "?";
+
+  return (
+    <div className="pf-app flex min-h-dvh flex-col">
+      {/* Desktop / tablet top bar */}
+      <header className="sticky top-0 z-50 hidden border-b border-border bg-background/90 backdrop-blur md:block">
+        <div className="mx-auto flex h-16 max-w-6xl items-center gap-6 px-6">
+          <AppLogo />
+          <nav aria-label="Main" className="flex items-center gap-1">
+            {DRIVER_TABS.map(({ href, label, Icon, match }) => (
+              <Link key={href} href={href} aria-current={match(pathname) ? "page" : undefined} className={cn("relative inline-flex h-9 items-center gap-2 rounded-full px-3.5 text-sm font-medium", match(pathname) ? "text-foreground" : "text-muted-foreground hover:text-foreground")}>
+                {match(pathname) && <motion.span layoutId="pf-desk-nav" className="absolute inset-0 rounded-full bg-muted" transition={{ type: "spring", damping: 30, stiffness: 400 }} />}
+                <Icon className="relative size-4" /><span className="relative">{label}</span>
+              </Link>
+            ))}
+          </nav>
+          <div className="ml-auto flex items-center gap-3">
+            {isMockMode && <MockBadge>Mock mode</MockBadge>}
+            {session && <ModeSwitch />}
+            {session ? (
+              <>
+                <Link href="/notifications" className="relative rounded-full p-2 hover:bg-muted" aria-label={`Notifications${unread ? `, ${unread} unread` : ""}`}>
+                  <Bell className="size-5" />
+                  {unread > 0 && <span className="absolute right-1 top-1 size-2.5 rounded-full bg-destructive ring-2 ring-background" />}
+                </Link>
+                <Link href="/profile" className="flex size-9 items-center justify-center rounded-full bg-primary text-sm font-semibold text-primary-foreground" aria-label="Profile">{initial}</Link>
+              </>
+            ) : (
+              <Link href={`/login?next=${encodeURIComponent(pathname)}`} className="text-sm font-semibold text-accent-text">Sign in</Link>
+            )}
+          </div>
+        </div>
+      </header>
+
+      <main id="main" className={cn("flex-1", flow ? "pb-28" : "pb-28 md:pb-10")}>{children}</main>
+
+      {/* Active parking shortcut */}
+      {current && !pathname.startsWith(`/bookings/${current.id}`) && <ActivePill booking={current} raised={!flow} />}
+
+      {/* Mobile bottom navigation */}
+      {!flow && (
+        <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-50 border-t border-border bg-card/95 pb-safe backdrop-blur md:hidden">
+          <ul className="mx-auto grid max-w-md grid-cols-4">
+            {DRIVER_TABS.map(({ href, label, Icon, match }) => {
+              const on = match(pathname);
+              return (
+                <li key={href}>
+                  <Link href={href} aria-current={on ? "page" : undefined} className={cn("relative flex h-16 flex-col items-center justify-center gap-1 text-[11px] font-medium", on ? "text-accent-text" : "text-muted-foreground")}>
+                    {on && <motion.span layoutId="pf-tab-dot" className="absolute top-1.5 h-1 w-6 rounded-full bg-primary" transition={{ type: "spring", damping: 30, stiffness: 400 }} />}
+                    <Icon className="size-[22px]" strokeWidth={on ? 2.3 : 1.8} />
+                    {label}
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </nav>
+      )}
+    </div>
+  );
+}
+
+function ActivePill({ booking, raised }: { booking: Booking; raised: boolean }) {
+  const active = booking.status === "active";
+  const cd = useCountdown(active ? booking.ends_at : booking.starts_at);
+  const href = active ? `/bookings/${booking.id}/active` : `/bookings/${booking.id}`;
+  if (!cd) return null;
+  if (!active && cd.ms > 6 * 3_600_000) return null; // only upcoming within 6 h
+  return (
+    <motion.div initial={{ y: 30, opacity: 0 }} animate={{ y: 0, opacity: 1 }} className={cn("fixed inset-x-0 z-40 flex justify-center px-4", raised ? "bottom-[calc(76px+env(safe-area-inset-bottom))] md:bottom-6" : "bottom-24")}>
+      <Link href={href} className="flex max-w-md flex-1 items-center gap-3 rounded-2xl bg-foreground px-4 py-3 text-background shadow-lg">
+        <span className="flex size-9 items-center justify-center rounded-full bg-primary text-primary-foreground"><Timer className="size-5" /></span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-semibold">{active ? "Parked now" : "Upcoming parking"} · {booking.parking.title}</span>
+          <span className="block text-xs opacity-75">{active ? (cd.overdue ? `Overdue by ${cd.label.slice(1)}` : `${cd.label} left`) : `Starts in ${cd.label}`}</span>
+        </span>
+      </Link>
+    </motion.div>
+  );
+}
+
+/** Page header with optional back button, used on mobile and desktop. */
+export function AppHeader({ title, back, actions, subtitle }: { title: string; back?: string | true; actions?: React.ReactNode; subtitle?: React.ReactNode }) {
+  const router = useRouter();
+  return (
+    <div className="sticky top-0 z-30 border-b border-border/60 bg-background/90 backdrop-blur md:static md:border-0 md:bg-transparent">
+      <div className="mx-auto flex h-14 max-w-3xl items-center gap-2 px-4 md:h-auto md:px-6 md:pt-8 md:pb-2">
+        {back && (
+          <button type="button" onClick={() => (back === true ? router.back() : router.push(back))} className="-ml-2 rounded-full p-2 hover:bg-muted" aria-label="Back">
+            <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="m15 18-6-6 6-6" /></svg>
+          </button>
+        )}
+        <div className="min-w-0 flex-1">
+          <h1 className="truncate text-lg font-semibold tracking-tight md:text-2xl">{title}</h1>
+          {subtitle && <p className="truncate text-xs text-muted-foreground md:text-sm">{subtitle}</p>}
+        </div>
+        {actions}
+      </div>
+    </div>
+  );
+}
+
+export function Page({ children, className, wide }: { children: React.ReactNode; className?: string; wide?: boolean }) {
+  return <div className={cn("mx-auto w-full px-4 md:px-6", wide ? "max-w-6xl" : "max-w-3xl", className)}>{children}</div>;
+}
