@@ -23,6 +23,8 @@ export const DRIVER_TABS = [
 
 /** Flow screens (details, booking, checkout, active parking) use a sticky action bar instead of the tab bar. */
 export const isFlowRoute = (p: string) => /^\/(parking\/|checkout|bookings\/[^/]+)/.test(p);
+/** Map-first screens fill the window under the top bar, with their own panel. */
+export const isMapRoute = (p: string) => p === "/" || p.startsWith("/explore");
 
 function useLiveCounts(pathname: string, signedIn: boolean) {
   const [unread, setUnread] = useState(0);
@@ -64,13 +66,14 @@ export function DriverShell({ children }: { children: React.ReactNode }) {
   const { session } = useSession();
   const { unread, current } = useLiveCounts(pathname, Boolean(session));
   const flow = isFlowRoute(pathname);
+  const mapRoute = isMapRoute(pathname);
   const initial = session?.user.full_name?.[0]?.toUpperCase() ?? "?";
 
   return (
     <div className="pf-app flex min-h-dvh flex-col">
       {/* Desktop / tablet top bar */}
       <header className="sticky top-0 z-50 hidden border-b border-border bg-background/90 backdrop-blur md:block">
-        <div className="mx-auto flex h-16 max-w-6xl items-center gap-6 px-6">
+        <div className={cn("mx-auto flex h-16 items-center gap-6 px-6", mapRoute ? "max-w-none" : "max-w-6xl")}>
           <AppLogo />
           <nav aria-label="Main" className="flex items-center gap-1">
             {DRIVER_TABS.map(({ href, label, Icon, match }) => (
@@ -98,10 +101,10 @@ export function DriverShell({ children }: { children: React.ReactNode }) {
         </div>
       </header>
 
-      <main id="main" className={cn("flex-1", flow ? "pb-28" : "pb-28 md:pb-10")}>{children}</main>
+      <main id="main" className={cn("flex-1", mapRoute ? "" : flow ? "pb-28" : "pb-28 md:pb-10")}>{children}</main>
 
-      {/* Active parking shortcut */}
-      {current && !pathname.startsWith(`/bookings/${current.id}`) && <ActivePill booking={current} raised={!flow} />}
+      {/* Active parking shortcut (map screens show it in their panel) */}
+      {current && !mapRoute && !pathname.startsWith(`/bookings/${current.id}`) && <ActivePill booking={current} raised={!flow} />}
 
       {/* Mobile bottom navigation */}
       {!flow && (

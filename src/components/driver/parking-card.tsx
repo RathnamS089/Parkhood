@@ -92,6 +92,61 @@ export function ParkingCard({ p, href, saved, onToggleSave, active, onHover }: {
   );
 }
 
+/**
+ * One result in the map screen's panel: photo, title, price, walk, rating,
+ * availability, verification, cover and the vehicles it fits. Pointing at a
+ * row lights up its pin on the map.
+ */
+export function ParkingRow({ p, href, saved, onToggleSave, active, onHover }: {
+  p: ParkingSummary; href: string; saved?: boolean; onToggleSave?: () => void; active?: boolean; onHover?: (id: string | null) => void;
+}) {
+  const fits = p.vehicle_types.map((t) => VEHICLE_LABEL[t]);
+  return (
+    <Link
+      href={href}
+      onMouseEnter={() => onHover?.(p.id)}
+      onMouseLeave={() => onHover?.(null)}
+      onFocus={() => onHover?.(p.id)}
+      onBlur={() => onHover?.(null)}
+      data-active={active || undefined}
+      data-unavailable={p.availability === "unavailable" || undefined}
+      className="group flex gap-3 rounded-2xl p-2.5 transition-colors hover:bg-muted data-[active]:bg-muted data-[unavailable]:opacity-80"
+    >
+      <div className="relative size-[88px] shrink-0 overflow-hidden rounded-xl bg-muted">
+        <ParkingPhoto photo={p.cover_photo} className="transition-transform duration-500 group-hover:scale-[1.04]" />
+        {p.is_mock && <MockBadge className="absolute bottom-1 left-1 px-1.5 py-0 text-[9px]">Demo</MockBadge>}
+      </div>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-start justify-between gap-2">
+          <h3 className="line-clamp-2 text-[15px] font-semibold leading-snug">{p.title}</h3>
+          <span className="shrink-0 text-right leading-tight">
+            <span className="text-[15px] font-semibold">{formatINR(p.hourly_paise)}</span><span className="text-xs text-muted-foreground">/hr</span>
+            {p.estimate_paise != null && <span className="block text-[11px] text-muted-foreground">{formatINR(p.estimate_paise)} total</span>}
+          </span>
+        </div>
+        <p className="mt-0.5 truncate text-[13px] text-muted-foreground">
+          {p.approx_area}
+          {p.walk_minutes != null && p.walk_minutes <= 25 ? <> · <Footprints className="inline size-3.5 align-[-2px]" aria-hidden /> {p.walk_minutes} min walk</> : p.distance_m != null ? ` · ${(p.distance_m / 1000).toFixed(1)} km away` : null}
+          {" · "}{p.covered ? "Covered" : "Open air"}
+        </p>
+        <div className="mt-1.5 flex flex-wrap items-center gap-1">
+          <AvailabilityBadge value={p.availability} />
+          {p.verified && <Badge tone="info"><BadgeCheck />Verified</Badge>}
+        </div>
+        <div className="mt-1.5 flex items-center gap-2 text-xs text-muted-foreground">
+          <Rating value={p.rating} count={p.review_count} className="text-xs" />
+          <span aria-hidden>·</span>
+          <span className="inline-flex min-w-0 items-center gap-1" title={fits.join(", ")}>
+            {[...new Set(p.vehicle_types.map((t) => (t === "two_wheeler" ? "two" : "car")))].map((k) => <VehicleIcon key={k} type={k === "two" ? "two_wheeler" : "sedan"} className="size-3.5 shrink-0" />)}
+            <span className="truncate">{fits.length > 2 ? `${fits.length} vehicle types` : fits.join(", ")}</span>
+          </span>
+          {onToggleSave && <SaveButton saved={!!saved} onToggle={onToggleSave} className="ml-auto size-8 bg-transparent shadow-none hover:bg-card dark:bg-transparent" />}
+        </div>
+      </div>
+    </Link>
+  );
+}
+
 /** Compact card for horizontal carousels on the home screen. */
 export function ParkingTile({ p, href }: { p: ParkingSummary; href: string }) {
   return (
@@ -118,6 +173,19 @@ export function ParkingCardSkeleton() {
     <div className="flex gap-3 rounded-2xl border border-border bg-card p-2.5 sm:flex-col sm:p-0" aria-hidden>
       <div className="aspect-square w-28 animate-pulse rounded-xl bg-muted sm:aspect-[4/3] sm:w-full sm:rounded-b-none" />
       <div className="flex-1 space-y-2 sm:p-3.5">
+        <div className="h-4 w-3/4 animate-pulse rounded bg-muted" />
+        <div className="h-3 w-1/2 animate-pulse rounded bg-muted" />
+        <div className="h-5 w-2/3 animate-pulse rounded bg-muted" />
+      </div>
+    </div>
+  );
+}
+
+export function ParkingRowSkeleton() {
+  return (
+    <div className="flex gap-3 p-2.5" aria-hidden>
+      <div className="size-[88px] shrink-0 animate-pulse rounded-xl bg-muted" />
+      <div className="flex-1 space-y-2 pt-1">
         <div className="h-4 w-3/4 animate-pulse rounded bg-muted" />
         <div className="h-3 w-1/2 animate-pulse rounded bg-muted" />
         <div className="h-5 w-2/3 animate-pulse rounded bg-muted" />
