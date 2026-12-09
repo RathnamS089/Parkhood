@@ -27,7 +27,7 @@ export function ModeSwitch({ mode, isHost }: { mode: AppMode; isHost: boolean })
       return;
     }
     start(() => {
-      router.push(next === "host" ? "/host" : "/explore");
+      router.push(next === "host" ? "/host" : "/");
       router.refresh();
     });
   }

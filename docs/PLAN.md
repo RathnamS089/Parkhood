@@ -94,6 +94,13 @@ Legend: ✅ done · 🔜 next · ⏳ later
 - Tests: 7 database tests (distance, drafts and vacation, fit, hours/bookings/buffers, filters and search logging, area guard, per-space availability) and 11 unit tests (pricing, places, fit)
 - Map tiles come from the public OpenStreetMap servers, which are fine for testing but not for real traffic under their tile usage policy. Swap to Google Maps (or a paid OSM tile host) and Google Places when keys arrive (Phase 8 checklist)
 
+### Driver app rewrite (2026-12-09) ✅ mock mode
+- Rebuilt the driver side from the "ParkFee Driver Application" spec and wireframe: home → results (filters, sort, list/map) → details (no exact address) → availability timeline (tap a range, live price) → checkout → mock payment → confirmation (address, entrance photo, OTP/QR, directions) → check-in → active session (server-clock countdown, extend with availability check) → check-out (overstay, final amount, ratings) → receipt; My bookings tabs, vehicles, saved, notifications, profile, settings (light/dark), help; login, register, forgot/reset password, onboarding. Installable PWA
+- Code: `src/driver` (types, config, pure helpers, services with mock and shared adapters picked by `NEXT_PUBLIC_APP_MODE`), `src/components/driver` (UI kit, shell, screens), routes in `src/app/(driver)` and `src/app/(account)`. `/spaces/:id` redirects to `/parking/:id`, `/signup` to `/register`. The landing page keeps the poster style; the driver screens use the spec look (off-white, charcoal, emerald)
+- Contract for the shared backend: [driver-api-contract.md](driver-api-contract.md). The mock adapters implement it in the browser; mock payments are labelled as simulated everywhere
+- Mock pricing is the spec's simple model (30-minute blocks, 10% platform fee min ₹5, 18% GST on the fee). In shared mode the backend's quote is the price shown and charged, so `src/lib/pricing.ts` rules (weekend rate, caps) apply there
+- Tests: 26 unit tests for pricing, slots, search, booking rules, clock and the full mock lifecycle; 6 component tests (timeline, sign in, register); Playwright flow on a phone and a desktop viewport (`npm run test:e2e`)
+
 ### Phase 4: Booking and payments ⏳
 As above, plus cancellation policy engine, refunds, receipts, reconciliation job.
 

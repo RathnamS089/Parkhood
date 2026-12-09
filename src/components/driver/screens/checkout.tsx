@@ -1,0 +1,148 @@
+"use client";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Car, Clock, Lock, ShieldCheck } from "lucide-react";
+import { toast } from "sonner";
+import { isMockMode } from "@/driver/config";
+import { useAsync } from "@/driver/hooks/use-async";
+import { useCountdown } from "@/driver/hooks/use-countdown";
+import { VEHICLE_LABEL } from "@/driver/lib/labels";
+import { formatINR } from "@/driver/lib/money";
+import { fmtLongDay, fmtTime, formatMinutes } from "@/driver/lib/time";
+import { tripFromParams, tripToParams } from "@/driver/lib/trip";
+import { availabilityService, bookingService, errorMessage, parkingService, paymentService, vehicleService } from "@/driver/services";
+import type { Booking } from "@/driver/types";
+import { MockPaymentSheet } from "../payment-sheet";
+import { ParkingPhoto } from "../parking-photo";
+import { AppHeader } from "../shell";
+import { usePay } from "../use-pay";
+import { Button, Card, ErrorState, MockBadge, Notice, Skeleton, StickyBar } from "../ui";
+
+function Row({ label, value, strong }: { label: string; value: React.ReactNode; strong?: boolean }) {
+  return <div className={strong ? "flex justify-between pt-1 text-base font-semibold" : "flex justify-between text-sm"}><span className={strong ? "" : "text-muted-foreground"}>{label}</span><span>{value}</span></div>;
+}
+
+export function CheckoutScreen() {
+  const router = useRouter();
+  const sp = useSearchParams();
+  const bookingId = sp.get("booking");
+  const parkingId = sp.get("parking");
+  const trip = useMemo(() => tripFromParams(new URLSearchParams(sp.toString())), [sp]);
+  const [booking, setBooking] = useState<Booking | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [idemKey] = useState(() => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`));
+
+  const existing = useAsync(() => (bookingId ? bookingService.get(bookingId) : Promise.resolve(null)), [bookingId]);
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- syncs local state from loaded data / props
+  useEffect(() => { if (existing.data) setBooking(existing.data); }, [existing.data]);
+  const pid = booking?.parking.id ?? parkingId;
+  const parking = useAsync(() => (pid ? parkingService.get(pid) : Promise.reject(new Error("Nothing to check out. Pick a parking space first."))), [pid]);
+  const vehicles = useAsync(() => vehicleService.list(), []);
+  const starts = booking?.starts_at ?? trip.start, ends = booking?.ends_at ?? trip.end;
+  const quote = useAsync(() => (booking || !pid ? Promise.resolve(null) : availabilityService.quote(pid, starts, ends)), [pid, starts, ends, Boolean(booking)]);
+  const vehicle = booking?.vehicle ?? vehicles.data?.find((v) => v.id === trip.vehicleId) ?? vehicles.data?.find((v) => v.is_default) ?? vehicles.data?.[0];
+  const hold = useCountdown(booking?.hold_expires_at);
+
+  const onPaid = useCallback((b: Booking) => {
+    toast.success(isMockMode ? "Booking confirmed (mock payment)" : "Payment received. Booking confirmed.");
+    router.replace(`/bookings/${b.id}?confirmed=1`);
+  }, [router]);
+  const pay = usePay(onPaid);
+
+  async function proceed() {
+    if (!pid || !vehicle) return;
+    setCreating(true);
+    try {
+      let b = booking;
+      if (!b) {
+        b = await bookingService.create({ parking_id: pid, vehicle_id: vehicle.id, starts_at: starts, ends_at: ends }, idemKey);
+        setBooking(b);
+        router.replace(`/checkout?booking=${b.id}`, { scroll: false });
+      }
+      if (b.status === "pending_approval") {
+        toast.success(`Request sent to ${b.owner.first_name}`, { description: "You'll pay once they accept." });
+        router.push(`/bookings/${b.id}`);
+        return;
+      }
+      if (b.status !== "payment_pending") { router.push(`/bookings/${b.id}`); return; }
+      const order = await paymentService.createOrder(b.id, "booking");
+      await pay.start(order);
+    } catch (e) {
+      toast.error(errorMessage(e));
+      if ((e as { code?: string }).code === "conflict" && pid) router.push(`/parking/${pid}/availability?${tripToParams(trip)}`);
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  const err = existing.error ?? parking.error;
+  if (err) return <div className="mx-auto max-w-3xl p-4"><AppHeader title="Checkout" back /><ErrorState message={err} /></div>;
+  const p = parking.data;
+  const q = booking ?? quote.data;
+  const minutes = (Date.parse(ends) - Date.parse(starts)) / 60_000;
+  const expired = booking && (booking.status === "expired" || (hold && hold.ms <= 0 && booking.status === "payment_pending"));
+  const needsApproval = p && !p.instant_book && !booking;
+
+  return (
+    <div>
+      <AppHeader title="Checkout" back />
+      <div className="mx-auto max-w-3xl space-y-4 px-4 pt-4 md:px-6">
+        {isMockMode && <Notice tone="mock" title="Mock mode">Payment uses a simulated provider. No money moves and nothing is booked for real.</Notice>}
+        {booking?.status === "payment_pending" && hold && !expired && (
+          <p className="flex items-center gap-2 rounded-xl bg-accent-soft px-3 py-2 text-sm text-accent-text"><Clock className="size-4" />We're holding this space for {hold.m}:{String(hold.s).padStart(2, "0")}. Pay before the timer ends.</p>
+        )}
+        {expired && <Notice tone="warning" title="Your hold expired">Pick the time again; someone else may have booked it.</Notice>}
+
+        <Card className="flex gap-3 p-3">
+          <div className="size-24 shrink-0 overflow-hidden rounded-xl bg-muted">{p ? <ParkingPhoto photo={p.cover_photo} /> : <Skeleton className="size-full" />}</div>
+          <div className="min-w-0 py-1">
+            <div className="font-semibold leading-snug">{p?.title ?? <Skeleton className="h-4 w-40" />}</div>
+            <p className="text-sm text-muted-foreground">{p?.approx_area}</p>
+            {p?.is_mock && <MockBadge className="mt-1">Demo listing</MockBadge>}
+          </div>
+        </Card>
+
+        <Card className="space-y-3 p-4">
+          <h2 className="font-semibold">Your booking</h2>
+          <Row label="Date" value={fmtLongDay(starts)} />
+          <Row label="Arrival" value={fmtTime(starts)} />
+          <Row label="Departure" value={fmtTime(ends)} />
+          <Row label="Duration" value={formatMinutes(minutes)} />
+          <Row label="Vehicle" value={vehicle ? <span className="inline-flex items-center gap-1.5"><Car className="size-4" />{vehicle.make ? `${vehicle.make} ${vehicle.model ?? ""}` : VEHICLE_LABEL[vehicle.type]} · {vehicle.registration_number}</span> : vehicles.loading ? "…" : "Add a vehicle"} />
+          {!booking && <button type="button" onClick={() => router.push(`/parking/${pid}/availability?${tripToParams(trip)}`)} className="text-sm font-medium text-accent-text">Change time or vehicle</button>}
+        </Card>
+
+        <Card className="space-y-2 p-4">
+          <h2 className="pb-1 font-semibold">Price details</h2>
+          {q ? (
+            <>
+              <Row label="Parking charges" value={formatINR(q.parking_fee_paise)} />
+              <Row label="Platform fee" value={formatINR(q.platform_fee_paise)} />
+              <Row label="Taxes (GST on platform fee)" value={formatINR(q.tax_paise)} />
+              <div className="border-t border-border pt-2"><Row strong label="Total" value={formatINR(q.total_paise)} /></div>
+            </>
+          ) : quote.error ? <p className="text-sm text-destructive">{quote.error}</p> : <Skeleton className="h-24" />}
+        </Card>
+
+        {p && (
+          <Card className="space-y-1 p-4">
+            <h2 className="font-semibold">Cancellation policy: {p.cancellation_policy.title}</h2>
+            <p className="text-sm text-muted-foreground">{p.cancellation_policy.summary}</p>
+          </Card>
+        )}
+        <p className="flex items-start gap-2 px-1 text-xs text-muted-foreground"><Lock className="mt-0.5 size-3.5 shrink-0" />The exact address and entry steps unlock after payment. <ShieldCheck className="mt-0.5 size-3.5 shrink-0" />The amount is set by the server, not your browser.</p>
+      </div>
+
+      <StickyBar>
+        <div className="min-w-0 flex-1">
+          <p className="text-lg font-semibold">{q ? formatINR(q.total_paise) : "…"}</p>
+          <p className="truncate text-xs text-muted-foreground">{needsApproval ? "Owner approves, then you pay" : isMockMode ? "Mock payment · no money moves" : "Secure payment"}</p>
+        </div>
+        <Button size="lg" onClick={proceed} loading={creating || pay.busy} disabled={!q || !vehicle || !!expired || booking?.status === "pending_approval"}>
+          {needsApproval ? "Request to book" : booking?.status === "pending_approval" ? "Waiting for owner" : "Proceed to Payment"}
+        </Button>
+      </StickyBar>
+      <MockPaymentSheet {...pay.mockSheet} />
+    </div>
+  );
+}

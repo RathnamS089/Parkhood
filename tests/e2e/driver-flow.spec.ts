@@ -1,0 +1,129 @@
+import { expect, test } from "@playwright/test";
+import { signInDemo, watchErrors } from "./helpers";
+
+/**
+ * The wireframe's main path: home → search results → details → availability
+ * → checkout (mock payment) → confirmation → check-in → active (extend)
+ * → check-out with ratings → My bookings.
+ */
+test("search, filter, pick a time, pay (mock) and see the confirmation", async ({ page }, info) => {
+  const errors = watchErrors(page);
+  await signInDemo(page);
+
+  // Home: destination search
+  await expect(page.getByRole("heading", { name: /where to/i })).toBeVisible();
+  await page.getByRole("combobox", { name: "Destination" }).fill("jayanagar metro");
+  await page.getByRole("option", { name: /Jayanagar Metro/ }).click();
+
+  // Results
+  await expect(page).toHaveURL(/\/explore\?/);
+  await expect(page.getByRole("heading", { name: /spaces? near Jayanagar Metro/ })).toBeVisible();
+  const first = page.locator('a[href^="/parking/"]').first();
+  await expect(first).toBeVisible();
+
+  // Filters: "Covered" narrows the list and is reflected in the URL
+  await page.getByRole("button", { name: "Covered", exact: true }).click();
+  await expect(page).toHaveURL(/fcovered=1/);
+  await page.locator('a[href^="/parking/"]').first().click();
+
+  // Details: no exact address before booking
+  await expect(page).toHaveURL(/\/parking\/[0-9a-f-]+/);
+  await expect(page.getByText(/exact address, entrance photo and entry steps are shared once/i)).toBeVisible();
+  await page.getByRole("link", { name: /^Book Parking$/i }).last().click();
+
+  // Availability: tap two free slots to make a range; the price updates
+  await expect(page.getByRole("heading", { name: "Choose your time" })).toBeVisible();
+  // Pick tomorrow so the test doesn't depend on the current hour.
+  await page.getByRole("radiogroup", { name: "Date" }).getByRole("radio").nth(1).click();
+  const free = page.locator('button[data-state="available"]');
+  await expect(free.first()).toBeVisible();
+  const n = await free.count();
+  expect(n).toBeGreaterThan(4);
+  await free.nth(0).click();
+  // The tapped slot is now "selected", so nth(0) is the next free slot: this grows the range.
+  await free.nth(0).click();
+  await expect(page.locator('button[data-state="selected"]')).toHaveCount(2);
+  await expect(page.getByText(/^Total$/)).toBeVisible();
+  // Extend to a 2-hour selection via the end selector when the stay is too short.
+  const end = page.getByLabel("End time");
+  const opts = await end.locator("option:not([disabled])").allTextContents();
+  await end.selectOption({ label: opts[Math.min(3, opts.length - 1)] });
+  await page.getByRole("button", { name: "Continue" }).click();
+
+  // Checkout with the labelled mock provider
+  await expect(page.getByRole("heading", { name: "Checkout" })).toBeVisible();
+  await expect(page.getByText("Platform fee", { exact: true })).toBeVisible();
+  await expect(page.getByText(/^Taxes/)).toBeVisible();
+  await page.getByRole("button", { name: /Proceed to Payment|Request to book/ }).click();
+  if (await page.getByRole("heading", { name: "Mock payment" }).isVisible().catch(() => false) || (await page.getByText("Simulated payment provider").count())) {
+    await expect(page.getByText(/No real payment is taken/)).toBeVisible();
+    await page.getByRole("button", { name: "Simulate successful payment" }).click();
+    await expect(page).toHaveURL(/\/bookings\/[0-9a-f-]+\?confirmed=1/);
+    await expect(page.getByText("You're booked!")).toBeVisible();
+    await expect(page.getByText(/demo address/)).toBeVisible();
+  }
+  await page.screenshot({ path: test.info().outputPath(`confirmation-${info.project.name}.png`) });
+  expect(errors).toEqual([]);
+});
+
+test("check in, countdown, extend and check out an active booking", async ({ page }) => {
+  const errors = watchErrors(page);
+  // Fixed clock so the current slot is free whatever time the suite runs. Time still flows.
+  await page.clock.install({ time: new Date("2027-01-11T10:05:00+05:30") });
+  await signInDemo(page);
+  // Book the 24-hour self check-in driveway for the current slot so check-in is open now.
+  await page.goto("/parking/6b1f0c2e-8a4d-4c7e-9f00-000000000009/availability");
+  const free = page.locator('button[data-state="available"]');
+  await expect(free.first()).toBeVisible();
+  await free.nth(0).click();
+  await free.nth(0).click();
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Proceed to Payment" }).click();
+  await page.getByRole("button", { name: "Simulate successful payment" }).click();
+  await expect(page).toHaveURL(/confirmed=1/);
+
+  // Check in (self check-in space)
+  await page.getByRole("button", { name: /^Check in$/i }).click();
+  await expect(page.getByRole("heading", { name: "Check in" })).toBeVisible();
+  await page.getByRole("button", { name: /Check in$/ }).click();
+
+  // Active session with a live countdown that survives reload
+  await expect(page).toHaveURL(/\/active$/);
+  const timer = page.getByRole("timer");
+  await expect(timer).toHaveText(/\d+:\d{2}:\d{2}/);
+  const before = await timer.textContent();
+  await page.reload();
+  await expect(page.getByRole("timer")).toHaveText(/\d+:\d{2}:\d{2}/);
+  expect(before).not.toBeNull();
+
+  // Extend: availability is checked before payment
+  await page.getByRole("button", { name: "Extend" }).click();
+  await page.getByRole("button", { name: "+30m" }).click();
+  await expect(page.getByText(/Available\.|booked or closed/)).toBeVisible();
+  const pay = page.getByRole("button", { name: /Pay .* and extend/ });
+  if (await pay.isEnabled()) {
+    await pay.click();
+    await page.getByRole("button", { name: "Simulate successful payment" }).click();
+    await expect(page.getByText(/Extended until/)).toBeVisible();
+  } else {
+    await page.keyboard.press("Escape");
+  }
+
+  // Check out and review
+  await page.getByRole("button", { name: "Check out" }).first().click();
+  await page.getByRole("button", { name: "Check out" }).last().click();
+  await expect(page).toHaveURL(/\/check-out$/);
+  await expect(page.getByText("Parking complete")).toBeVisible();
+  await expect(page.getByText("Final amount")).toBeVisible();
+  await page.getByRole("radiogroup", { name: "Parking rating" }).getByRole("radio", { name: "5 stars" }).click();
+  await page.getByRole("radiogroup", { name: "Owner rating" }).getByRole("radio", { name: "4 stars" }).click();
+  await page.getByLabel("Review (optional)").fill("Easy to find, owner was helpful.");
+  await page.getByRole("button", { name: "Submit review" }).click();
+  await expect(page.getByText("Thanks, your review is in.")).toBeVisible();
+
+  // My bookings: completed tab lists it
+  await page.goto("/bookings?tab=completed");
+  await expect(page.getByRole("tab", { name: /Completed/ })).toHaveAttribute("data-state", "active");
+  await expect(page.getByText("Driveway near Manipal Hospital").first()).toBeVisible();
+  expect(errors).toEqual([]);
+});

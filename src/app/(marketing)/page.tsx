@@ -8,6 +8,10 @@ import { MapPreview } from "@/components/marketing/map-preview";
 import { EveningTimeline } from "@/components/marketing/evening-timeline";
 import { Reveal } from "@/components/marketing/reveal";
 import { getSession } from "@/lib/auth";
+import { cookies } from "next/headers";
+import { APP_MODE, MOCK_SESSION_COOKIE } from "@/driver/config";
+import { DriverRoot } from "@/components/driver/driver-root";
+import { HomeScreen } from "@/components/driver/screens/home";
 import { HeroSearch } from "./hero-search";
 
 const NAV = [
@@ -50,8 +54,10 @@ function ReceiptLine({ label, value, strong }: { label: string; value: string; s
 }
 
 export default async function LandingPage() {
-  const session = await getSession();
-  const start = session ? "/explore" : "/signup";
+  // Signed-in drivers get the app's home screen at "/"; visitors get the landing page.
+  const session = APP_MODE === "shared" ? await getSession() : (await cookies()).has(MOCK_SESSION_COOKIE) ? { mock: true } : null;
+  if (session) return <DriverRoot><HomeScreen /></DriverRoot>;
+  const start = "/explore";
   return (
     <div className="relative flex min-h-dvh flex-col overflow-x-clip">
       <header className="mx-auto flex h-20 w-full max-w-[1320px] items-center justify-between px-5 sm:px-8">
@@ -68,7 +74,7 @@ export default async function LandingPage() {
         <div className="flex items-center gap-4">
           <div className="hidden lg:block"><ThemeToggle /></div>
           {session ? (
-            <Link href="/explore" className="pf-underline text-[15px] font-semibold">Open app</Link>
+            <Link href="/" className="pf-underline text-[15px] font-semibold">Open app</Link>
           ) : (
             <Link href="/login" className="pf-underline text-[15px] font-semibold">Sign in</Link>
           )}
@@ -190,7 +196,7 @@ export default async function LandingPage() {
             </div>
             <div className="flex flex-col justify-between gap-4 border-dashed border-ink/40 md:border-l-2 md:pl-9">
               <p className="font-mono text-xs text-ink/70">Your driveway<br />Weekdays 9 to 6</p>
-              <Link href={session ? "/host/start" : "/signup?next=/host/start"}
+              <Link href={session ? "/host/start" : "/register?next=/host/start"}
                 className="inline-flex h-13 items-center justify-center gap-2 rounded-full border-2 border-ink px-7 font-semibold transition-colors hover:bg-ink hover:text-pop">
                 Become a host <ArrowRight className="size-4" />
               </Link>
@@ -241,7 +247,7 @@ export default async function LandingPage() {
             </h2>
             <p className="relative mt-5 max-w-xl text-lg text-paper/85">List it in a few minutes. It goes live once our team has checked it.</p>
             <div className="relative mt-8 flex flex-wrap items-center gap-6">
-              <Button asChild variant="accent" size="lg"><Link href={session ? "/host/start" : "/signup?next=/host/start"}>Start hosting</Link></Button>
+              <Button asChild variant="accent" size="lg"><Link href={session ? "/host/start" : "/register?next=/host/start"}>Start hosting</Link></Button>
               <Link href={start} className="pf-underline font-semibold">Or find parking</Link>
             </div>
           </div>

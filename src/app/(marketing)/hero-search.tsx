@@ -3,13 +3,13 @@ import { useRouter } from "next/navigation";
 import { Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
-export function HeroSearch({ signedIn }: { signedIn: boolean }) {
+/** Landing hero search: anyone can browse results; booking asks them to sign in. */
+export function HeroSearch({ signedIn: _signedIn }: { signedIn: boolean }) {
   const router = useRouter();
   function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const q = String(new FormData(e.currentTarget).get("q") ?? "").trim();
-    const target = `/explore${q ? `?q=${encodeURIComponent(q)}` : ""}`;
-    router.push(signedIn ? target : `/signup?next=${encodeURIComponent(target)}`);
+    router.push(`/explore${q ? `?q=${encodeURIComponent(q)}` : ""}`);
   }
   return (
     <form onSubmit={onSubmit} role="search" className="flex flex-col gap-3 sm:flex-row sm:items-center">

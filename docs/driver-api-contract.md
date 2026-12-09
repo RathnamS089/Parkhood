@@ -1,0 +1,132 @@
+# Driver app API contract
+
+What the driver app expects from the shared ParkFee backend when
+`NEXT_PUBLIC_APP_MODE=shared`. The mock adapters in `src/driver/services/mock`
+implement exactly this behaviour in the browser, and `tests/unit/driver/services.test.ts`
+is the executable version of the rules below. TypeScript shapes live in
+`src/driver/types.ts`; the backend should return those field names.
+
+The driver app does not own booking data. It never writes bookings, payments or
+availability anywhere except through these endpoints.
+
+## Conventions
+
+| Topic | Rule |
+|---|---|
+| Base URL | `NEXT_PUBLIC_API_BASE_URL` (default `/api`, this Next.js app) |
+| Auth | Supabase session. Every request sends `Authorization: Bearer <access_token>`. The backend derives the user and role from the token. The app never sends a role and never treats one it receives as authorisation. |
+| Role | Driver endpoints require the `driver` role server-side; a host using driver mode also has it. |
+| IDs | UUID v4 strings |
+| Money | integer paise (`₹75.47` is `7547`), currency `INR` |
+| Time | ISO 8601 with offset or `Z`. The app shows Asia/Kolkata. Dates (`YYYY-MM-DD`) are IST calendar days. |
+| Slots | 30-minute steps. Start and end must be on a step. |
+| Success envelope | `{ "data": <payload>, "server_now": "<ISO>" }`. `server_now` is used to correct the phone's clock for countdowns, so send it on every response. |
+| Error envelope | HTTP 4xx/5xx with `{ "error": { "message": "<shown to the user>", "code": "<optional>", "details": <optional> } }` |
+| Status codes | 401 unauthenticated, 403 forbidden, 404 not found, 409 conflict (slot taken, wrong state, hold expired), 422 validation |
+| Idempotency | `POST /driver/bookings` sends `Idempotency-Key`. A retry with the same key and user returns the original booking instead of creating another. |
+
+## Booking status
+
+The app uses exactly these values. Payment status is a separate field.
+
+| `status` | Meaning | Database `booking_status` values that map to it |
+|---|---|---|
+| `pending_approval` | Request-to-book space; owner must accept | `pending_approval` |
+| `payment_pending` | Held for 10 minutes (`hold_expires_at`) until paid | `payment_pending` |
+| `confirmed` | Paid; address and access details revealed | `confirmed` |
+| `active` | Checked in and parked | `checked_in`, `active`, `extension_requested`, `overstayed` |
+| `completed` | Checked out | `completed` |
+| `cancelled` | Cancelled by driver or owner | `cancelled` |
+| `expired` | Hold ran out or owner didn't answer | `expired` |
+| `no_show` | Driver never checked in | `no_show` |
+| `disputed` | Issue under review | `disputed` |
+
+DB `refund_pending` / `refunded` are payment facts: report them as `payment_status`
+(`refund_pending`, `refunded`, `partially_refunded`) with the booking's own status
+(`cancelled` usually). `payment_status` values: `not_started`, `pending`, `authorized`,
+`captured`, `failed`, `refund_pending`, `partially_refunded`, `refunded`.
+
+Vehicle type: the app's `other` is the database's `muv`.
+
+## Privacy
+
+`ParkingSummary` and `ParkingDetails` (search, details, saved) carry only the
+neighbourhood (`approx_area`) and a location snapped to about 150 m. The exact
+address, exact coordinates, entrance photo, entry instructions, OTP and QR
+payload are returned only inside `Booking.access`, and only when the booking
+belongs to the caller and is `confirmed`, `active`, `completed` or `disputed`.
+Otherwise `access` is `null`.
+
+## Endpoints
+
+### Account
+
+| Method and path | Body / query | Returns |
+|---|---|---|
+| `GET /me` | | `{ profile, roles }`. Profile has `id`, `email`, `full_name`, `phone`, `avatar_url`, `driver_onboarded_at`, `created_at`. |
+| `PATCH /me` | `{ full_name?, phone? }` | `{ profile }` |
+| `POST /onboarding` | `{ full_name, phone, accept_terms: true }` | `{ profile }` |
+
+Sign in, sign up, Google OAuth, password reset and sign out go straight to Supabase Auth from the browser.
+
+### Parking
+
+| Method and path | Body / query | Returns |
+|---|---|---|
+| `GET /driver/parking/search` | `lat, lng, q, starts_at, ends_at, vehicle_type?, radius_m?` plus filters `max_hourly_paise?, max_distance_m?, covered?, cctv?, verified?, available_now?` and `sort` = `recommended`, `distance`, `price` or `rating` | `{ items: ParkingSummary[], total, server_now }`. Only spaces open and free for the whole interval, for that vehicle type. |
+| `GET /driver/parking/:id` | | `ParkingDetails`: photos, owner (first name, verified, rating, response time), dimensions, entrance description, facilities, house rules, cancellation policy, min/max stay, instant book, check-in method, recent reviews. No exact address. |
+| `GET /driver/parking/:id/reviews` | | `Review[]` |
+| `GET /driver/parking/:id/availability` | `date=YYYY-MM-DD` | `DayAvailability`: 48 slots for the IST day, each `available`, `unavailable` (closed, past, beyond the advance window) or `booked` |
+| `GET /driver/parking/recommended` | `lat, lng` | `ParkingSummary[]` |
+| `GET /driver/parking/nearby` | `lat, lng, limit` | `ParkingSummary[]` |
+| `GET /driver/saved` · `GET /driver/saved/ids` | | `ParkingSummary[]` · `string[]` |
+| `PUT /driver/saved/:id` · `DELETE /driver/saved/:id` | | `null` |
+
+### Booking
+
+| Method and path | Body | Returns and rules |
+|---|---|---|
+| `POST /driver/bookings/quote` | `{ parking_id, starts_at, ends_at }` | `Quote` with `source: "backend"`. Parking fee per started 30 minutes at the hourly rate; platform fee 10% of that, minimum ₹5; GST 18% on the platform fee only. 422 for min/max stay or off-step times. |
+| `POST /driver/bookings` | `{ parking_id, vehicle_id, starts_at, ends_at }` + `Idempotency-Key` | `Booking`. Checks the vehicle is the caller's and fits the space, the window is valid, and no overlap (409 otherwise, decided in the database, not in the app). Instant-book spaces start `payment_pending` with `hold_expires_at` = now + 10 min; others `pending_approval`. The total is fixed here and never taken from the browser. |
+| `GET /driver/bookings` | | `Booking[]`, newest start first. The app groups them into Upcoming, Active, Completed and Cancelled tabs. |
+| `GET /driver/bookings/active` | | The caller's `active` booking, else the next `confirmed` one, else `null` |
+| `GET /driver/bookings/:id` | | `Booking` (caller's only, 404 otherwise) |
+| `POST /driver/bookings/:id/cancel` | `{ reason }` | `Booking` with `refund_paise`. Allowed for `pending_approval`, `payment_pending`, `confirmed` before the start. Refund per the space's policy: full (including fees) before `full_refund_hours`; `late_refund_percent` of the parking fee after that until the start; nothing after. |
+| `POST /driver/bookings/:id/check-in` | `{ method: "otp" \| "qr" \| "self", arrival_photo? }` | `Booking` with `status: "active"`, `checked_in_at`. Only `confirmed`, from 30 minutes before `starts_at` until `ends_at`, with the space's own method. |
+| `POST /driver/bookings/:id/extension/check` | `{ new_ends_at }` | `{ ok, reason, quote, latest_possible_end }`. Only for `active`. Must stay within max stay, opening hours and free slots. |
+| `POST /driver/bookings/:id/check-out` | | `CheckoutSummary`: `{ booking, actual_minutes, additional_charges, final_amount_paise }`. Overstay after a 10-minute grace is billed per started 30 minutes at 1.5× the hourly rate. |
+| `POST /driver/bookings/:id/issues` | `{ booking_id, category, message }`, category one of `access`, `space_taken`, `safety`, `payment`, `damage`, `other` | `{ id }` |
+| `POST /driver/bookings/:id/messages` | `{ message }` | `null` (relayed to the owner app) |
+| `POST /driver/bookings/:id/review` | `{ booking_id, parking_rating 1–5, owner_rating 1–5, comment? }` | `Review`. Only `completed`, once. |
+
+### Payments
+
+| Method and path | Body | Returns and rules |
+|---|---|---|
+| `POST /driver/payments/orders` | `{ booking_id, purpose: "booking" \| "extension", extension_ends_at? }` | `PaymentOrder { id, booking_id, amount_paise, currency, provider: "razorpay", key_id, purpose }`. The server creates the Razorpay order for the stored total (or the server-side extension quote). 409 if the hold expired or the booking doesn't need payment. `key_id` is the public Razorpay key; the secret never leaves the server. |
+| `POST /driver/payments/verify` | `{ order_id, provider, razorpay_payment_id, razorpay_order_id, razorpay_signature }` | `{ result: PaymentResult, booking }`. The server verifies the signature (and the webhook is the source of truth). Only then does the booking become `confirmed` or the extension apply. |
+
+### Vehicles
+
+| Method and path | Body | Returns |
+|---|---|---|
+| `GET /driver/vehicles` · `GET /driver/vehicles/:id` | | `Vehicle[]` (default first) · `Vehicle` |
+| `POST /driver/vehicles` | `VehicleInput` | `Vehicle`. Plate normalised (`KA01AB1234`, BH series allowed), unique per driver. First vehicle becomes default. |
+| `PATCH /driver/vehicles/:id` | partial `VehicleInput` (incl. `is_default: true`) | `Vehicle` |
+| `DELETE /driver/vehicles/:id` | | `null`. 409 when an upcoming or active booking uses it. |
+
+### Notifications
+
+| Method and path | Body | Returns |
+|---|---|---|
+| `GET /driver/notifications` | | `Notification[]` |
+| `GET /driver/notifications/unread-count` | | `{ count }` |
+| `POST /driver/notifications/:id/read` · `POST /driver/notifications/read-all` | | `null` |
+| `GET /driver/notification-preferences` · `PUT` | `NotificationPrefs` | `NotificationPrefs` |
+
+## What is not implemented on the backend yet
+
+The `/driver/...` routes above are the contract. In this repository the
+existing `/api/*` routes cover profile, onboarding, vehicles, saved spaces and
+search (Phases 1 to 3); booking, payment and review endpoints are Phase 4 of
+`docs/PLAN.md`. Until they exist, run the driver app in mock mode.

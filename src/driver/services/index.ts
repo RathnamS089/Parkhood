@@ -1,0 +1,15 @@
+/**
+ * The driver app's only door to data. UI components import from here and
+ * never from mock/ or fixtures directly. NEXT_PUBLIC_APP_MODE picks the adapter.
+ */
+export { authService, mockOpenResetLink } from "./auth";
+export { parkingService } from "./parking";
+export { availabilityService } from "./availability";
+export { bookingService, mockBooking } from "./booking";
+export { paymentService, openRazorpayCheckout } from "./payment";
+export { vehicleService } from "./vehicle";
+export { notificationService } from "./notification";
+export { reviewService } from "./review";
+export { placesService, recentSearches } from "./places";
+export { ServiceError, errorMessage, isServiceError } from "./errors";
+export { resetMockStore } from "./mock/store";

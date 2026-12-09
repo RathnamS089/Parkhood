@@ -4,10 +4,28 @@ Peer-to-peer parking marketplace for Bengaluru. Homeowners rent out unused parki
 
 Architecture, data model, build phases and status: **[docs/PLAN.md](docs/PLAN.md)**.
 
-> Status: Phase 1 (foundation) is complete. Search, booking and payments land in Phases 2 to 4.
+> Status: the driver app (search → book → pay → check in → extend → check out → review) runs end to end in **mock mode** with no keys. Shared-backend mode needs the booking endpoints in [docs/driver-api-contract.md](docs/driver-api-contract.md). Hosting screens need Supabase.
+
+## Try the driver app in 2 minutes (no keys)
+
+```bash
+npm install
+npm run dev            # NEXT_PUBLIC_APP_MODE defaults to mock
+```
+
+Open http://localhost:3000, tap **Sign in** and use the demo account **driver@parkfee.dev / ParkFee2026** (or create your own; mock accounts live in your browser). Search a place such as "Jayanagar Metro", pick a space, choose a time on the timeline and pay with the **simulated** provider. Everything in mock mode is labelled: no money moves, addresses are demo addresses, and Settings → "Reset mock data" starts over. The app installs as a PWA from the browser menu.
+
+### Driver app modes
+
+| `NEXT_PUBLIC_APP_MODE` | Data | Auth | Payments |
+|---|---|---|---|
+| `mock` (default) | demo listings in `src/driver/services/mock`, saved in localStorage | mock email/password, mock Google | simulated provider, labelled "Mock payment" |
+| `shared` | shared backend at `NEXT_PUBLIC_API_BASE_URL` | Supabase (email/password, Google) | Razorpay Checkout; the server creates and verifies orders |
+
+UI code only imports `@/driver/services`; each service has a mock and a shared adapter with the same interface (`authService`, `parkingService`, `availabilityService`, `bookingService`, `paymentService`, `vehicleService`, `notificationService`, `reviewService`, `placesService`). Without a Google Maps key the map falls back to Leaflet with OpenStreetMap tiles (labelled "Dev map"; fine for testing, not for production traffic) and place search uses an offline Bengaluru list.
 
 ## Stack
-Next.js 16 (App Router) · React 19 · TypeScript · Tailwind CSS 4 · Radix primitives · Framer Motion · Lucide · Zod · Supabase (Postgres + PostGIS, Auth, Storage, Realtime, RLS) · Vitest. Planned: Google Maps, Razorpay, Gemini, Resend, Web Push, Vercel.
+Next.js 16 (App Router) · React 19 · TypeScript · Tailwind CSS 4 · Radix primitives · Framer Motion · Lucide · React Hook Form · Zod · sonner · Supabase (Postgres + PostGIS, Auth, Storage, Realtime, RLS) · Vitest · Playwright. Planned: Google Maps, Razorpay, Gemini, Resend, Web Push, Vercel.
 
 ## Run locally
 
@@ -33,9 +51,13 @@ Configure an SMS provider in Supabase → Authentication → Providers → Phone
 ## Tests
 
 ```bash
-npm test                 # unit tests
+npm run test:unit        # unit + component tests (pricing, slots, search, rules, mock services lifecycle, auth screens)
+npm run test:e2e         # Playwright: full driver flow on a phone (Pixel 7) and desktop viewport, mock mode
+npm test                 # everything vitest finds, including the database tests below
 npm run test:db          # database tests: needs a local Postgres 15+ with PostGIS
 ```
+
+`test:e2e` starts `next dev` on port 3100 in mock mode (or reuses one already running). It uses the Chromium that Playwright finds; run `npx playwright install chromium` once if you have none.
 
 `test:db` recreates a throwaway database `parkfee_test`, loads a small Supabase stand-in (`supabase/tests/supabase_shim.sql`: roles, `auth.uid()`, storage tables) and every migration, then checks RLS, role security, listing verification gating, address privacy, overlap prevention under concurrency, buffers, hold expiry, the booking state machine and review rules. Configure with `PSQL_ADMIN` (default `psql -U postgres -h localhost`) and `TEST_DATABASE_URL`.
 
@@ -44,9 +66,12 @@ Import the repo in Vercel, add the variables from `.env.example`, deploy, then a
 
 ## Project layout
 ```
-src/app/(marketing)   landing + legal pages
-src/app/(auth)        sign in, sign up, password reset
-src/app/(app)         signed-in app (driver + host + admin)
+src/app/(marketing)   landing + legal pages ("/" shows the driver home when signed in)
+src/app/(account)     driver sign in, register, forgot/reset password, onboarding
+src/app/(driver)      driver app: explore, parking/[id], availability, checkout, bookings, vehicles, saved, profile…
+src/app/(app)         host + admin screens (shared backend only)
+src/driver            driver types, config, pure helpers (lib), services (mock + shared adapters), hooks
+src/components/driver driver UI kit, shell, screens
 src/app/api           REST endpoints (Zod-validated)
 src/lib               env, Supabase clients, auth helpers, validation
 supabase/migrations   versioned SQL schema, RLS, storage policies
@@ -55,4 +80,4 @@ docs/PLAN.md          architecture and phase plan
 ```
 
 ## Honesty rules this codebase follows
-No simulated payments, notifications, verification or AI results presented as real. Demo data is labelled as demo. Integrations without credentials show a "not configured" state.
+No simulated payments, notifications, verification or AI results presented as real (mock mode labels every simulated thing as mock or demo). Demo data is labelled as demo. Integrations without credentials show a "not configured" state.
