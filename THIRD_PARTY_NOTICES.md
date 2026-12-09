@@ -27,3 +27,11 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## Map data and Leaflet
+
+Maps use Leaflet (BSD 2-Clause, installed from npm; its licence ships in
+`node_modules/leaflet/LICENSE`) and map tiles from OpenStreetMap.
+Map data © OpenStreetMap contributors, available under the Open Database
+License (https://www.openstreetmap.org/copyright). The attribution is shown on
+every map.

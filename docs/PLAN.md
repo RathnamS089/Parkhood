@@ -84,8 +84,15 @@ Legend: ✅ done · 🔜 next · ⏳ later
 - Tests: 9 more database tests (readiness, submit, review, overnight and 24h hours, booking protection, archive guard) and 5 more unit tests
 - Not yet tested against a hosted Supabase project, Google Maps or Gemini with real keys
 
-### Phase 3: Driver marketplace ⏳
-Map + list search with price markers, destination geocoding, PostGIS distance from destination, walking directions, all filters, details page with approximate location, saved spaces.
+### Phase 3: Driver marketplace ✅
+- Search in SQL (migration `000009_search.sql`, safe to re-run): `search_parking()` finds published listings within a radius of the destination using the approximate location only, keeps spaces the vehicle fits (class, length, width, height, gate width + 20 cm), checks opening hours, notice, advance window, min/max stay and live bookings including buffers and unexpired holds, and applies price/covered/EV/CCTV/guard/instant filters. It logs each search to `search_events` with the destination rounded to about 1 km, and refuses points outside Bengaluru. `listing_availability()` says which spaces of one listing are free for a window
+- `/explore`: destination search over an offline list of about 75 Bengaluru places (metro, hospitals, malls, offices, areas) plus "use my location"; when, vehicle, distance and filter controls; result cards with walk time, total price and free spaces; map with price pins (OpenStreetMap via Leaflet, so no key needed); list/map toggle on phones; the URL keeps the search so it can be shared. The landing-page search box lands here
+- `/spaces/[id]`: photos, spaces and sizes, facilities, an approximate-area circle (never the gate), hours in Bengaluru time, access method, cancellation policy from the published policy text, and a booking card with a live price quote, per-space availability and a fit check against the driver's vehicles that explains why a space doesn't fit. Booking itself arrives in Phase 4, so the button is disabled
+- Price quotes (`src/lib/pricing.ts`): 30-minute blocks, weekend rate, daily cap, weekly and monthly rates and long-stay discount, shared by search, details and later checkout
+- Saved spaces: bookmark from search or details; `/saved` shows photos, price and listings that stopped taking bookings
+- Walking route opens Google Maps directions from the parking area to the destination (a plain link, no key)
+- Tests: 7 database tests (distance, drafts and vacation, fit, hours/bookings/buffers, filters and search logging, area guard, per-space availability) and 11 unit tests (pricing, places, fit)
+- Map tiles come from the public OpenStreetMap servers, which are fine for testing but not for real traffic under their tile usage policy. Swap to Google Maps (or a paid OSM tile host) and Google Places when keys arrive (Phase 8 checklist)
 
 ### Phase 4: Booking and payments ⏳
 As above, plus cancellation policy engine, refunds, receipts, reconciliation job.
