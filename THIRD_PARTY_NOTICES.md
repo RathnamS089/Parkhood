@@ -35,3 +35,25 @@ Maps use Leaflet (BSD 2-Clause, installed from npm; its licence ships in
 Map data © OpenStreetMap contributors, available under the Open Database
 License (https://www.openstreetmap.org/copyright). The attribution is shown on
 every map.
+
+## Vehicle models
+
+The 3D vehicles in `public/models/vehicles/` are third-party models under the
+Creative Commons Attribution 4.0 International licence
+(https://creativecommons.org/licenses/by/4.0/). They show no brand logos or
+badges. Changes made for ParkFee: textures embedded and resized to 512 px
+(`scripts/vehicles/pack_models.py`); at run time each model is rotated, scaled
+to the driver's vehicle size, and car bodies are repainted to the vehicle's
+colour.
+
+- `hatchback.glb`, `compact.glb`, `sedan.glb`, `suv.glb`, `minivan.glb`:
+  from "Generic passenger car pack" by Comrade1280,
+  https://sketchfab.com/3d-models/generic-passenger-car-pack-20f9af9b8a404d5cb022ac6fe87f21f5
+  (the copy in the REZVIVO project, which split the pack into one file per car
+  and set the axes and ground origin).
+- `scooter.glb` (shown for all two-wheelers): "Indian Scooter 3d model low
+  poly" by Shiveloper, https://sketchfab.com/3d-models/indian-scooter-3d-model-low-poly-0162842f5bda4ef3b30972fd634c10bb
+  (re-scaled and re-oriented copy, textures re-saved as JPEG).
+
+If any of these models can't load, the app falls back to simple vehicles drawn
+in code (`src/components/driver/car3d/build.ts`).

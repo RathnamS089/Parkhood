@@ -7,7 +7,17 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { buildCar, disposeTree } from "./build";
+import { loadCar } from "./models";
 import type { CarSpec } from "./spec";
+
+/** The realistic model for this vehicle, or the drawn one if it can't load. */
+async function makeCar(spec: CarSpec): Promise<THREE.Group> {
+  try {
+    return await loadCar(spec);
+  } catch {
+    return buildCar(spec);
+  }
+}
 
 export interface FitStage {
   /** Metres. Bay the car parks in, and the gate it passes through. */
@@ -119,7 +129,7 @@ export function buildBay(stage: FitStage, theme: { ok: string; bad: string; floo
 function frame(camera: THREE.PerspectiveCamera, controls: OrbitControls | null, size: number, height: number, aspect: number) {
   const fov = (camera.fov * Math.PI) / 180;
   const dist = (size * 0.62) / Math.tan(fov / 2) / Math.min(1, aspect * 0.9);
-  const dir = new THREE.Vector3(0.95, 0.62, 1.05).normalize();
+  const dir = new THREE.Vector3(1, 0.5, 1.15).normalize();
   const target = new THREE.Vector3(0, height * 0.38, 0);
   camera.position.copy(target).addScaledVector(dir, dist);
   camera.near = 0.05;
@@ -178,11 +188,16 @@ export function mountViewer(host: HTMLElement, initial: ViewerOptions): Viewer {
   let visible = true;
   let raf = 0;
   let framedKey = "";
+  let disposed = false;
 
-  function build() {
+  let token = 0;
+  async function build() {
+    const mine = ++token;
+    const next = await makeCar(opts.spec);
+    if (mine !== token || disposed) { disposeTree(next); return; }
     if (car) { scene.remove(car); disposeTree(car); }
     if (bay) { scene.remove(bay); disposeTree(bay); bay = null; }
-    car = buildCar(opts.spec);
+    car = next;
     scene.add(car);
     if (opts.stage) {
       bay = buildBay(opts.stage, opts.theme ?? DEFAULT_THEME);
@@ -227,15 +242,16 @@ export function mountViewer(host: HTMLElement, initial: ViewerOptions): Viewer {
   io.observe(host);
 
   resize();
-  build();
+  void build();
   raf = requestAnimationFrame(loop);
 
   return {
     update(o) {
       opts = o;
-      build();
+      void build();
     },
     dispose() {
+      disposed = true;
       cancelAnimationFrame(raf);
       ro.disconnect();
       io.disconnect();
@@ -251,13 +267,24 @@ export function mountViewer(host: HTMLElement, initial: ViewerOptions): Viewer {
 // ---- Thumbnails -----------------------------------------------------------
 
 let shared: { renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera } | null = null;
-const cache = new Map<string, string>();
+const cache = new Map<string, Promise<string | null>>();
 
 /** A cached PNG data URL of the car in a three-quarter view. Null if WebGL is unavailable. */
-export function carSnapshot(spec: CarSpec, w = 360, h = 220): string | null {
+export function carSnapshot(spec: CarSpec, w = 360, h = 220): Promise<string | null> {
   const key = `${spec.key}@${w}x${h}`;
   const hit = cache.get(key);
   if (hit) return hit;
+  // One at a time: they share a renderer and scene.
+  const p: Promise<string | null> = queue.then(() => snapshotNow(spec, w, h));
+  queue = p.catch(() => null);
+  cache.set(key, p);
+  return p;
+}
+
+let queue: Promise<unknown> = Promise.resolve();
+
+async function snapshotNow(spec: CarSpec, w: number, h: number): Promise<string | null> {
+  const car = await makeCar(spec);
   try {
     if (shared && shared.renderer.getContext().isContextLost()) {
       shared.renderer.dispose();
@@ -277,14 +304,12 @@ export function carSnapshot(spec: CarSpec, w = 360, h = 220): string | null {
     const { renderer, scene, camera } = shared;
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
-    const car = buildCar(spec);
     scene.add(car);
     frame(camera, null, Math.max(spec.length, spec.width * 1.6) * 0.92, spec.height, w / h);
     renderer.render(scene, camera);
     const url = renderer.domElement.toDataURL("image/png");
     scene.remove(car);
     disposeTree(car);
-    cache.set(key, url);
     return url;
   } catch {
     return null;

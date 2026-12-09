@@ -2,8 +2,7 @@
  * What a 3D car looks like, derived from the driver's vehicle: body style
  * from the type, size from the model's published dimensions (vehicle
  * catalog), paint from the colour. Pure data, no three.js, so it is cheap to
- * import and easy to test. The models are generic shapes drawn in code: no
- * brand logos, badges or licensed 3D assets.
+ * import and easy to test.
  */
 import { vehicleDims } from "@/driver/lib/fit";
 import type { Vehicle, VehicleType } from "@/driver/types";
@@ -26,7 +25,8 @@ export const PAINT: Record<string, string> = {
   White: "#f1f1ee", Silver: "#bfc4c9", Grey: "#6b7178", Black: "#1c1e21", Red: "#c4202b", Blue: "#2a5db0",
   Brown: "#6b4a32", Beige: "#d6c4a1", Green: "#2f7d4f", Yellow: "#e6b822", Orange: "#e2691f", Maroon: "#6d1b2a",
 };
-export const DEFAULT_PAINT = "#12b886";
+/** Unknown colour: plain white, like a ride-app photo. */
+export const DEFAULT_PAINT = "#eceef0";
 
 const SCOOTERS = /activa|dio|jupiter|ntorq|access|fascino|ray|pleasure|maestro|burgman|chetak|ather|ola|iqube|vida|zest|destini|aerox|avenis|xoom/i;
 

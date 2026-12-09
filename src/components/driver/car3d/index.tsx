@@ -134,8 +134,7 @@ export function CarThumb({ vehicle, className }: { vehicle: V; className?: strin
     let cancelled = false;
     import("./scene").then((m) => {
       if (cancelled || !m.webglAvailable()) return;
-      const url = m.carSnapshot(spec);
-      if (!cancelled) setSrc(url);
+      return m.carSnapshot(spec).then((url) => { if (!cancelled) setSrc(url); });
     }).catch(() => {});
     return () => { cancelled = true; };
   }, [spec]);

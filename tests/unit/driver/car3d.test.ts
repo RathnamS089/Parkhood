@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { buildCar, clipAbove } from "@/components/driver/car3d/build";
 import { carSpecFor, DEFAULT_PAINT, PAINT } from "@/components/driver/car3d/spec";
+import { repaintPixels } from "@/components/driver/car3d/models";
 
 describe("carSpecFor", () => {
   it("uses the catalog model's size and the vehicle's colour", () => {
@@ -50,5 +51,35 @@ describe("buildCar", () => {
       expect(size.x).toBeLessThan(spec.length * 1.08);
       expect(size.x).toBeGreaterThan(spec.length * 0.8);
     }
+  });
+});
+
+describe("repaintPixels", () => {
+  const fill = (cells: [number, number, number, number][]) => {
+    const px = new Uint8ClampedArray(cells.reduce((n, c) => n + c[3], 0) * 4);
+    let o = 0;
+    for (const [r, g, b, count] of cells) for (let i = 0; i < count; i++) { px.set([r, g, b, 255], o); o += 4; }
+    return px;
+  };
+  it("repaints the factory colour and leaves trims and chrome", () => {
+    const px = fill([[230, 210, 20, 400], [20, 20, 20, 100], [240, 240, 240, 100]]);
+    repaintPixels(px, [200, 30, 40]);
+    expect([...px.slice(0, 3)]).toEqual([200, 30, 40]);
+    expect([...px.slice(400 * 4, 400 * 4 + 3)]).toEqual([20, 20, 20]);
+    expect([...px.slice(500 * 4, 500 * 4 + 3)]).toEqual([240, 240, 240]);
+  });
+  it("repaints a black factory paint by brightness", () => {
+    const px = fill([[55, 55, 55, 400], [12, 12, 12, 100], [245, 245, 245, 100]]);
+    repaintPixels(px, [200, 30, 40]);
+    expect(px[0]).toBeGreaterThan(120);
+    expect(px[1]).toBeLessThan(40);
+    expect([...px.slice(400 * 4, 400 * 4 + 3)]).toEqual([12, 12, 12]);
+    expect([...px.slice(500 * 4, 500 * 4 + 3)]).toEqual([245, 245, 245]);
+  });
+  it("follows a hue hint for pale paint", () => {
+    const px = fill([[190, 225, 210, 300], [235, 110, 70, 300]]);
+    repaintPixels(px, [40, 80, 200], { hue: 155, minSat: 0.08 });
+    expect(px[2]).toBeGreaterThan(px[0]);
+    expect([...px.slice(300 * 4, 300 * 4 + 3)]).toEqual([235, 110, 70]);
   });
 });

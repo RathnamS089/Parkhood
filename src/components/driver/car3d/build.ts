@@ -336,12 +336,16 @@ export function buildCar(spec: CarSpec, materials = carMaterials(spec)): THREE.G
 /** Free every geometry and material under an object. */
 export function disposeTree(obj: THREE.Object3D): void {
   const mats = new Set<THREE.Material>();
-  obj.traverse((o) => {
+  const walk = (o: THREE.Object3D) => {
+    // Loaded models share geometry and textures with a cached template.
+    if (o.userData.keep) return;
+    o.children.forEach(walk);
     const mesh = o as THREE.Mesh;
     if (mesh.isMesh) {
       mesh.geometry.dispose();
       (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).forEach((m) => mats.add(m));
     }
-  });
+  };
+  walk(obj);
   mats.forEach((m) => m.dispose());
 }
