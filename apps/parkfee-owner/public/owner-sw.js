@@ -1,4 +1,4 @@
-const cacheName = "parkfee-owner-offline-v1";
+const cacheName = "parkfee-owner-offline-v2";
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(["/owner-offline.html", "/owner-icon-192.png", "/owner-icon-512.png"])));
 });

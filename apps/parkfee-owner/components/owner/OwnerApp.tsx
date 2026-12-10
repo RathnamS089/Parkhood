@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { motion, useReducedMotion } from "framer-motion";
 import { Bell, CalendarDays, Check, ChevronDown, ChevronRight, CircleParking, FlaskConical, LayoutGrid, LogOut, Moon, Settings2, Sun, UserRound, Wallet, X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, Suspense, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, Suspense, type ReactNode } from "react";
 import { initials, type Theme, type Workspace } from "../../lib/owner/domain";
 import { authService, isMock, notificationService, ownerService } from "../../lib/owner/services";
 import { AuthScreen, Notifications, OwnerProfile, Settings } from "./Account";
@@ -33,6 +33,16 @@ function navActive(href: string, path: string) {
     href === "/revenue" && ["/transactions", "/payouts"].includes(path);
 }
 
+const darkQuery = "(prefers-color-scheme: dark)";
+function watchSystemTheme(onChange: () => void) {
+  const media = window.matchMedia(darkQuery);
+  media.addEventListener("change", onChange);
+  return () => media.removeEventListener("change", onChange);
+}
+function systemPrefersDark() {
+  return window.matchMedia(darkQuery).matches;
+}
+
 const pageLabels: Record<string, string> = {
   dashboard: "Dashboard", schedule: "Schedule", bookings: "Bookings", parking: "My parking", revenue: "Earnings",
   payouts: "Payouts", transactions: "Transactions", notifications: "Notifications", profile: "Profile", settings: "Settings", onboarding: "Onboarding",
@@ -58,7 +68,9 @@ export function OwnerApp({ children }: { children: ReactNode }) {
   }
   const [toast, setToast] = useState<{ message: string; error: boolean; time: number }>();
   const ownerId = data?.owner.id;
-  const theme = preview ?? data?.owner.preferences.theme ?? "light";
+  const theme = preview ?? data?.owner.preferences.theme ?? "system";
+  const systemDark = useSyncExternalStore(watchSystemTheme, systemPrefersDark, () => false);
+  const resolvedTheme = theme === "system" ? (systemDark ? "dark" : "light") : theme;
   const reducedMotion = useReducedMotion();
 
   const refresh = useCallback(async () => {
@@ -179,9 +191,9 @@ export function OwnerApp({ children }: { children: ReactNode }) {
         <div className="mobile-brand"><Brand /></div>
         <div className="topbar-actions">
           {isMock && <span className="demo-indicator"><FlaskConical size={14} /><span>Demo workspace</span></span>}
-          {hasProfile && <IconButton label={theme === "dark" ? "Use light mode" : "Use dark mode"} disabled={busy} onClick={() => {
-            if (data) void run(() => ownerService.settings({ ...data.owner.preferences, theme: theme === "dark" ? "light" : "dark" }));
-          }}>{theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}</IconButton>}
+          {hasProfile && <IconButton label={resolvedTheme === "dark" ? "Use light mode" : "Use dark mode"} disabled={busy} onClick={() => {
+            if (data) void run(() => ownerService.settings({ ...data.owner.preferences, theme: resolvedTheme === "dark" ? "light" : "dark" }));
+          }}>{resolvedTheme === "dark" ? <Sun size={18} /> : <Moon size={18} />}</IconButton>}
           <Link className="icon-button notification-button" href="/notifications" aria-label={unread ? "Notifications, " + unread + " unread" : "Notifications"}><Bell size={18} />{unread > 0 && <i />}</Link>
           {hasProfile && <div className="account-menu-wrap">
             <button type="button" className="account-menu-button" aria-label="Owner profile menu" aria-expanded={menu} onClick={() => setMenu(!menu)} onKeyDown={event => { if (event.key === "Escape") setMenu(false); }}>
