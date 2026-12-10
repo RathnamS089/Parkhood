@@ -24,6 +24,10 @@ Open http://localhost:3000, tap **Sign in** and use the demo account **driver@pa
 
 UI code only imports `@/driver/services`; each service has a mock and a shared adapter with the same interface (`authService`, `parkingService`, `availabilityService`, `bookingService`, `paymentService`, `vehicleService`, `notificationService`, `reviewService`, `placesService`). Without a Google Maps key the map falls back to Leaflet with OpenStreetMap tiles (labelled "Dev map"; fine for testing, not for production traffic) and place search uses an offline Bengaluru list.
 
+## Try the owner demo
+
+The [ParkFee Owner workspace](./apps/parkfee-owner/README.md) runs as a separate app from this repository. It includes a local demo and a shared API integration contract.
+
 ## Stack
 Next.js 16 (App Router) · React 19 · TypeScript · Tailwind CSS 4 · Radix primitives · Framer Motion · Lucide · React Hook Form · Zod · sonner · Supabase (Postgres + PostGIS, Auth, Storage, Realtime, RLS) · Vitest · Playwright. Planned: Google Maps, Razorpay, Gemini, Resend, Web Push, Vercel.
 
