@@ -35,11 +35,14 @@ const timeF = fmt({ hour: "numeric", minute: "2-digit", hour12: true });
 const dayF = fmt({ weekday: "short", day: "numeric", month: "short" });
 const longDayF = fmt({ weekday: "long", day: "numeric", month: "long", year: "numeric" });
 const dtF = fmt({ day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true });
+const shortDateF = fmt({ day: "numeric", month: "short", year: "numeric" });
 
 export const fmtTime = (d: Date | string | number) => timeF.format(new Date(d)).replace(" ", " ").toUpperCase();
 export const fmtDay = (d: Date | string | number) => dayF.format(new Date(d));
 export const fmtLongDay = (d: Date | string | number) => longDayF.format(new Date(d));
 export const fmtDateTime = (d: Date | string | number) => dtF.format(new Date(d)).replace(/am|pm/, (m) => m.toUpperCase());
+/** "8 Jun 2027" */
+export const fmtShortDate = (d: Date | string | number) => shortDateF.format(new Date(d));
 
 /** "Today", "Tomorrow" or "Mon, 14 Dec" for a Bengaluru date. */
 export function relativeDay(date: string, now = Date.now()) {

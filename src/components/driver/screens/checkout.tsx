@@ -10,7 +10,8 @@ import { VEHICLE_LABEL } from "@/driver/lib/labels";
 import { formatINR } from "@/driver/lib/money";
 import { fmtLongDay, fmtTime, formatMinutes } from "@/driver/lib/time";
 import { tripFromParams, tripToParams } from "@/driver/lib/trip";
-import { availabilityService, bookingService, errorMessage, identityService, parkingService, paymentService, vehicleService } from "@/driver/services";
+import { availabilityService, bookingService, errorMessage, identityService, parkingService, paymentService, rewardsService, vehicleService } from "@/driver/services";
+import { cashApplicable } from "@/driver/lib/rewards";
 import { checkFit } from "@/driver/lib/fit";
 import { localAlert } from "@/driver/lib/alerts";
 import { ID_LABEL, maskLicence } from "@/driver/lib/identity";
@@ -20,7 +21,7 @@ import { MockPaymentSheet } from "../payment-sheet";
 import { ParkingPhoto } from "../parking-photo";
 import { AppHeader } from "../shell";
 import { usePay, usePaymentsInfo } from "../use-pay";
-import { AnimatedINR, Button, Card, ErrorState, MockBadge, Notice, Skeleton, StickyBar } from "../ui";
+import { AnimatedINR, Button, Card, ErrorState, MockBadge, Notice, Skeleton, StickyBar, Toggle } from "../ui";
 import { CarThumb } from "../car3d";
 import { maskPlate } from "@/lib/plates";
 
@@ -50,6 +51,9 @@ export function CheckoutScreen() {
   const quote = useAsync(() => (booking || !pid ? Promise.resolve(null) : availabilityService.quote(pid, starts, ends)), [pid, starts, ends, Boolean(booking)]);
   const vehicle = booking?.vehicle ?? vehicles.data?.find((v) => v.id === trip.vehicleId) ?? vehicles.data?.find((v) => v.is_default) ?? vehicles.data?.[0];
   const hold = useCountdown(booking?.hold_expires_at);
+  // ParkFee cash: on by default when there is some; the server re-checks the balance.
+  const cash = useAsync(() => (rewardsService.enabled ? rewardsService.balance() : Promise.resolve(0)), []);
+  const [useCash, setUseCash] = useState(true);
 
   const onPaid = useCallback((b: Booking) => {
     toast.success(b.payment?.provider === "mock" || (!b.payment && isMockMode) ? "Booking confirmed (mock payment)" : "Payment received. Booking confirmed.");
@@ -78,7 +82,7 @@ export function CheckoutScreen() {
         return;
       }
       if (b.status !== "payment_pending") { router.push(`/bookings/${b.id}`); return; }
-      const order = await paymentService.createOrder(b.id, "booking");
+      const order = await paymentService.createOrder(b.id, "booking", undefined, { useCash: applied > 0 });
       await pay.start(order);
     } catch (e) {
       toast.error(errorMessage(e));
@@ -95,6 +99,9 @@ export function CheckoutScreen() {
   const minutes = (Date.parse(ends) - Date.parse(starts)) / 60_000;
   const expired = booking && (booking.status === "expired" || (hold && hold.ms <= 0 && booking.status === "payment_pending"));
   const needsApproval = p && !p.instant_book && !booking;
+  const balance = cash.data ?? 0;
+  const applied = q && useCash && !needsApproval ? cashApplicable(balance, q.total_paise) : 0;
+  const toPay = q ? q.total_paise - applied : 0;
 
   return (
     <div>
@@ -156,6 +163,17 @@ export function CheckoutScreen() {
               <Row label="Platform fee" value={formatINR(q.platform_fee_paise)} />
               <Row label="Taxes (GST on platform fee)" value={formatINR(q.tax_paise)} />
               <div className="border-t border-border pt-2"><Row strong label="Total" value={formatINR(q.total_paise)} /></div>
+              {balance > 0 && !needsApproval && (
+                <div className="-mb-1 border-t border-border pt-1">
+                  <Toggle id="pf-use-cash" checked={useCash} onChange={setUseCash} label="Use ParkFee cash" description={`${formatINR(balance)} available from cashback`} />
+                  {applied > 0 && (
+                    <div className="space-y-2 pb-2">
+                      <div className="flex justify-between text-sm text-accent-text"><span>ParkFee cash</span><span>−{formatINR(applied)}</span></div>
+                      <Row strong label="To pay" value={formatINR(toPay)} />
+                    </div>
+                  )}
+                </div>
+              )}
             </>
           ) : quote.error ? <p className="text-sm text-destructive">{quote.error}</p> : <Skeleton className="h-24" />}
         </Card>
@@ -171,7 +189,7 @@ export function CheckoutScreen() {
 
       <StickyBar>
         <div className="min-w-0 flex-1">
-          <p className="text-lg font-semibold">{q ? <AnimatedINR paise={q.total_paise} format={formatINR} /> : "…"}</p>
+          <p className="text-lg font-semibold">{q ? <AnimatedINR paise={toPay} format={formatINR} /> : "…"}</p>
           <p className="truncate text-xs text-muted-foreground">{needsApproval ? "Owner approves, then you pay" : razorpay ? `Secure payment by Razorpay${testMoney ? " · test mode" : ""}` : isMockMode ? "Mock payment · no money moves" : "Secure payment"}</p>
         </div>
         <Button size="lg" onClick={proceed} loading={creating || pay.busy} disabled={!q || !vehicle || !!expired || booking?.status === "pending_approval"}>

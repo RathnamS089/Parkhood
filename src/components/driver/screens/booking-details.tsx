@@ -18,6 +18,7 @@ import type { Booking } from "@/driver/types";
 import { CancelSheet, ContactOwnerSheet, PaymentBadge, ReportIssueSheet, StatusBadge, directionsUrl } from "../booking-bits";
 import { MockPaymentSheet } from "../payment-sheet";
 import { paidVia, refundNote } from "@/driver/lib/payment-copy";
+import { BookingReward } from "../booking-reward";
 import { ParkingPhoto, PhotoCredits } from "../parking-photo";
 import { CarThumb } from "../car3d";
 import { AppHeader } from "../shell";
@@ -59,6 +60,8 @@ export function BookingDetailsScreen({ id }: { id: string }) {
             <div><p className="font-semibold">You're booked!</p><p className="text-sm opacity-90">{b.payment?.provider === "razorpay" ? `Paid with Razorpay${b.payment.test_mode ? " (test mode, no real money)" : ""}.` : isMockMode ? "Mock payment: no money moved." : "Payment received."} The address and entry steps are below.</p></div>
           </motion.div>
         )}
+
+        {["confirmed", "active", "completed", "cancelled", "no_show"].includes(b.status) && b.payment_status !== "not_started" && <BookingReward bookingId={b.id} status={b.status} />}
 
         {b.status === "confirmed" && (
           <Card className="space-y-3 p-4">
@@ -137,7 +140,10 @@ export function BookingDetailsScreen({ id }: { id: string }) {
           {b.extensions.map((e) => <div key={e.id} className="flex justify-between"><span className="text-muted-foreground">Extension to {fmtTime(e.new_ends_at)}</span><span>{formatINR(e.amount_paise)}</span></div>)}
           {b.additional_charges.map((c) => <div key={c.label} className="flex justify-between"><span className="text-muted-foreground">{c.label}</span><span>{formatINR(c.paise)}</span></div>)}
           <div className="flex justify-between border-t border-border pt-2 font-semibold"><span>Total</span><span>{formatINR(b.total_paise + b.extensions.reduce((a, e) => a + e.amount_paise, 0) + b.additional_charges.reduce((a, c) => a + c.paise, 0))}</span></div>
+          {!!b.cashback_used_paise && <div className="flex justify-between text-accent-text"><span>ParkFee cash</span><span>−{formatINR(b.cashback_used_paise)}</span></div>}
+          {!!b.cashback_used_paise && <div className="flex justify-between font-medium"><span>You paid</span><span>{formatINR(b.total_paise + b.extensions.reduce((a, e) => a + e.amount_paise, 0) + b.additional_charges.reduce((a, c) => a + c.paise, 0) - b.cashback_used_paise)}</span></div>}
           {b.refund_paise > 0 && <div className="flex justify-between text-accent-text"><span>Refund{refundNote(b)}{b.payment_status === "refund_pending" ? ", on its way" : ""}</span><span>−{formatINR(b.refund_paise)}</span></div>}
+          {!!b.cashback_returned_paise && <p className="text-xs text-muted-foreground">{formatINR(b.cashback_returned_paise)} of the refund went back to your ParkFee cash.</p>}
           {paidVia(b.payment) && <div className="flex justify-between text-xs text-muted-foreground"><span>{paidVia(b.payment)}</span>{b.payment?.payment_id && <span className="font-mono">{b.payment.payment_id}</span>}</div>}
           <p className="pt-1 text-xs text-muted-foreground">{b.cancellation_policy.title} cancellation: {b.cancellation_policy.summary}</p>
         </Card>

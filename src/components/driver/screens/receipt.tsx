@@ -37,7 +37,9 @@ export function ReceiptScreen({ id }: { id: string }) {
             <table className="w-full text-sm"><tbody>
               {lines.map(([l, p]) => <tr key={l}><td className="py-1 text-muted-foreground">{l}</td><td className="py-1 text-right">{formatINR(p)}</td></tr>)}
               <tr className="border-t border-border font-semibold"><td className="pt-2">Total</td><td className="pt-2 text-right">{formatINR(total)}</td></tr>
-              {b.refund_paise > 0 && <tr><td className="py-1 text-muted-foreground">Refunded</td><td className="py-1 text-right">−{formatINR(b.refund_paise)}</td></tr>}
+              {!!b.cashback_used_paise && <tr><td className="py-1 text-muted-foreground">Paid with ParkFee cash</td><td className="py-1 text-right">−{formatINR(b.cashback_used_paise)}</td></tr>}
+              {!!b.cashback_used_paise && <tr><td className="py-1 text-muted-foreground">Paid by {b.payment?.provider === "razorpay" ? "Razorpay" : "card or UPI"}</td><td className="py-1 text-right">{formatINR(total - b.cashback_used_paise)}</td></tr>}
+              {b.refund_paise > 0 && <tr><td className="py-1 text-muted-foreground">Refunded{b.cashback_returned_paise ? ` (${formatINR(b.cashback_returned_paise)} as ParkFee cash)` : ""}</td><td className="py-1 text-right">−{formatINR(b.refund_paise)}</td></tr>}
             </tbody></table>
             <p className="text-xs text-muted-foreground">Payment: {PAYMENT_STATUS_LABEL[b.payment_status]}{paidVia(b.payment) ? ` · ${paidVia(b.payment)}` : ""}{b.payment?.payment_id ? ` · ${b.payment.payment_id}` : ""} · Issued {fmtDateTime(b.server_now)} IST · Amounts in INR</p>
           </Card>

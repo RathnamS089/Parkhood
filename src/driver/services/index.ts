@@ -12,6 +12,7 @@ export { notificationService } from "./notification";
 export { reviewService } from "./review";
 export { identityService } from "./identity";
 export { waitlistService, mockWaitlist } from "./waitlist";
+export { rewardsService } from "./rewards";
 export { placesService, recentSearches } from "./places";
 export { ServiceError, errorMessage, isServiceError } from "./errors";
 export { resetMockStore } from "./mock/store";

@@ -10,6 +10,7 @@ import { refundNote } from "@/driver/lib/payment-copy";
 import { BOOKING_STATUS, PAYMENT_STATUS_LABEL } from "@/driver/lib/labels";
 import { formatINR } from "@/driver/lib/money";
 import { refundFor } from "@/driver/lib/rules";
+import { splitRefund } from "@/driver/lib/rewards";
 import { serverNow } from "@/driver/lib/time";
 import { bookingService, errorMessage } from "@/driver/services";
 import type { Booking, IssueReport } from "@/driver/types";
@@ -93,6 +94,7 @@ export function CancelSheet({ booking, open, onOpenChange, onCancelled }: { book
   const [busy, setBusy] = useState(false);
   const paid = booking.payment_status === "captured";
   const refund = paid ? refundFor(booking.cancellation_policy, booking, serverNow()) : { paise: 0, full: true };
+  const split = splitRefund(refund.paise, booking.total_paise, booking.cashback_used_paise ?? 0);
   async function cancel() {
     setBusy(true);
     try {
@@ -112,6 +114,7 @@ export function CancelSheet({ booking, open, onOpenChange, onCancelled }: { book
         <div className="rounded-xl bg-muted p-3">
           {paid ? <p>You'll get back <strong>{formatINR(refund.paise)}</strong> of {formatINR(booking.total_paise)}{refund.full ? " (full refund)" : ""}.</p> : <p>You haven't paid, so nothing is charged.</p>}
           <p className="mt-1 text-muted-foreground">{booking.cancellation_policy.title}: {booking.cancellation_policy.summary}</p>
+          {split.to_cash > 0 && <p className="mt-1 text-muted-foreground">{formatINR(split.to_cash)} of it goes back to your ParkFee cash, the rest to how you paid.</p>}
           {paid && refund.paise > 0 && booking.payment?.provider === "razorpay" && (
             <p className="mt-1 text-muted-foreground">{booking.payment.test_mode ? "Refunded through Razorpay in test mode, so no real money moves." : "Refunded through Razorpay to how you paid. Banks usually take 5 to 7 working days."}</p>
           )}

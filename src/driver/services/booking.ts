@@ -15,6 +15,8 @@ import { validateWindow } from "./availability";
 import { ServiceError } from "./errors";
 import { request } from "./http";
 import { refundDemoPayment } from "./payment";
+import { splitRefund } from "@/driver/lib/rewards";
+import { returnCash, unlockCashback, voidCashback } from "./mock/rewards";
 import { holdExpiry, notify, toBooking } from "./mock/bookings";
 import { findListing, intervalFree } from "./mock/engine";
 import { siteFor } from "./mock/fixtures";
@@ -140,19 +142,25 @@ export const mockBooking: BookingService & { simulateOwnerApproval(id: string): 
         throw new ServiceError("This booking can't be cancelled any more.", "conflict", 409);
       }
       const paid = b.payment_status === "captured";
-      return { paid, refund: paid ? refundFor(POLICIES[findListing(b.listing_id)!.policy], b, now).paise : 0, payment: b.payment ?? null };
+      const refund = paid ? refundFor(POLICIES[findListing(b.listing_id)!.policy], b, now).paise : 0;
+      // Paid partly with ParkFee cash: that share comes back as ParkFee cash.
+      return { paid, refund, split: splitRefund(refund, b.total_paise, b.cashback_used_paise ?? 0), payment: b.payment ?? null };
     });
     const viaRazorpay = pre.paid && pre.payment?.provider === "razorpay" && !!pre.payment.payment_id;
-    if (viaRazorpay && pre.refund > 0) await refundDemoPayment(pre.payment!.payment_id!, pre.refund);
+    if (viaRazorpay && pre.split.to_payment > 0) await refundDemoPayment(pre.payment!.payment_id!, pre.split.to_payment);
     return mutate((s) => {
       const b = own(id);
       const now = Date.now();
       b.status = "cancelled";
       b.refund_paise = pre.refund;
+      b.cashback_returned_paise = pre.split.to_cash;
+      returnCash(s, b, pre.split.to_cash, now);
+      voidCashback(s, b.id);
       b.payment_status = pre.paid ? (pre.refund === b.total_paise ? "refunded" : pre.refund > 0 ? "partially_refunded" : "captured") : "not_started";
       b.hold_expires_at = null;
       const how = viaRazorpay ? "Razorpay test refund, no real money" : "mock, no money moved";
-      notify(s, b.driver_id, { kind: "booking", title: "Booking cancelled", body: pre.paid ? `Refund of ₹${(pre.refund / 100).toFixed(0)} (${how}). Reason: ${reason || "not given"}.` : "Your hold was released.", href: `/bookings/${b.id}` });
+      const cashBack = pre.split.to_cash ? ` ₹${(pre.split.to_cash / 100).toFixed(0)} went back to your ParkFee cash.` : "";
+      notify(s, b.driver_id, { kind: "booking", title: "Booking cancelled", body: pre.paid ? `Refund of ₹${(pre.split.to_payment / 100).toFixed(0)} (${how}).${cashBack} Reason: ${reason || "not given"}.` : "Your hold was released.", href: `/bookings/${b.id}` });
       return toBooking(b, now);
     });
   },
@@ -187,6 +195,7 @@ export const mockBooking: BookingService & { simulateOwnerApproval(id: string): 
       if (charge > 0) b.additional_charges.push({ label: `Overstay ${overMin} min (after ${RULES.overstayGraceMinutes} min grace)`, paise: charge });
       b.status = "completed";
       b.checked_out_at = new Date(now).toISOString();
+      unlockCashback(s, b.id, now);
       notify(s, b.driver_id, { kind: "booking", title: "Checked out", body: `Thanks for parking with ${l.owner.first_name}. Rate your stay?`, href: `/bookings/${b.id}/check-out` });
       const booking = toBooking(b, now);
       const extra = b.additional_charges.reduce((a, c) => a + c.paise, 0);

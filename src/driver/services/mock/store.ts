@@ -7,6 +7,7 @@
 import { RULES } from "@/driver/config";
 import { addDays, fromIST, istParts } from "@/driver/lib/time";
 import type { BookingPayment, BookingStatus, DriverDetails, DriverDetailsPublic, IssueReport, Notification, NotificationPrefs, PaymentStatus, PriceLine, Review, User, Vehicle, WaitlistStatus } from "@/driver/types";
+import { cashbackFor, expiryFrom, REWARDS } from "@/driver/lib/rewards";
 import { readJSON, writeJSON } from "../storage";
 import { MOCK_LISTINGS, MOCK_USER } from "./fixtures";
 
@@ -41,6 +42,9 @@ export interface MockBooking {
   driver_details?: DriverDetailsPublic | null;
   /** How it was paid (mock sheet or Razorpay test mode). */
   payment?: BookingPayment | null;
+  /** ParkFee cash used, and the part of a refund that went back as ParkFee cash. */
+  cashback_used_paise?: number;
+  cashback_returned_paise?: number;
 }
 
 export interface MockWaitlist {
@@ -57,6 +61,34 @@ export interface MockWaitlist {
   created_at: string;
 }
 
+/** A cashback entry: a booking's scratch card, the welcome gift, or cash given back after a cancellation. */
+export interface MockCashback {
+  id: string;
+  user_id: string;
+  source: "booking" | "welcome" | "return";
+  booking_id: string | null;
+  amount_paise: number;
+  /** Spent or held at checkout. */
+  used_paise: number;
+  scratched_at: string | null;
+  status: "pending" | "available" | "expired" | "void";
+  created_at: string;
+  unlocked_at: string | null;
+  expires_at: string | null;
+}
+
+/** ParkFee cash taken at checkout: held while the driver pays, used once it's paid, released if not. */
+export interface MockCashSpend {
+  id: string;
+  user_id: string;
+  booking_id: string;
+  amount_paise: number;
+  state: "held" | "used" | "released";
+  allocations: { cashback_id: string; paise: number }[];
+  created_at: string;
+  used_at: string | null;
+}
+
 export interface MockState {
   version: 1;
   accounts: { user: User; password: string }[];
@@ -68,12 +100,14 @@ export interface MockState {
   prefs: Record<string, NotificationPrefs>;
   reviews: (Review & { listing_id: string })[];
   issues: (IssueReport & { id: string; created_at: string })[];
-  orders: { id: string; booking_id: string; amount_paise: number; purpose: "booking" | "extension"; extension_ends_at?: string; status: "created" | "paid" | "failed"; provider?: "mock" | "razorpay" }[];
+  orders: { id: string; booking_id: string; amount_paise: number; purpose: "booking" | "extension"; extension_ends_at?: string; status: "created" | "paid" | "failed"; provider?: "mock" | "razorpay"; cashback_paise?: number }[];
   /** Driver licence + ID (last 4 only), per user. */
   driverDetails: Record<string, DriverDetails>;
   waitlist: MockWaitlist[];
   /** Fictional other drivers' slots that were released ("listingId:slotStartMs"). */
   released: string[];
+  cashback: MockCashback[];
+  cashSpends: MockCashSpend[];
 }
 
 export const uuid = () =>
@@ -113,7 +147,7 @@ function seed(): MockState {
     checked_in_at: null, checked_out_at: null, qr_payload: "parkfee:demo:PF-DEMO22",
   };
   cancelled.refund_paise = cancelled.total_paise;
-  return {
+  const state: MockState = {
     version: 1,
     accounts: [{ user: { ...MOCK_USER, avatar_url: null, onboarded_at: created, created_at: created }, password: "ParkFee2026" }],
     sessionUserId: null,
@@ -133,7 +167,35 @@ function seed(): MockState {
     },
     waitlist: [],
     released: [],
+    cashback: [],
+    cashSpends: [],
   };
+  state.cashback = seedCashback(state, now);
+  return state;
+}
+
+/**
+ * Demo rewards: the completed demo booking's cashback (already scratched and
+ * usable) and a welcome scratch card waiting to be opened.
+ */
+function seedCashback(s: MockState, now: number): MockCashback[] {
+  const out: MockCashback[] = [];
+  const done = s.bookings.find((b) => b.reference === "PF-DEMO11" && b.status === "completed");
+  if (!done) return out;
+  const uid = done.driver_id;
+  const unlocked = Date.parse(done.checked_out_at ?? done.ends_at);
+  out.push({
+    id: "c45b1d2e-0f3a-4b6c-8d7e-000000000001", user_id: uid, source: "booking", booking_id: done.id,
+    amount_paise: cashbackFor(done.id, done.parking_fee_paise), used_paise: 0, scratched_at: new Date(Date.parse(done.created_at) + 60_000).toISOString(),
+    status: "available", created_at: done.created_at, unlocked_at: new Date(unlocked).toISOString(), expires_at: expiryFrom(unlocked),
+  });
+  const created = s.accounts.find((a) => a.user.id === uid)?.user.created_at ?? new Date(now).toISOString();
+  out.push({
+    id: "c45b1d2e-0f3a-4b6c-8d7e-000000000002", user_id: uid, source: "welcome", booking_id: null,
+    amount_paise: REWARDS.welcomePaise, used_paise: 0, scratched_at: null,
+    status: "available", created_at: created, unlocked_at: created, expires_at: expiryFrom(now),
+  });
+  return out;
 }
 
 let cache: MockState | null = null;
@@ -146,6 +208,9 @@ export function load(): MockState {
   cache.driverDetails ??= {};
   cache.waitlist ??= [];
   cache.released ??= [];
+  // Older stores (before rewards) get the demo cashback too.
+  cache.cashSpends ??= [];
+  cache.cashback ??= seedCashback(cache, Date.now());
   return cache;
 }
 
@@ -213,6 +278,13 @@ export function sweep(s: MockState, now = Date.now()) {
     if (w.status === "waiting" && Date.parse(w.starts_at) + RULES.noShowGraceMinutes * 60_000 < now && Date.parse(w.ends_at) < now) w.status = "expired";
   }
   if (queueHook) queueHook(s, now);
+  if (rewardsHook) rewardsHook(s, now);
+}
+
+/** Set by mock/rewards.ts: voids, unlocks and expires cashback as bookings move on. */
+let rewardsHook: ((s: MockState, now: number) => void) | null = null;
+export function setRewardsHook(fn: (s: MockState, now: number) => void) {
+  rewardsHook = fn;
 }
 
 /** Set by mock/queue.ts (avoids an import cycle with the availability engine). */

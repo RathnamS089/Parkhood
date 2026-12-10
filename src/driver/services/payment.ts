@@ -10,11 +10,13 @@
  */
 import { APP_MODE } from "@/driver/config";
 import { buildQuote } from "@/driver/lib/money";
+import { cashApplicable } from "@/driver/lib/rewards";
 import type { Booking, PaymentOrder, PaymentResult } from "@/driver/types";
 import { ServiceError } from "./errors";
 import { request } from "./http";
 import { notify, toBooking } from "./mock/bookings";
 import { findListing } from "./mock/engine";
+import { cashBalance, commitCash, earnCashback, holdCash, releaseCash } from "./mock/rewards";
 import { requireUserId } from "./mock/session";
 import { latency, mutate, sweep, uuid } from "./mock/store";
 
@@ -28,9 +30,14 @@ export interface ProviderResponse {
   razorpay_signature?: string;
 }
 
+export interface CreateOrderOptions {
+  /** Take the driver's ParkFee cash off a booking payment (mock only for now). */
+  useCash?: boolean;
+}
+
 export interface PaymentService {
   readonly provider: "mock" | "razorpay";
-  createOrder(bookingId: string, purpose?: "booking" | "extension", extensionEndsAt?: string): Promise<PaymentOrder>;
+  createOrder(bookingId: string, purpose?: "booking" | "extension", extensionEndsAt?: string, opts?: CreateOrderOptions): Promise<PaymentOrder>;
   confirm(order: PaymentOrder, response: ProviderResponse): Promise<{ result: PaymentResult; booking: Booking }>;
 }
 
@@ -82,7 +89,7 @@ interface DemoVerified { status: "captured" | "failed"; payment_id: string; amou
  */
 export const mockPayment: PaymentService = {
   provider: "mock",
-  async createOrder(bookingId, purpose = "booking", extensionEndsAt) {
+  async createOrder(bookingId, purpose = "booking", extensionEndsAt, opts = {}) {
     await latency(300);
     const uid = requireUserId();
     const info = await getPaymentsInfo();
@@ -93,28 +100,38 @@ export const mockPayment: PaymentService = {
       const b = s.bookings.find((x) => x.id === bookingId && x.driver_id === uid);
       if (!b) throw new ServiceError("Booking not found.", "not_found", 404);
       let amount = b.total_paise;
+      let cash = 0;
       if (purpose === "booking") {
         if (b.status === "expired") throw new ServiceError("Your 10-minute hold expired. Pick the time again.", "conflict", 409);
         if (b.status !== "payment_pending") throw new ServiceError("This booking doesn't need payment.", "conflict", 409);
         b.payment_status = "pending";
+        // ParkFee cash is held for this order (and released if it isn't paid).
+        releaseCash(s, b.id);
+        if (opts.useCash) cash = holdCash(s, uid, b.id, cashApplicable(cashBalance(s, uid), amount));
+        amount -= cash;
       } else {
         if (b.status !== "active" || !extensionEndsAt) throw new ServiceError("Only an active parking session can be extended.", "conflict", 409);
         const l = findListing(b.listing_id)!;
         // The amount comes from the server-side quote, never from the browser.
         amount = buildQuote({ parkingId: l.id, hourlyPaise: l.hourly_paise, startsAt: b.ends_at, endsAt: extensionEndsAt, source: "mock" }).total_paise;
       }
-      return { amount, reference: b.reference, hold: purpose === "booking" ? b.hold_expires_at : null };
+      return { amount, cash, reference: b.reference, hold: purpose === "booking" ? b.hold_expires_at : null };
     });
     let orderId = `mock_order_${uuid().slice(0, 8)}`;
     if (useRazorpay) {
-      const o = await demoApi<{ order_id: string }>("/api/payments/demo/orders", { amount_paise: priced.amount, purpose, booking_reference: priced.reference });
-      orderId = o.order_id;
+      try {
+        const o = await demoApi<{ order_id: string }>("/api/payments/demo/orders", { amount_paise: priced.amount, purpose, booking_reference: priced.reference });
+        orderId = o.order_id;
+      } catch (e) {
+        if (priced.cash) mutate((s) => releaseCash(s, bookingId));
+        throw e;
+      }
     }
-    mutate((s) => void s.orders.push({ id: orderId, booking_id: bookingId, amount_paise: priced.amount, purpose, extension_ends_at: extensionEndsAt, status: "created", provider: useRazorpay ? "razorpay" : "mock" }));
+    mutate((s) => void s.orders.push({ id: orderId, booking_id: bookingId, amount_paise: priced.amount, purpose, extension_ends_at: extensionEndsAt, status: "created", provider: useRazorpay ? "razorpay" : "mock", cashback_paise: priced.cash }));
     return {
       id: orderId, booking_id: bookingId, amount_paise: priced.amount, currency: "INR" as const,
       provider: useRazorpay ? ("razorpay" as const) : ("mock" as const), key_id: useRazorpay ? info.key_id : null, purpose,
-      test_mode: true, hold_expires_at: priced.hold,
+      test_mode: true, hold_expires_at: priced.hold, cashback_paise: priced.cash,
     };
   },
   async confirm(order, response) {
@@ -137,6 +154,7 @@ export const mockPayment: PaymentService = {
         o.status = "failed";
         if (o.purpose === "booking") {
           b.payment_status = "failed";
+          releaseCash(s, b.id);
           notify(s, uid, { kind: "payment", title: "Not booked: payment failed", body: `${l.title} is still held for you until the 10-minute timer ends. Try paying again.`, href: `/checkout?booking=${b.id}` });
         }
         const message = verified ? (verified.message ?? "Payment failed. You weren't charged.") : "Mock payment declined (simulated). No money moved.";
@@ -153,6 +171,9 @@ export const mockPayment: PaymentService = {
         b.payment_status = "captured";
         b.hold_expires_at = null;
         b.payment = { provider, payment_id: paymentId, method: verified?.method ?? null, test_mode: true };
+        const cash = commitCash(s, b.id);
+        if (cash) b.cashback_used_paise = cash;
+        earnCashback(s, b);
         notify(s, uid, { kind: "booking", title: "Booking confirmed", body: `${l.title}. The exact address and entry steps are now in your booking.`, href: `/bookings/${b.id}` });
       } else if (o.extension_ends_at) {
         b.extensions.push({ id: uuid(), previous_ends_at: b.ends_at, new_ends_at: o.extension_ends_at, amount_paise: o.amount_paise, created_at: new Date().toISOString() });

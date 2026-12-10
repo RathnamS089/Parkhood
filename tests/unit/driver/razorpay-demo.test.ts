@@ -110,6 +110,24 @@ describe("Razorpay test mode in the demo app", () => {
     expect(demoCalls.at(-1)).toEqual({ path: "/api/payments/demo/refunds", body: { payment_id: payment.id, amount_paise: b.total_paise, reason: "cancellation" } });
   });
 
+  it("charges Razorpay only what ParkFee cash doesn't cover, and refunds only that part", async () => {
+    const cash = await svc.rewardsService.balance();
+    expect(cash).toBeGreaterThan(0);
+    const b = await hold("2027-01-15", "rzp-cash");
+    const order = await svc.paymentService.createOrder(b.id, "booking", undefined, { useCash: true });
+    expect(order.cashback_paise).toBe(cash);
+    expect(order.amount_paise).toBe(b.total_paise - cash);
+    expect(fake.orders.get(order.id)?.amount).toBe(b.total_paise - cash);
+    const { payment, signature } = fake.pay(order.id);
+    const { booking } = await svc.paymentService.confirm(order, { provider: "razorpay", razorpay_payment_id: payment.id, razorpay_signature: signature });
+    expect(booking.cashback_used_paise).toBe(cash);
+
+    const c = await svc.bookingService.cancel(b.id, "");
+    expect(c).toMatchObject({ refund_paise: b.total_paise, cashback_returned_paise: cash });
+    expect(fake.refunds.filter((r) => r.payment_id === payment.id)).toEqual([expect.objectContaining({ amount: b.total_paise - cash })]);
+    expect(await svc.rewardsService.balance()).toBe(cash);
+  });
+
   it("refunds a payment that lands after the hold expired", async () => {
     const b = await hold("2027-01-16", "rzp-4");
     const order = await svc.paymentService.createOrder(b.id);

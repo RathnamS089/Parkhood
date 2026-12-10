@@ -137,6 +137,9 @@ Razorpay Standard Checkout. Setup, flows and the webhook: [payments.md](payments
 
 `Booking.payment` (optional) says how it was paid: `{ provider, payment_id, method, test_mode }`.
 `Booking.payment_status` is `refund_pending` while a refund is on its way.
+`Booking.cashback_used_paise` is ParkFee cash taken off the booking (Razorpay was charged the rest) and
+`Booking.cashback_returned_paise` the part of a refund given back as ParkFee cash. `PaymentOrder.cashback_paise`
+is the cash on that order. ParkFee cash runs in mock mode only for now; see [payments.md](payments.md#parkfee-cash-cashback-rewards).
 
 `POST /driver/bookings/:id/cancel` refunds through Razorpay: the policy amount is
 computed in the database (`refund_due_paise`, same rule as `src/driver/lib/rules.ts`),

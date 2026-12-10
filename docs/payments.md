@@ -77,6 +77,20 @@ Driver           Next.js server                         Supabase                
 - **Cancellation** (`POST /api/driver/bookings/:id/cancel`): the database applies the booking's policy (flexible 1 h / moderate 6 h / strict 24 h for a full refund, then 50% / 50% / 0% of the parking fee until the start), shrinks the host's earnings to what they keep after the 15% commission, opens a refund and the server sends it to Razorpay. The refund's receipt is our refund id, which Razorpay keeps unique per payment, so a retry can't refund twice.
 - **Commission**: host earnings are created at confirmation from the booking's snapshot (`commission_paise`, `host_payout_paise`; `platform_config.commission_bps` = 1500, i.e. 15%).
 
+## ParkFee cash (cashback rewards)
+
+Every paid booking earns a scratch card. Rules live in `src/driver/lib/rewards.ts`:
+
+- The card holds 3 to 10 % of the parking charge, whole rupees, ₹2 to ₹50, fixed per booking. The amount stays hidden until the driver scratches it.
+- It unlocks when the driver checks out, so booking and cancelling can't farm it, and expires 180 days later. A booking cancelled or missed before check-out loses its card.
+- At checkout the driver can switch on "Use ParkFee cash". It covers everything but the last ₹1 (Razorpay's minimum), soonest-expiring cash first. The cash is held while they pay and given back if the payment fails or the hold runs out.
+- Razorpay is only charged the rest, and a cancellation refund goes back the way it came, in proportion: the cash share as ParkFee cash, the rest to the card or UPI.
+- ParkFee pays the cashback out of its 15 % commission, so the host's payout doesn't change.
+
+Where it shows: a scratch card on the booking straight after payment, a Rewards page (`/rewards`: balance, cards, history), the checkout toggle, and the booking, receipt and cancel screens.
+
+For now rewards run in the mock/demo app only (`src/driver/services/rewards.ts`, ledger in `src/driver/services/mock/rewards.ts`). The shared backend has no rewards tables yet, so in shared mode the Rewards tab and the checkout toggle are hidden. Moving it to the database means a `cashback` table (one row per card or returned amount) and a `cash_spends` table (held/used/released, with allocations), with the same rules as the mock.
+
 ## Code map
 
 | Path | What |
@@ -96,4 +110,5 @@ Driver           Next.js server                         Supabase                
 ## Tests
 
 - `npm run test:unit`: signatures (checked against `openssl` output), REST client against an in-memory Razorpay (`tests/unit/payments/fake-razorpay.ts`), provider selection, the demo app paying, failing, cancelling and paying late through the real demo routes.
+- `tests/unit/driver/rewards.test.ts`: cashback amounts, spending and holds, unlock at check-out, expiry, cancellation. `tests/components/scratch-card.test.tsx`: the card keeps the amount out of the page until it's opened, and opens from the keyboard.
 - `npm run test:db`: every SQL function (capture idempotency, 15% earnings split, late-payment refund, extension clash, cancellation refunds for each policy, refund status, webhook de-duplication, permissions) and the flow end to end, including the webhook route.
