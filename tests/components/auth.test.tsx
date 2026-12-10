@@ -38,7 +38,18 @@ describe("register", () => {
     await userEvent.type(screen.getByLabelText("Full name"), "Asha K");
     await userEvent.type(screen.getByLabelText("Email"), "asha@example.com");
     await userEvent.type(screen.getByLabelText("Password"), "short");
+    // The rules checklist shows what's missing while you type...
+    expect(screen.getByRole("list", { name: "Password rules" })).toHaveTextContent(/At least 10 characters, not yet/);
     await userEvent.click(screen.getByRole("button", { name: /Create account/ }));
-    expect(await screen.findByText(/at least 10/i)).toBeInTheDocument();
+    // ...and pressing the button says what to fix.
+    expect(await screen.findByRole("alert")).toHaveTextContent(/at least 10/i);
+  });
+  it("keeps the button off until every field has something in it", async () => {
+    wrap(<RegisterScreen />);
+    expect(screen.getByRole("button", { name: /Create account/ })).toBeDisabled();
+    await userEvent.type(screen.getByLabelText("Full name"), "Asha K");
+    await userEvent.type(screen.getByLabelText("Email"), "asha@example.com");
+    await userEvent.type(screen.getByLabelText("Password"), "x");
+    expect(screen.getByRole("button", { name: /Create account/ })).toBeEnabled();
   });
 });

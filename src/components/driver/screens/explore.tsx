@@ -131,7 +131,7 @@ export function ExploreScreen() {
         }
         header={
           <div className="px-5 pb-3 pt-2 lg:pt-4">
-            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Parking near</p>
+            <p className="text-[13px] font-medium text-muted-foreground">Parking near</p>
             <div className="flex items-center gap-2">
               <h1 className="min-w-0 flex-1 truncate text-xl font-semibold tracking-tight">
                 {results.loading ? "Searching…" : <><span className="sr-only">{items.length} space{items.length === 1 ? "" : "s"} near </span>{dest?.name ?? "…"}</>}

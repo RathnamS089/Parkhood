@@ -4,7 +4,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Check, FileCheck2, IdCard, Plus, Ruler, ShieldCheck, X } from "lucide-react";
+import { Car, Check, FileCheck2, IdCard, Plus, Ruler, ShieldCheck, X } from "lucide-react";
 import { toast } from "sonner";
 import { useAsync } from "@/driver/hooks/use-async";
 import { checkFit, metres } from "@/driver/lib/fit";
@@ -15,10 +15,11 @@ import { driverDetailsSchema, type DriverDetailsForm } from "@/driver/schemas";
 import { errorMessage, identityService, parkingService, vehicleService } from "@/driver/services";
 import { ID_TYPES, type VehicleType } from "@/driver/types";
 import { cn } from "@/lib/utils";
-import { FitPreview3D } from "../car3d";
+import { CarThumb, FitPreview3D } from "../car3d";
+import { ParkingPhoto } from "../parking-photo";
+import { formatINR } from "@/driver/lib/money";
 import { AppHeader } from "../shell";
-import { VehicleChips } from "../trip-controls";
-import { Button, Card, ErrorState, Field, Input, Notice, Select, Skeleton, StickyBar } from "../ui";
+import { Button, CheckRow, ErrorState, Field, FormSection, Input, Notice, Segmented, Skeleton, StickyBar } from "../ui";
 import { maskPlate } from "@/lib/plates";
 
 /** "1 Details · 2 Time · 3 Pay" from the wireframe's flow. */
@@ -98,109 +99,158 @@ export function BookDetailsScreen({ id }: { id: string }) {
 
   if (parking.error) return <div><AppHeader title="Booking details" back /><div className="mx-auto max-w-3xl p-4"><ErrorState message={parking.error} onRetry={() => parking.reload()} /></div></div>;
 
+  const idType = form.watch("id_type");
+  const detailsOk = !!details.data && !editing;
+  const status = !vehicle ? "Choose your vehicle" : fit && !fit.fits ? "This vehicle doesn't fit here" : !agreed ? "Accept the terms to continue" : "Next: pick your time";
+  const ready = !!p && !!vehicle && !!fit?.fits && agreed;
+  const checklist = [
+    { label: "Vehicle chosen", done: !!vehicle },
+    { label: fit && !fit.fits ? "Your vehicle doesn't fit here" : "Your vehicle fits the bay", done: !!fit?.fits, bad: !!fit && !fit.fits },
+    { label: detailsOk ? "Licence and ID on file" : "Licence and ID", done: detailsOk },
+    { label: "Terms accepted", done: agreed },
+  ];
+
   return (
-    <div className="pb-32">
-      <AppHeader title="Booking details" subtitle={p?.title} back={`/parking/${id}?${tripToParams(trip)}`} />
-      <div className="mx-auto max-w-3xl space-y-5 px-4 pt-4 md:px-6">
+    <div className="pb-32 lg:pb-16">
+      <AppHeader wide title="Booking details" subtitle={p?.title} back={`/parking/${id}?${tripToParams(trip)}`} />
+      <div className="mx-auto max-w-6xl px-4 pt-4 md:px-6">
         <BookingSteps step={1} />
+        <div className="mt-5 grid gap-5 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start lg:gap-8">
+          <div className="space-y-5">
+            {/* Vehicle: registration number and type */}
+            <FormSection title="Vehicle" icon={<Car />} description="So the owner knows what's arriving, and we can check it fits."
+              action={<Link href={`/vehicles/new?next=${encodeURIComponent(here)}`} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-sm font-medium text-accent-text hover:bg-accent-soft"><Plus className="size-4" />Add</Link>}>
+              {vehicles.loading ? <Skeleton className="h-20" /> : !vehicles.data?.length ? (
+                <Notice title="Add your vehicle first">We need its registration number and type to check it fits. <Link className="font-medium text-accent-text underline" href={`/vehicles/new?next=${encodeURIComponent(here)}`}>Add vehicle</Link></Notice>
+              ) : (
+                <div role="radiogroup" aria-label="Vehicle" className="grid gap-2.5 sm:grid-cols-2">
+                  {vehicles.data.map((v) => {
+                    const on = v.id === picked.id;
+                    return (
+                      <button key={v.id} type="button" role="radio" aria-checked={on} onClick={() => setPicked({ id: v.id, type: v.type })}
+                        className={cn("flex items-center gap-3 rounded-xl p-3 text-left transition-[background-color,box-shadow]", on ? "bg-accent-soft shadow-[inset_0_0_0_1.5px_var(--primary)]" : "bg-[var(--field)] shadow-[inset_0_0_0_1px_var(--field-line)] hover:shadow-[inset_0_0_0_1px_var(--input)]")}>
+                        <CarThumb vehicle={v} className="h-11 w-[4.5rem] shrink-0" />
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-[15px] font-semibold">{v.make && v.model ? `${v.make} ${v.model}` : VEHICLE_LABEL[v.type]}</span>
+                          <span className="block text-[13px] text-muted-foreground">{maskPlate(v.registration_number)}, {VEHICLE_LABEL[v.type].toLowerCase()}</span>
+                        </span>
+                        <span aria-hidden className={cn("grid size-5 shrink-0 place-items-center rounded-full", on ? "bg-primary text-primary-foreground" : "shadow-[inset_0_0_0_1.5px_var(--input)]")}>{on && <Check className="size-3" strokeWidth={3} />}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </FormSection>
 
-        {/* Vehicle: registration number and type */}
-        <section className="space-y-2" aria-labelledby="veh-h">
-          <div className="flex items-center justify-between"><h2 id="veh-h" className="font-semibold">Vehicle</h2><Link href={`/vehicles/new?next=${encodeURIComponent(here)}`} className="inline-flex items-center gap-1 text-sm font-medium text-accent-text"><Plus className="size-4" />Add vehicle</Link></div>
-          {vehicles.loading ? <Skeleton className="h-10" /> : !vehicles.data?.length ? (
-            <Notice title="Add your vehicle first">We need its registration number and type to check it fits. <Link className="font-medium text-accent-text underline" href={`/vehicles/new?next=${encodeURIComponent(here)}`}>Add vehicle</Link></Notice>
-          ) : <VehicleChips vehicles={vehicles.data} value={picked.id} type={picked.type} onChange={setPicked} />}
-          {vehicle && (
-            <dl className="grid grid-cols-2 gap-3 rounded-xl bg-muted/60 p-3 text-sm">
-              <div><dt className="text-muted-foreground">Registration no.</dt><dd className="font-mono font-medium">{maskPlate(vehicle.registration_number)}</dd></div>
-              <div><dt className="text-muted-foreground">Vehicle type</dt><dd className="font-medium">{VEHICLE_LABEL[vehicle.type]}{vehicle.make ? ` · ${vehicle.make} ${vehicle.model ?? ""}` : ""}</dd></div>
-            </dl>
-          )}
-        </section>
+            {/* Fit check */}
+            {p && vehicle && fit && (
+              <FormSection title="Does it fit?" icon={<Ruler />} aria-live="polite"
+                description={fit.dims.source === "catalog" ? "From the model's published size." : fit.dims.source === "typical" ? `We used a typical ${VEHICLE_LABEL[vehicle.type].toLowerCase()} size. Add the make and model for an exact check.` : "From the size you entered."}>
+                <div className="space-y-4">
+                  {(() => {
+                    const shown = fit.spaces.find((f) => f.fits) ?? fit.spaces[0];
+                    return shown ? <FitPreview3D vehicle={vehicle} space={shown.space} entrance={p.entrance} fits={shown.fits} className="aspect-[16/9] w-full overflow-hidden rounded-xl" /> : null;
+                  })()}
+                  {fit.spaces.map(({ space, issues, fits }) => (
+                    <div key={space.id} className="space-y-3">
+                      <p className={cn("flex items-center gap-2 text-[15px] font-semibold", fits ? "text-accent-text" : "text-destructive")}>
+                        <span aria-hidden className={cn("grid size-5 place-items-center rounded-full", fits ? "bg-primary text-primary-foreground" : "bg-destructive text-destructive-foreground")}>{fits ? <Check className="size-3" strokeWidth={3} /> : <X className="size-3" strokeWidth={3} />}</span>
+                        {fits ? `Fits ${space.label}` : `Doesn't fit ${space.label}`}
+                      </p>
+                      <table className="w-full text-sm">
+                        <thead><tr className="text-left text-[13px] text-muted-foreground"><th className="pb-1.5 font-normal" /><th className="pb-1.5 font-normal">Your vehicle</th><th className="pb-1.5 font-normal">Bay and gate</th></tr></thead>
+                        <tbody className="tabular-nums [&_td]:border-t [&_td]:border-border [&_td]:py-2">
+                          <tr><td className="text-muted-foreground">Length</td><td>{metres(fit.dims.length_cm)}</td><td>{metres(space.length_cm)}</td></tr>
+                          <tr><td className="text-muted-foreground">Width</td><td>{metres(fit.dims.width_cm)}</td><td>{metres(space.width_cm)}, gate {metres(p.entrance.width_cm)}</td></tr>
+                          <tr><td className="text-muted-foreground">Height</td><td>{metres(fit.dims.height_cm)}</td><td>{space.height_cm || p.entrance.height_cm ? metres(Math.min(space.height_cm ?? 9999, p.entrance.height_cm ?? 9999)) : "Open roof"}</td></tr>
+                        </tbody>
+                      </table>
+                      {issues.length > 0 && <ul className="list-disc pl-5 text-sm text-destructive">{issues.map((i) => <li key={i}>{i}</li>)}</ul>}
+                    </div>
+                  ))}
+                  <p className="text-[13px] text-muted-foreground">The gate needs 20 cm to spare on each side.</p>
+                </div>
+              </FormSection>
+            )}
 
-        {/* Fit check */}
-        {p && vehicle && fit && (
-          <Card className="space-y-3 p-4" aria-live="polite">
-            <h2 className="flex items-center gap-2 font-semibold"><Ruler className="size-4 text-accent-text" />Does it fit?</h2>
-            {(() => {
-              const shown = fit.spaces.find((f) => f.fits) ?? fit.spaces[0];
-              return shown ? <FitPreview3D vehicle={vehicle} space={shown.space} entrance={p.entrance} fits={shown.fits} className="aspect-[16/10] w-full" /> : null;
-            })()}
-            {fit.spaces.map(({ space, issues, fits }) => (
-              <div key={space.id} className="space-y-2">
-                <p className={cn("flex items-center gap-2 text-sm font-medium", fits ? "text-accent-text" : "text-destructive")}>
-                  {fits ? <Check className="size-4" /> : <X className="size-4" />}{fits ? `Fits ${space.label}` : `Doesn't fit ${space.label}`}
-                </p>
-                <table className="w-full text-sm">
-                  <thead><tr className="text-left text-xs text-muted-foreground"><th className="font-normal" /><th className="font-normal">Your vehicle</th><th className="font-normal">Bay / gate</th></tr></thead>
-                  <tbody>
-                    <tr><td className="py-1 text-muted-foreground">Length</td><td>{metres(fit.dims.length_cm)}</td><td>{metres(space.length_cm)}</td></tr>
-                    <tr><td className="py-1 text-muted-foreground">Width</td><td>{metres(fit.dims.width_cm)}</td><td>{metres(space.width_cm)} · gate {metres(p.entrance.width_cm)}</td></tr>
-                    <tr><td className="py-1 text-muted-foreground">Height</td><td>{metres(fit.dims.height_cm)}</td><td>{space.height_cm || p.entrance.height_cm ? metres(Math.min(space.height_cm ?? 9999, p.entrance.height_cm ?? 9999)) : "Open roof"}</td></tr>
-                  </tbody>
-                </table>
-                {issues.length > 0 && <ul className="list-disc pl-5 text-sm text-destructive">{issues.map((i) => <li key={i}>{i}</li>)}</ul>}
+            {/* Licence + ID */}
+            <FormSection title="Licence and ID" icon={<IdCard />} description="Checked for format. We keep only the last 4 characters of your ID, and no photos of documents.">
+              {details.loading ? <Skeleton className="h-16" /> : details.data && !editing ? (
+                <div className="flex items-center gap-3 rounded-xl bg-[var(--field)] p-4 shadow-[inset_0_0_0_1px_var(--field-line)]">
+                  <ShieldCheck className="size-5 shrink-0 text-accent-text" />
+                  <div className="min-w-0 flex-1 text-sm">
+                    <p className="font-medium">Licence {maskLicence(details.data.licence_number)}</p>
+                    <p className="text-muted-foreground">{ID_LABEL[details.data.id_type]} ending {details.data.id_last4}</p>
+                  </div>
+                  <Button variant="outline" size="sm" onClick={() => setEditing(true)}>Update</Button>
+                </div>
+              ) : (
+                <div className="space-y-5">
+                  <Field label="Driving licence number" htmlFor="licence" error={e.licence_number?.message} hint={details.data ? `On file: ${maskLicence(details.data.licence_number)}. Type the full number again to change it.` : "As printed on your licence, like KA01 20190012345."}>
+                    <Input id="licence" autoComplete="off" autoCapitalize="characters" spellCheck={false} placeholder="KA01 20190012345" className="uppercase" aria-invalid={!!e.licence_number} {...form.register("licence_number")} />
+                  </Field>
+                  <div className="space-y-2">
+                    <p className="text-sm font-medium" id="idtype-label">ID type</p>
+                    <Segmented label="ID type" value={idType} onChange={(t) => form.setValue("id_type", t, { shouldDirty: true })} options={ID_TYPES.map((t) => ({ value: t, label: ID_LABEL[t].replace(" card", "") }))} />
+                  </div>
+                  <Field label={`${ID_LABEL[idType]} number`} htmlFor="id_number" error={e.id_number?.message} hint={ID_HINT[idType]}>
+                    <Input id="id_number" autoComplete="off" autoCapitalize="characters" spellCheck={false} inputMode={idType === "aadhaar" ? "numeric" : "text"} aria-invalid={!!e.id_number} {...form.register("id_number")} />
+                  </Field>
+                  <p className="flex items-start gap-2 text-[13px] text-muted-foreground"><ShieldCheck className="mt-0.5 size-4 shrink-0" aria-hidden />The owner sees your licence masked, only to match you at the gate.</p>
+                  {details.data && <button type="button" className="text-sm font-medium text-accent-text hover:underline" onClick={() => setEditing(false)}>Keep the saved details</button>}
+                </div>
+              )}
+            </FormSection>
+
+            {/* Owner's terms */}
+            {p ? (
+              <FormSection title={`${p.owner.first_name}'s terms`} icon={<FileCheck2 />} description={`Cancellation: ${p.cancellation_policy.summary}`}>
+                <div className="max-h-60 space-y-2.5 overflow-y-auto rounded-xl bg-[var(--field)] p-4 text-sm leading-relaxed shadow-[inset_0_0_0_1px_var(--field-line)]" tabIndex={0} aria-label="Owner's terms">
+                  <p className="text-muted-foreground">{p.description}</p>
+                  <ol className="list-decimal space-y-1.5 pl-5">{p.site.terms.map((t) => <li key={t}>{t}</li>)}</ol>
+                </div>
+                <CheckRow className="-mx-3 mt-3" checked={agreed} onChange={(ev) => setAgreed(ev.target.checked)}>
+                  I agree to {p.owner.first_name}'s terms above and ParkFee's <Link href="/legal/terms" className="text-accent-text underline underline-offset-2">booking terms</Link>.
+                </CheckRow>
+              </FormSection>
+            ) : <Skeleton className="h-40" />}
+          </div>
+
+          {/* Summary: what you're booking and what's left to do */}
+          <aside className="hidden lg:sticky lg:top-24 lg:block" aria-label="Booking summary">
+            <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-card">
+              {p ? (
+                <>
+                  <div className="aspect-[16/9] bg-muted"><ParkingPhoto photo={p.cover_photo} sizes="360px" /></div>
+                  <div className="space-y-1 p-5 pb-4">
+                    <p className="text-[17px] font-semibold leading-snug">{p.title}</p>
+                    <p className="text-sm text-muted-foreground">{p.approx_area}</p>
+                    <p className="pt-1 text-sm"><span className="text-[17px] font-semibold">{formatINR(p.hourly_paise)}</span><span className="text-muted-foreground"> an hour</span></p>
+                  </div>
+                </>
+              ) : <Skeleton className="m-5 h-40" />}
+              <ul className="space-y-2.5 border-t border-border px-5 py-4 text-sm">
+                {checklist.map((c) => (
+                  <li key={c.label} className={cn("flex items-center gap-2.5", c.bad ? "text-destructive" : c.done ? "text-foreground" : "text-muted-foreground")}>
+                    <span aria-hidden className={cn("grid size-[18px] shrink-0 place-items-center rounded-full", c.bad ? "bg-destructive text-destructive-foreground" : c.done ? "bg-primary text-primary-foreground" : "shadow-[inset_0_0_0_1.5px_var(--input)]")}>
+                      {c.bad ? <X className="size-2.5" strokeWidth={3.5} /> : c.done && <Check className="size-2.5" strokeWidth={3.5} />}
+                    </span>
+                    {c.label}<span className="sr-only">{c.done ? ", done" : ", to do"}</span>
+                  </li>
+                ))}
+              </ul>
+              <div className="space-y-2 border-t border-border p-5">
+                <Button size="lg" block onClick={next} loading={busy} disabled={!ready}>Continue</Button>
+                <p className="text-center text-[13px] text-muted-foreground">{ready ? "Next you pick your time. Nothing is charged yet." : status}</p>
               </div>
-            ))}
-            <p className="text-xs text-muted-foreground">
-              {fit.dims.source === "catalog" ? "Vehicle size from the model's published dimensions." : fit.dims.source === "typical" ? `We don't know this vehicle's model, so we used a typical ${VEHICLE_LABEL[vehicle.type].toLowerCase()} size. Add the make and model for an exact check.` : "Vehicle size you entered."} The gate needs 20 cm to spare.
-            </p>
-          </Card>
-        )}
-
-        {/* Licence + ID */}
-        <section className="space-y-3" aria-labelledby="id-h">
-          <h2 id="id-h" className="flex items-center gap-2 font-semibold"><IdCard className="size-4 text-accent-text" />Licence and ID</h2>
-          {details.loading ? <Skeleton className="h-16" /> : details.data && !editing ? (
-            <Card className="flex items-center gap-3 p-4">
-              <ShieldCheck className="size-5 shrink-0 text-accent-text" />
-              <div className="min-w-0 flex-1 text-sm">
-                <p className="font-medium">Licence {maskLicence(details.data.licence_number)}</p>
-                <p className="text-muted-foreground">{ID_LABEL[details.data.id_type]} ending {details.data.id_last4}</p>
-              </div>
-              <Button variant="outline" size="sm" onClick={() => setEditing(true)}>Update</Button>
-            </Card>
-          ) : (
-            <Card className="space-y-4 p-4">
-              <Field label="Driving licence number" htmlFor="licence" error={e.licence_number?.message} hint={details.data ? `On file: ${maskLicence(details.data.licence_number)}. Type the full number again to change it.` : "As printed on your licence, e.g. KA01 20190012345"}>
-                <Input id="licence" autoComplete="off" autoCapitalize="characters" spellCheck={false} aria-invalid={!!e.licence_number} {...form.register("licence_number")} />
-              </Field>
-              <div className="grid gap-4 sm:grid-cols-[180px_1fr]">
-                <Field label="ID type" htmlFor="id_type">
-                  <Select id="id_type" {...form.register("id_type")}>{ID_TYPES.map((t) => <option key={t} value={t}>{ID_LABEL[t]}</option>)}</Select>
-                </Field>
-                <Field label="ID number" htmlFor="id_number" error={e.id_number?.message} hint={ID_HINT[form.watch("id_type")]}>
-                  <Input id="id_number" autoComplete="off" autoCapitalize="characters" spellCheck={false} inputMode={form.watch("id_type") === "aadhaar" ? "numeric" : "text"} aria-invalid={!!e.id_number} {...form.register("id_number")} />
-                </Field>
-              </div>
-              <p className="flex items-start gap-2 text-xs text-muted-foreground"><ShieldCheck className="mt-0.5 size-3.5 shrink-0" />We check the format and keep only the last 4 characters of your ID. The owner sees your licence masked, to match you at the gate. No photos of documents.</p>
-              {details.data && <button type="button" className="text-sm font-medium text-accent-text" onClick={() => setEditing(false)}>Keep the saved details</button>}
-            </Card>
-          )}
-        </section>
-
-        {/* Owner's terms */}
-        {p ? (
-          <section className="space-y-3" aria-labelledby="terms-h">
-            <h2 id="terms-h" className="flex items-center gap-2 font-semibold"><FileCheck2 className="size-4 text-accent-text" />{p.owner.first_name}'s terms</h2>
-            <Card className="max-h-64 space-y-2 overflow-y-auto p-4 text-sm" tabIndex={0} aria-label="Owner's terms">
-              <p className="text-muted-foreground">{p.description}</p>
-              <ol className="list-decimal space-y-1.5 pl-5">{p.site.terms.map((t) => <li key={t}>{t}</li>)}</ol>
-              <p className="text-xs text-muted-foreground">Cancellation: {p.cancellation_policy.summary}</p>
-            </Card>
-            <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-border p-3 text-sm">
-              <input type="checkbox" className="mt-0.5 size-5 accent-[var(--primary)]" checked={agreed} onChange={(ev) => setAgreed(ev.target.checked)} />
-              <span>I agree to {p.owner.first_name}'s terms above and ParkFee's <Link href="/legal/terms" className="text-accent-text underline">booking terms</Link>.</span>
-            </label>
-          </section>
-        ) : <Skeleton className="h-40" />}
+            </div>
+          </aside>
+        </div>
       </div>
 
-      <StickyBar>
-        <p className="min-w-0 flex-1 text-sm text-muted-foreground">
-          {!vehicle ? "Choose your vehicle" : fit && !fit.fits ? "This vehicle doesn't fit here" : !agreed ? "Accept the terms to continue" : "Next: pick your time"}
-        </p>
-        <Button size="lg" onClick={next} loading={busy} disabled={!p || !vehicle || !fit?.fits || !agreed}>Continue</Button>
+      <StickyBar className="lg:hidden">
+        <p className="min-w-0 flex-1 text-sm text-muted-foreground">{status}</p>
+        <Button size="lg" onClick={next} loading={busy} disabled={!ready}>Continue</Button>
       </StickyBar>
     </div>
   );

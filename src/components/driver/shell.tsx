@@ -181,19 +181,19 @@ function ActivePill({ booking, raised }: { booking: Booking; raised: boolean }) 
 }
 
 /** Page header with optional back button, used on mobile and desktop. */
-export function AppHeader({ title, back, actions, subtitle }: { title: string; back?: string | true; actions?: React.ReactNode; subtitle?: React.ReactNode }) {
+export function AppHeader({ title, back, actions, subtitle, wide }: { title: string; back?: string | true; actions?: React.ReactNode; subtitle?: React.ReactNode; wide?: boolean }) {
   const router = useRouter();
   return (
     <div className="sticky top-0 z-30 border-b border-border/60 bg-background/90 backdrop-blur md:static md:border-0 md:bg-transparent">
-      <div className="mx-auto flex h-14 max-w-3xl items-center gap-2 px-4 md:h-auto md:px-6 md:pt-8 md:pb-2">
+      <div className={cn("mx-auto flex h-14 items-center gap-2 px-4 md:h-auto md:px-6 md:pt-8 md:pb-2", wide ? "max-w-6xl" : "max-w-3xl")}>
         {back && (
           <button type="button" onClick={() => (back === true ? router.back() : router.push(back))} className="-ml-2 rounded-full p-2 hover:bg-muted" aria-label="Back">
             <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="m15 18-6-6 6-6" /></svg>
           </button>
         )}
         <div className="min-w-0 flex-1">
-          <h1 className="truncate text-lg font-semibold tracking-tight md:text-2xl">{title}</h1>
-          {subtitle && <p className="truncate text-xs text-muted-foreground md:text-sm">{subtitle}</p>}
+          <h1 className="truncate text-lg font-semibold tracking-[-0.02em] md:text-[28px] md:leading-tight md:tracking-[-0.025em]">{title}</h1>
+          {subtitle && <p className="truncate text-xs text-muted-foreground md:mt-0.5 md:text-[15px]">{subtitle}</p>}
         </div>
         {actions}
       </div>
