@@ -301,7 +301,14 @@ input[type="radio"], input[type="checkbox"] { flex: 0 0 auto; width: 18px; heigh
 .wizard-progress { display: none; }
 .wizard-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; border-top: 1px solid var(--border); padding-top: 16px; }
 .wizard-actions > div { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
-.pin-map { width: 100%; height: 220px; border: 0; border-radius: 14px; }
+.pin-field { display: grid; gap: 12px; }
+.pin-field-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.pin-field-head strong { display: block; font-size: 13px; font-weight: 600; }
+.pin-field-head small { display: block; color: var(--muted); font-size: 13px; margin-top: 2px; }
+.pin-map { width: 100%; height: 280px; border-radius: 14px; overflow: hidden; background: var(--soft); }
+.pin-map .maplibregl-ctrl-group { border-radius: 12px; box-shadow: var(--raised); }
+.pin-map .maplibregl-ctrl-attrib { font-size: 12px; }
+.coordinates-details summary > span { color: var(--muted); font-weight: 500; font-variant-numeric: tabular-nums; margin-left: 4px; }
 .photo-inputs, .uploaded-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .photo-input { position: relative; display: grid; justify-items: center; align-content: center; gap: 4px; text-align: center; min-height: 96px; border: 1.5px dashed var(--border-strong); border-radius: 14px; background: var(--field); color: var(--ink); padding: 6px; font-size: 12px; font-weight: 500; overflow: hidden; }
 .photo-input small { color: var(--subtle); }
@@ -544,3 +551,5 @@ progress { width: 100%; accent-color: var(--primary); }
 .parked-now a { color: var(--ink); font-weight: 600; }
 .parked-now a:hover { text-decoration: underline; }
 .parked-now a small { color: var(--muted); font-size: inherit; }
+.coordinates-details { background: transparent; padding: 0; }
+.coordinates-details summary { min-height: 40px; }

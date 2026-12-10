@@ -14,6 +14,7 @@ const eslintConfig = defineConfig([
     "build/**",
     "next-env.d.ts",
     "apps/parkfee-owner/{.next,playwright-report,test-results}/**",
+    "apps/parkfee-owner/public/vendor/**",
     "apps/parkfee-owner/next-env.d.ts",
     // Vendored Liquid Glass kit (MIT, bilalgursen/liquid-glass): copied verbatim, never edited.
     "src/components/liquid-glass/**",

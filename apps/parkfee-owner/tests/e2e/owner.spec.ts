@@ -31,6 +31,8 @@ test("registers a separate owner, saves onboarding, uploads and submits a listin
   await page.getByLabel("Locality").fill("Indiranagar, Bengaluru");
   await page.getByLabel("Property type").selectOption("Independent house");
   await page.getByLabel("Entrance location").fill("West gate");
+  await expect(page.locator(".pin-map canvas")).toBeVisible();
+  await page.getByText("Enter coordinates").click();
   await page.getByLabel("Map pin latitude").fill("12.97");
   await page.getByLabel("Map pin longitude").fill("77.64");
   await page.getByRole("button", { name: "Continue", exact: true }).click();

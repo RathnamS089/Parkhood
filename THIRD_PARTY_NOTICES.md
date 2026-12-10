@@ -63,6 +63,11 @@ Map data © OpenStreetMap contributors, Open Database License
 pictures. `scripts/copy-maplibre-worker.mjs` copies MapLibre's unmodified web
 worker into `public/vendor/maplibre/` so the browser can load it.
 
+The owner app's listing pin picker (`apps/parkfee-owner`) uses the same
+MapLibre GL JS and OpenFreeMap street style, with the same credit on the map.
+Its `scripts/copy-maplibre-worker.mjs` copies the worker into
+`apps/parkfee-owner/public/vendor/maplibre/`.
+
 ## Vehicle models
 
 The 3D vehicles in `public/models/vehicles/` are third-party models under the

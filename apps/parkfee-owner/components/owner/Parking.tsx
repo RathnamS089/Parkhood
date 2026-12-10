@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Archive, ArrowLeft, ArrowRight, CalendarDays, Camera, CarFront, Check, CircleParking, Crosshair, ImagePlus, MapPin, Pencil, Plus, ShieldCheck, Sparkles, Trash2 } from "lucide-react";
+import { Archive, ArrowLeft, ArrowRight, CalendarDays, Camera, CarFront, Check, ChevronDown, CircleParking, Crosshair, ImagePlus, MapPin, Pencil, Plus, ShieldCheck, Sparkles, Trash2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
@@ -139,6 +139,7 @@ export function ListingWizard({ data, listing, run, busy }: { data: Workspace; l
   const [localBusy, setLocalBusy] = useState(false);
   const [suggestion, setSuggestion] = useState<Awaited<ReturnType<typeof parkingService.suggest>>>();
   const [uploadProgress, setUploadProgress] = useState(0);
+  const [mapFailed, setMapFailed] = useState(false);
   const { register, control, setValue, getValues } = useForm<ListingInput>({ defaultValues: listing ?? blankListing(data.owner) });
   useWatch({ control });
   const values = getValues();
@@ -193,7 +194,7 @@ export function ListingWizard({ data, listing, run, busy }: { data: Workspace; l
     if (!navigator.geolocation) { setError("This browser does not provide a location."); return; }
     navigator.geolocation.getCurrentPosition(({ coords }) => {
       setPin({ lat: Math.round(coords.latitude * 1e6) / 1e6, lng: Math.round(coords.longitude * 1e6) / 1e6 });
-    }, () => setError("Location could not be detected. Enter the coordinates directly."), { timeout: 10000 });
+    }, () => setError("Your location couldn’t be found. Place the pin on the map instead."), { timeout: 10000 });
   }
 
   const updateList = (key: "vehicles" | "facilities", item: string, checked: boolean) => setValue(key, checked ? [...values[key], item] : values[key].filter(value => value !== item));
@@ -207,7 +208,6 @@ export function ListingWizard({ data, listing, run, busy }: { data: Workspace; l
     value={values[key] === null ? "" : values[key] / 100}
     onChange={event => setValue(key, event.target.value === "" ? (key === "hourlyPaise" ? 0 : null) : Math.round(Number(event.target.value) * 100))} /></Field>;
 
-  const mapKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY;
   const pin = values.latitude !== null && values.longitude !== null && Math.abs(values.latitude) <= 90 && Math.abs(values.longitude) <= 180;
 
   return <>
@@ -224,10 +224,16 @@ export function ListingWizard({ data, listing, run, busy }: { data: Workspace; l
           <div className="form-grid"><Field label="Locality"><input placeholder="Example: JP Nagar 6th Phase, Bengaluru" {...register("area")} /></Field>
             <Field label="Property type"><select {...register("propertyType")}><option value="">Select property type</option><option>Independent house</option><option>Apartment</option><option>Gated community</option><option>Commercial property</option><option>Other</option></select></Field></div>
           <Field label="Entrance location"><input placeholder="Example: Black gate off 12th Main Road" {...register("entranceLocation")} /></Field>
-          <div className="form-grid">{(["latitude", "longitude"] as const).map(key => <Field label={key === "latitude" ? "Map pin latitude" : "Map pin longitude"} key={key}>
-            <input type="number" step="any" value={values[key] ?? ""} onChange={event => setValue(key, event.target.value === "" ? null : Number(event.target.value))} /></Field>)}</div>
-          <div className="button-row"><Button variant="secondary" onClick={locate}><Crosshair size={16} /> Use my location</Button>{pin && <a className="text-link" href={"https://www.openstreetmap.org/?mlat=" + values.latitude + "&mlon=" + values.longitude + "#map=18/" + values.latitude + "/" + values.longitude} target="_blank" rel="noreferrer">Check pin on map <ArrowRight size={15} /></a>}</div>
-          {mapKey && <PinMap apiKey={mapKey} point={pin ? { lat: values.latitude!, lng: values.longitude! } : null} onPick={setPin} />}
+          <div className="pin-field">
+            <div className="pin-field-head"><div><strong>Entrance pin</strong><small>Click the map where drivers turn in, or drag the pin.</small></div>
+              <Button variant="secondary" onClick={locate}><Crosshair size={16} /> Use my location</Button></div>
+            <PinMap point={pin ? { lat: values.latitude!, lng: values.longitude! } : null} onPick={setPin} onError={() => setMapFailed(true)} />
+            <details className="settings-details coordinates-details" open={mapFailed || undefined}>
+              <summary>Enter coordinates{pin && <span>{values.latitude!.toFixed(5)}, {values.longitude!.toFixed(5)}</span>}<ChevronDown size={16} className="summary-chevron" /></summary>
+              <div className="form-grid">{(["latitude", "longitude"] as const).map(key => <Field label={key === "latitude" ? "Map pin latitude" : "Map pin longitude"} key={key}>
+                <input type="number" step="any" value={values[key] ?? ""} onChange={event => setValue(key, event.target.value === "" ? null : Number(event.target.value))} /></Field>)}</div>
+            </details>
+          </div>
         </>}
         {step === 1 && <>
           <Field label="Parking title"><input placeholder="Example: Indiranagar Driveway" {...register("title")} /></Field>
