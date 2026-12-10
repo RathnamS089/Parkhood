@@ -1,5 +1,7 @@
 # ParkFee
 
+The [ParkFee Owner workspace](./apps/parkfee-owner/README.md) runs as a separate app from this repository. It includes a local demo and a shared API integration contract.
+
 Peer-to-peer parking marketplace for Bengaluru. Homeowners rent out unused parking by the hour, day, week or month; drivers find, book, pay for and access it.
 
 Architecture, data model, build phases and status: **[docs/PLAN.md](docs/PLAN.md)**.

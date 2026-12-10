@@ -1,0 +1,296 @@
+export const bookingStatuses = [
+  "pending_approval", "payment_pending", "confirmed", "active", "completed",
+  "cancelled", "expired", "no_show", "disputed",
+] as const;
+export type BookingStatus = (typeof bookingStatuses)[number];
+export type PaymentStatus = "unpaid" | "paid" | "refund_pending" | "refunded";
+export type Verification = "unsubmitted" | "pending" | "approved" | "rejected";
+export type ListingStatus = "draft" | "pending" | "live" | "paused" | "archived";
+export type Theme = "light" | "dark" | "system";
+
+export const weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
+export const facilities = ["Covered parking", "Open parking", "CCTV", "Lighting", "Security", "Gate", "EV charging", "Independent access"] as const;
+export const vehicles = ["Hatchback", "Sedan", "SUV", "Motorcycle", "EV"] as const;
+export const photoCategories = ["Parking space", "Entrance", "Access route", "Additional"] as const;
+export const cancellationReasons = ["Parking unavailable", "Emergency", "Maintenance", "Incorrect availability", "Access issue", "Other"] as const;
+export const notificationKinds = ["new_booking", "approval", "arrival", "starting", "ending", "extension", "cancellation", "overstay", "payment", "payout", "verification"] as const;
+
+export interface Weekday {
+  day: (typeof weekdays)[number];
+  enabled: boolean;
+  opens: string;
+  closes: string;
+  overnight: boolean;
+}
+
+export interface Availability {
+  week: Weekday[];
+  blocks: { id: string; startsAt: string; endsAt: string }[];
+  vacation: boolean;
+  bufferMinutes: number;
+  noticeMinutes: number;
+}
+
+export interface Photo {
+  id: string;
+  url: string;
+  category: (typeof photoCategories)[number];
+  storagePath?: string;
+}
+
+export interface ListingInput {
+  title: string;
+  description: string;
+  address: string;
+  area: string;
+  entranceLocation: string;
+  latitude: number | null;
+  longitude: number | null;
+  propertyType: string;
+  capacity: number;
+  length: number;
+  width: number;
+  clearance: number;
+  entranceWidth: number;
+  vehicles: string[];
+  facilities: string[];
+  photos: Photo[];
+  hourlyPaise: number;
+  dailyPaise: number | null;
+  monthlyPaise: number | null;
+  minMinutes: number;
+  maxMinutes: number;
+  availability: Availability;
+  access: "self_service" | "owner_assisted";
+  entryInstructions: string;
+  gateInstructions: string;
+  restrictions: string;
+  autoApprove: boolean;
+  permission: boolean;
+}
+
+export interface Listing extends ListingInput {
+  id: string;
+  ownerId: string;
+  status: ListingStatus;
+  verification: Verification;
+  updatedAt: string;
+}
+
+export interface Booking {
+  id: string;
+  listingId: string;
+  reference: string;
+  customer: { name: string; initials: string; phone?: string; avatar?: string };
+  vehicle: { type: string; model: string; registration: string };
+  startsAt: string;
+  endsAt: string;
+  status: BookingStatus;
+  paymentStatus: PaymentStatus;
+  expectedPaise: number;
+  bay: number;
+  extension?: { endsAt: string };
+  cancellation?: { reason: string; details: string };
+}
+
+export interface Preferences {
+  theme: Theme;
+  hourlyPaise: number;
+  availability: Availability;
+  autoApprove: boolean;
+  email: boolean;
+  push: boolean;
+}
+
+export interface Owner {
+  id: string;
+  role: "owner";
+  name: string;
+  email: string;
+  phone: string;
+  bio: string;
+  property: string;
+  permission: boolean;
+  onboarded: boolean;
+  verification: Verification;
+  preferences: Preferences;
+}
+
+export interface Entry {
+  id: string;
+  bookingId: string;
+  reference: string;
+  listingId: string;
+  description: string;
+  at: string;
+  grossPaise: number;
+  commissionPaise: number;
+  refundPaise: number;
+  status: "available" | "pending" | "settled";
+}
+
+export interface Payout {
+  id: string;
+  amountPaise: number;
+  at: string;
+  status: "processing" | "settled" | "failed";
+}
+
+export interface PayoutSummary {
+  eligiblePaise: number;
+  pendingPaise: number;
+  account?: { label: string; masked: string };
+  history: Payout[];
+  canRequest: boolean;
+  accountManagementUrl?: string;
+}
+
+export interface Notice {
+  id: string;
+  kind: (typeof notificationKinds)[number];
+  title: string;
+  description: string;
+  at: string;
+  read: boolean;
+  href?: string;
+}
+
+export interface Workspace {
+  owner: Owner;
+  listings: Listing[];
+  bookings: Booking[];
+  entries: Entry[];
+  notifications: Notice[];
+  payout: PayoutSummary;
+}
+
+export type BookingAction = "approve" | "reject" | "check_in" | "depart" | "approve_extension" | "reject_extension" | "cancel";
+const allowed: Record<BookingAction, BookingStatus[]> = {
+  approve: ["pending_approval"], reject: ["pending_approval"], check_in: ["confirmed"],
+  depart: ["active"], approve_extension: ["confirmed", "active"], reject_extension: ["confirmed", "active"],
+  cancel: ["pending_approval", "payment_pending", "confirmed"],
+};
+
+export function canAct(booking: Booking, action: BookingAction) {
+  return allowed[action].includes(booking.status)
+    && (action !== "check_in" || booking.paymentStatus === "paid")
+    && (!action.endsWith("_extension") || Boolean(booking.extension));
+}
+
+export const defaultAvailability = (): Availability => ({
+  week: weekdays.map((day, index) => ({ day, enabled: index < 5, opens: "09:00", closes: "18:00", overnight: false })),
+  blocks: [], vacation: false, bufferMinutes: 15, noticeMinutes: 30,
+});
+
+export const blankListing = (owner: Owner): ListingInput => ({
+  title: "", description: "", address: "", area: "", entranceLocation: "", latitude: null, longitude: null,
+  propertyType: "", capacity: 1, length: 0, width: 0, clearance: 0, entranceWidth: 0, vehicles: [], facilities: [],
+  photos: [], hourlyPaise: owner.preferences.hourlyPaise, dailyPaise: null, monthlyPaise: null, minMinutes: 60, maxMinutes: 720,
+  availability: structuredClone(owner.preferences.availability), access: "self_service", entryInstructions: "", gateInstructions: "",
+  restrictions: "", autoApprove: owner.preferences.autoApprove, permission: false,
+});
+
+export const money = (paise: number) => new Intl.NumberFormat("en-IN", {
+  style: "currency", currency: "INR", minimumFractionDigits: 0, maximumFractionDigits: 2,
+}).format(paise / 100);
+
+export const zone = "Asia/Kolkata";
+const offset = 330 * 60_000;
+export const localDate = (value: string | number | Date = Date.now()) =>
+  new Date(new Date(value).getTime() + offset).toISOString().slice(0, 10);
+
+export const dateOffset = (day: string, days: number) =>
+  new Date(Date.parse(day + "T00:00:00Z") + days * 86_400_000).toISOString().slice(0, 10);
+
+export const atLocal = (day: string, time = "00:00") => new Date(day + "T" + time + ":00+05:30").toISOString();
+export const formatDate = (value: string | number, options: Intl.DateTimeFormatOptions = { day: "numeric", month: "short" }) =>
+  new Intl.DateTimeFormat("en-IN", { ...options, timeZone: zone }).format(new Date(value));
+export const formatTime = (value: string | number) => formatDate(value, { hour: "numeric", minute: "2-digit", hour12: true }).toUpperCase();
+export const dateLabel = (day: string, options?: Intl.DateTimeFormatOptions) => formatDate(atLocal(day), options);
+export const initials = (name: string) => name.trim().split(/\s+/).slice(0, 2).map(part => part.charAt(0)).join("").toUpperCase();
+export const elapsedMinutes = (start: string, end: string) => Math.round((Date.parse(end) - Date.parse(start)) / 60_000);
+export function durationLabel(minutes: number) {
+  const hours = Math.floor(minutes / 60);
+  const remainder = minutes % 60;
+  return [hours ? hours + "h" : "", remainder || !hours ? remainder + "m" : ""].filter(Boolean).join(" ");
+}
+
+export function weekStart(day: string) {
+  const index = new Date(day + "T00:00:00Z").getUTCDay();
+  return dateOffset(day, -((index + 6) % 7));
+}
+
+export function monthOffset(day: string, amount: number) {
+  const date = new Date(day.slice(0, 7) + "-01T00:00:00Z");
+  date.setUTCMonth(date.getUTCMonth() + amount);
+  return date.toISOString().slice(0, 10);
+}
+
+export function entriesBetween(entries: Entry[], from: string, to: string) {
+  return entries.filter(entry => localDate(entry.at) >= from && localDate(entry.at) <= to);
+}
+
+export const net = (entry: Entry) => entry.grossPaise - entry.commissionPaise - entry.refundPaise;
+export const totalNet = (entries: Entry[]) => entries.reduce((sum, entry) => sum + net(entry), 0);
+export const overlaps = (aStart: string, aEnd: string, bStart: string, bEnd: string) =>
+  Date.parse(aStart) < Date.parse(bEnd) && Date.parse(bStart) < Date.parse(aEnd);
+export const reserved = (booking: Booking) => ["confirmed", "active"].includes(booking.status);
+
+export function validateAvailability(availability: Availability) {
+  if (availability.week.length !== 7 || new Set(availability.week.map(day => day.day)).size !== 7) throw new Error("Include each weekday once.");
+  for (const day of availability.week.filter(day => day.enabled)) {
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(day.opens) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(day.closes)) throw new Error("Enter both times for " + day.day + ".");
+    if ((!day.overnight && day.opens >= day.closes) || (day.overnight && day.opens < day.closes)) {
+      throw new Error("Check the opening and closing times for " + day.day + ".");
+    }
+  }
+  if (availability.blocks.some(block => !(Date.parse(block.startsAt) < Date.parse(block.endsAt)))) throw new Error("A blocked period must end after it begins.");
+  if (![availability.noticeMinutes, availability.bufferMinutes].every(value => Number.isInteger(value) && value >= 0 && value <= 10080)) {
+    throw new Error("Enter a notice and buffer from 0 to 10,080 minutes.");
+  }
+}
+
+export function assertListingChange(listing: Listing, input: ListingInput, bookings: Booking[]) {
+  const current = bookings.filter(booking => booking.listingId === listing.id && reserved(booking));
+  if (current.some(booking => booking.bay > input.capacity)) throw new Error("A confirmed booking uses a bay that would be removed.");
+  if (current.length) {
+    const changedLocation = input.address !== listing.address || input.latitude !== listing.latitude || input.longitude !== listing.longitude;
+    const smallerSpace = input.length < listing.length || input.width < listing.width || input.clearance < listing.clearance || input.entranceWidth < listing.entranceWidth;
+    const removedVehicle = current.some(booking => listing.vehicles.includes(booking.vehicle.type) && !input.vehicles.includes(booking.vehicle.type));
+    if (changedLocation || smallerSpace || removedVehicle) throw new Error("Complete the confirmed bookings before changing the location or reducing vehicle access.");
+  }
+  for (const block of input.availability.blocks) {
+    if (current.some(booking => overlaps(block.startsAt, block.endsAt, booking.startsAt, booking.endsAt))) {
+      throw new Error("This block overlaps an existing reservation. Choose a different time.");
+    }
+  }
+}
+
+export function chartDays(entries: Entry[], from: string, to: string, maxPoints = 7) {
+  const days = Math.max(1, Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000) + 1);
+  const buckets = Math.min(days, maxPoints);
+  return Array.from({ length: buckets }, (_, index) => {
+    const start = dateOffset(from, Math.floor(index * days / buckets));
+    const end = dateOffset(from, Math.floor((index + 1) * days / buckets) - 1);
+    return { label: dateLabel(start, days <= 7 ? { weekday: "short" } : undefined), amount: totalNet(entriesBetween(entries, start, end)) };
+  });
+}
+
+export function availableWindows(day: string, week: Weekday[]) {
+  const index = (new Date(day + "T00:00:00Z").getUTCDay() + 6) % 7;
+  const today = week.find(value => value.day === weekdays[index]);
+  const yesterday = week.find(value => value.day === weekdays[(index + 6) % 7]);
+  const intervals: { start: string; end: string; label: string }[] = [];
+  if (yesterday?.enabled && yesterday.overnight && yesterday.closes !== "00:00") intervals.push({ start: atLocal(day), end: atLocal(day, yesterday.closes), label: "Overnight from " + yesterday.day });
+  if (today?.enabled) intervals.push({ start: atLocal(day, today.opens), end: today.overnight ? atLocal(dateOffset(day, 1)) : atLocal(day, today.closes), label: "Recurring availability" });
+  return intervals;
+}
+
+export const bookingLabels: Record<BookingStatus, string> = {
+  pending_approval: "Needs approval", payment_pending: "Awaiting payment", confirmed: "Confirmed",
+  active: "Parked", completed: "Completed", cancelled: "Cancelled", expired: "Expired", no_show: "No show", disputed: "Disputed",
+};
+
+export const listingLabels: Record<ListingStatus, string> = {
+  draft: "Draft", pending: "In review", live: "Available", paused: "Paused", archived: "Archived",
+};

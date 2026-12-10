@@ -13,6 +13,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // The standalone owner app has its own TypeScript and browser checks.
+    "apps/parkfee-owner/**",
     // Vendored Liquid Glass kit (MIT, bilalgursen/liquid-glass): copied verbatim, never edited.
     "src/components/liquid-glass/**",
     // MapLibre web worker, copied from node_modules by scripts/copy-maplibre-worker.mjs.
