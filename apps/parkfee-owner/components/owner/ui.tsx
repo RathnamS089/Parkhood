@@ -7,7 +7,7 @@ import { ArrowLeft, ArrowUpRight, CalendarDays, Camera, CarFront, ChevronRight, 
 import { useEffect, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import {
-  bookingLabels, formatDate, formatTime, listingLabels, money,
+  bookingLabels, displayPlate, formatDate, formatTime, listingLabels, money,
   type Booking, type Listing, type Photo, type Verification,
 } from "../../lib/owner/domain";
 import { photoService } from "../../lib/owner/services";
@@ -124,7 +124,7 @@ export function RevenueChart({ data, height = 225 }: { data: { label: string; am
 export function BookingRow({ booking, location, short = false }: { booking: Booking; location?: string; short?: boolean }) {
   return <Link className={"booking-row " + (short ? "booking-row-short" : "")} href={"/bookings/" + booking.id}>
     <Avatar initials={booking.customer.initials} src={booking.customer.avatar} />
-    <div className="booking-person"><strong>{booking.customer.name}</strong><span>{booking.vehicle.type} · {booking.vehicle.model} · {booking.vehicle.registration}</span>
+    <div className="booking-person"><strong>{booking.customer.name}</strong><span>{booking.vehicle.type} · {booking.vehicle.model} · {displayPlate(booking.vehicle.plate_masked)}</span>
       {!short && location && <small>{location} · Bay {booking.bay}</small>}</div>
     {!short && <div className="booking-time"><strong>{formatDate(booking.startsAt)}</strong><span>{formatTime(booking.startsAt)} – {formatTime(booking.endsAt)}</span></div>}
     <BookingBadge status={booking.status} />{!short && <strong className="booking-price">{money(booking.expectedPaise)}</strong>}<ChevronRight size={16} className="row-arrow" />
@@ -143,5 +143,5 @@ export function DateStamp({ date }: { date: string }) {
   return <span className="date-stamp"><CalendarDays size={15} /> {formatDate(date, { weekday: "short", day: "numeric", month: "short", year: "numeric" })}</span>;
 }
 export function VehicleLine({ booking }: { booking: Booking }) {
-  return <span className="vehicle-line"><CarFront size={15} /> {booking.vehicle.model} <i /> {booking.vehicle.registration}</span>;
+  return <span className="vehicle-line"><CarFront size={15} /> {booking.vehicle.model} <i /> {displayPlate(booking.vehicle.plate_masked)}</span>;
 }

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { ArrowDownRight, ArrowRight, ArrowUpRight, CalendarDays, CarFront, ChartNoAxesCombined, ChevronDown, CircleParking, Clock3, IndianRupee, MapPin, Plus, Settings2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import {
-  atLocal, chartDays, dateOffset, entriesBetween, formatDate, formatTime, localDate,
+  atLocal, chartDays, dateOffset, entriesBetween, displayPlate, formatDate, formatTime, localDate,
   money, monthOffset, overlaps, totalNet, type Listing, type Workspace,
 } from "../../lib/owner/domain";
 import { parkingService } from "../../lib/owner/services";
@@ -29,7 +29,8 @@ export function Dashboard({ data, run, busy }: { data: Workspace; run: Run; busy
   const visible = new Set(spaces.map(item => item.id));
   const bookings = data.bookings.filter(item => visible.has(item.listingId));
   const entries = data.entries.filter(item => visible.has(item.listingId));
-  const day = localDate();
+  const [now] = useState(() => Date.now());
+  const day = localDate(now);
   const month = monthOffset(day, 0);
   const priorMonth = monthOffset(day, -1);
   const lastMonth = totalNet(entriesBetween(entries, priorMonth, dateOffset(month, -1)));
@@ -40,7 +41,7 @@ export function Dashboard({ data, run, busy }: { data: Workspace; run: Run; busy
   const occupied = bookings.filter(item => item.status === "active");
   const today = bookings.filter(item => !["cancelled", "expired", "no_show"].includes(item.status) &&
     overlaps(item.startsAt, item.endsAt, atLocal(day), atLocal(dateOffset(day, 1))));
-  const next = bookings.filter(item => item.status === "confirmed" && Date.parse(item.startsAt) >= Date.now())
+  const next = bookings.filter(item => item.status === "confirmed" && Date.parse(item.startsAt) >= now)
     .sort((a, b) => a.startsAt.localeCompare(b.startsAt))[0];
   const pending = bookings.filter(item => item.status === "pending_approval").length;
   const bays = spaces.reduce((sum, item) => sum + item.capacity, 0);
@@ -99,7 +100,7 @@ export function Dashboard({ data, run, busy }: { data: Workspace; run: Run; busy
             </div>
           </div> : <EmptyState title="No upcoming bookings" icon={<CalendarDays size={20} />}><Link className="text-link" href="/schedule">Open schedule <ArrowRight size={15} /></Link></EmptyState>}
         {occupied.length > 0 && <div className="parked-now"><span><CarFront size={15} /> Parked now</span>
-          {occupied.map(booking => <Link href={"/bookings/" + booking.id} key={booking.id}>{booking.vehicle.model} <small>· {booking.vehicle.registration}</small></Link>)}</div>}
+          {occupied.map(booking => <Link href={"/bookings/" + booking.id} key={booking.id}>{booking.vehicle.model} <small>· {displayPlate(booking.vehicle.plate_masked)}</small></Link>)}</div>}
         {next && <Link className="card-footer-link" href={"/bookings/" + next.id}>View booking <ArrowRight size={16} /></Link>}
       </section>
     </div>

@@ -48,11 +48,17 @@ export function OwnerApp({ children }: { children: ReactNode }) {
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
   const generation = useRef(0);
-  const [appearance, setAppearance] = useState<Theme>();
+  const [preview, setPreview] = useState<Theme>();
   const [menu, setMenu] = useState(false);
+  const [uiPath, setUiPath] = useState(pathname);
+  if (uiPath !== pathname) {
+    setUiPath(pathname);
+    setPreview(undefined);
+    setMenu(false);
+  }
   const [toast, setToast] = useState<{ message: string; error: boolean; time: number }>();
   const ownerId = data?.owner.id;
-  const theme = appearance ?? data?.owner.preferences.theme ?? "light";
+  const theme = preview ?? data?.owner.preferences.theme ?? "light";
   const reducedMotion = useReducedMotion();
 
   const refresh = useCallback(async () => {
@@ -95,7 +101,6 @@ export function OwnerApp({ children }: { children: ReactNode }) {
     const timer = window.setTimeout(() => setToast(undefined), toast.error ? 6500 : 4200);
     return () => window.clearTimeout(timer);
   }, [toast]);
-  useEffect(() => { setMenu(false); setAppearance(undefined); }, [pathname]);
 
   const run: Run = async (operation, success) => {
     if (lock.current) return false;
@@ -103,7 +108,7 @@ export function OwnerApp({ children }: { children: ReactNode }) {
     try {
       await operation();
       await refresh();
-      setAppearance(undefined);
+      setPreview(undefined);
       if (success) setToast({ message: success, error: false, time: Date.now() });
       return true;
     } catch (issue) {
@@ -149,7 +154,7 @@ export function OwnerApp({ children }: { children: ReactNode }) {
       case "notifications": content = <Notifications data={data} run={run} busy={busy} />; break;
       case "profile": content = <OwnerProfile owner={data.owner} run={run} busy={busy} />; break;
       case "onboarding": content = <OwnerProfile owner={data.owner} onboarding run={run} busy={busy} />; break;
-      case "settings": content = <Settings owner={data.owner} run={run} busy={busy} logout={logout} previewTheme={setAppearance} />; break;
+      case "settings": content = <Settings owner={data.owner} run={run} busy={busy} logout={logout} previewTheme={setPreview} />; break;
     }
   }
   const ownerName = data?.owner.name ?? "Owner";
@@ -183,7 +188,7 @@ export function OwnerApp({ children }: { children: ReactNode }) {
               <Avatar initials={initials(ownerName)} size={34} /><ChevronDown size={14} />
             </button>
             {menu && <div className="account-menu"><strong>{ownerName}</strong><small>{data?.owner.email}</small>
-              <Link href="/profile"><UserRound size={16} /> Profile</Link><Link href="/settings"><Settings2 size={16} /> Settings</Link>
+              <Link href="/profile" onClick={() => setMenu(false)}><UserRound size={16} /> Profile</Link><Link href="/settings" onClick={() => setMenu(false)}><Settings2 size={16} /> Settings</Link>
               <button onClick={logout}><LogOut size={16} /> Log out</button></div>}
           </div>}
         </div>

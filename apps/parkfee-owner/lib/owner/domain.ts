@@ -82,7 +82,7 @@ export interface Booking {
   listingId: string;
   reference: string;
   customer: { name: string; initials: string; phone?: string; avatar?: string };
-  vehicle: { type: string; model: string; registration: string };
+  vehicle: { type: string; model: string; plate_masked: string | null };
   startsAt: string;
   endsAt: string;
   status: BookingStatus;
@@ -171,10 +171,28 @@ const allowed: Record<BookingAction, BookingStatus[]> = {
   cancel: ["pending_approval", "payment_pending", "confirmed"],
 };
 
-export function canAct(booking: Booking, action: BookingAction) {
-  return allowed[action].includes(booking.status)
-    && (action !== "check_in" || booking.paymentStatus === "paid")
-    && (!action.endsWith("_extension") || Boolean(booking.extension));
+// Mirrors the driver's arrival window. The shared backend applies the same rule
+// using server time when it consumes an arrival credential.
+export function checkInWindow(booking: Pick<Booking, "startsAt" | "endsAt">) {
+  const starts = Date.parse(booking.startsAt);
+  return {
+    opensAt: starts - 30 * 60_000,
+    noShowAt: starts + 10 * 60_000,
+    closesAt: Math.min(Date.parse(booking.endsAt), starts + 10 * 60_000),
+  };
+}
+
+export function canAct(booking: Booking, action: BookingAction, now = Date.now()) {
+  if (!allowed[action].includes(booking.status)) return false;
+  if (action === "check_in") {
+    const { opensAt, closesAt } = checkInWindow(booking);
+    return booking.paymentStatus === "paid" && now >= opensAt && now < closesAt;
+  }
+  return !action.endsWith("_extension") || Boolean(booking.extension);
+}
+
+export function displayPlate(value: string | null | undefined) {
+  return value && /^(?:[A-Z]{2} )?•••• [A-Z0-9]{1,4}$/.test(value) ? value : "Plate unavailable";
 }
 
 export const defaultAvailability = (): Availability => ({

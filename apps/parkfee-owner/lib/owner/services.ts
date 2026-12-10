@@ -2,10 +2,12 @@
 
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import {
-  assertListingChange, canAct, net, overlaps, reserved, validateAvailability, cancellationReasons,
+  assertListingChange, canAct, checkInWindow, displayPlate, net, overlaps, reserved, validateAvailability, cancellationReasons,
   type Availability, type Booking, type BookingAction, type Listing, type ListingInput,
   type Owner, type Photo, type Preferences, type Workspace,
 } from "./domain.ts";
+import { readCheckInQr, type CheckInCredential } from "./checkIn.ts";
+import { newPasswordIssue } from "./password.ts";
 import { createOwner, demoOtp, demoOwnerId, demoWorkspace, emptyWorkspace } from "./mock.ts";
 
 export const isMock = (process.env.NEXT_PUBLIC_APP_MODE ?? "mock") === "mock";
@@ -60,7 +62,34 @@ function workspace(id = ownerSession()): Workspace {
   if (!id) throw new Error("Sign in to continue.");
   const stored = read<Workspace | null>(storageKey + id, null);
   if (!stored) throw new Error("The owner workspace could not be loaded.");
-  return stored;
+  const now = Date.now();
+  let changed = false;
+  const legacyPlates = new Map<string, string>();
+  for (const booking of stored.bookings) {
+    const vehicle = booking.vehicle as Booking["vehicle"] & { registration?: string };
+    if (typeof vehicle.registration === "string") {
+      const oldPlate = vehicle.registration;
+      const clean = oldPlate.toUpperCase().replace(/[^A-Z0-9]/g, "");
+      const prefix = /^\d{2}BH/.test(clean) ? "BH" : /^[A-Z]{2}/.exec(clean)?.[0];
+      const masked = clean.length > 4 ? `${prefix ? prefix + " " : ""}•••• ${clean.slice(-4)}` : null;
+      legacyPlates.set(oldPlate, displayPlate(masked));
+      vehicle.plate_masked = masked;
+      delete vehicle.registration;
+      changed = true;
+    }
+    if (booking.status === "confirmed" && now >= checkInWindow(booking).noShowAt) {
+      booking.status = "no_show";
+      changed = true;
+    }
+  }
+  for (const [raw, masked] of legacyPlates) {
+    for (const notice of stored.notifications) {
+      if (!raw) continue;
+      notice.title = notice.title.replaceAll(raw, masked);
+      notice.description = notice.description.replaceAll(raw, masked);
+    }
+  }
+  return changed ? persist(stored) : stored;
 }
 
 function persist(state: Workspace) {
@@ -100,6 +129,8 @@ export const authService = {
     localStorage.setItem(sessionKey, account.id);
   },
   async register(name: string, email: string, password: string) {
+    const issue = newPasswordIssue(password);
+    if (issue) throw new Error(issue);
     email = email.toLowerCase();
     if (!isMock) {
       const { data, error } = await supabase().auth.signUp({ email, password, options: {
@@ -134,6 +165,8 @@ export const authService = {
     return true;
   },
   async updatePassword(password: string) {
+    const issue = newPasswordIssue(password);
+    if (issue) throw new Error(issue);
     if (isMock) throw new Error("Password recovery requires the shared authentication service.");
     const { error } = await supabase().auth.updateUser({ password });
     if (error) throw error;
@@ -249,19 +282,25 @@ export const availabilityService = {
   },
 };
 
-export function transitionMockBooking(state: Workspace, id: string, action: BookingAction, input: { otp?: string; reason?: string; details?: string } = {}) {
+type BookingActionInput = { credential?: CheckInCredential; reason?: string; details?: string };
+
+export function transitionMockBooking(state: Workspace, id: string, action: BookingAction, input: BookingActionInput = {}, now = Date.now()) {
   const booking = getBooking(state, id);
-  if (!canAct(booking, action)) throw new Error("This action is unavailable for the current booking status.");
+  if (!canAct(booking, action, now)) throw new Error("This action is unavailable for the current booking status.");
   if (action === "approve") booking.status = "payment_pending";
   if (action === "reject") {
     booking.status = "cancelled";
     booking.cancellation = { reason: "Owner declined the booking request", details: "" };
   }
   if (action === "check_in") {
-    if (input.otp !== demoOtp) throw new Error("That demo code does not match. Check the code and try again.");
+    const credential = input.credential;
+    const verified = credential?.method === "qr"
+      ? readCheckInQr(credential.qr_payload, booking, true)
+      : credential?.otp === demoOtp;
+    if (!verified) throw new Error("That demo code does not match this booking. Check the code and try again.");
     booking.status = "active";
     state.notifications.unshift({ id: crypto.randomUUID(), kind: "arrival", title: booking.customer.name + " has arrived",
-      description: booking.vehicle.model + " · " + booking.vehicle.registration, at: new Date().toISOString(), read: false, href: "/bookings/" + id });
+      description: booking.vehicle.model + " · " + displayPlate(booking.vehicle.plate_masked), at: new Date().toISOString(), read: false, href: "/bookings/" + id });
   }
   if (action === "depart") {
     booking.status = "completed";
@@ -297,7 +336,7 @@ export function transitionMockBooking(state: Workspace, id: string, action: Book
 }
 
 export const bookingService = {
-  async action(id: string, action: BookingAction, input: { otp?: string; reason?: string; details?: string } = {}) {
+  async action(id: string, action: BookingAction, input: BookingActionInput = {}) {
     if (!isMock) return api<Booking>("/bookings/" + id + "/actions", { action, ...input });
     const state = workspace();
     const booking = transitionMockBooking(state, id, action, input);

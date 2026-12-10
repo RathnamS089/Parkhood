@@ -11,6 +11,9 @@ test("registers a separate owner, saves onboarding, uploads and submits a listin
   await page.getByLabel("Email address").fill("asha@example.com");
   await page.getByLabel("Password", { exact: true }).fill("mock-password-27");
   await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page.getByText("Use uppercase and lowercase letters and a number.", { exact: true })).toBeVisible();
+  await page.getByLabel(/^Password/).fill("LimeOrbit9Up");
+  await page.getByRole("button", { name: "Create account" }).click();
   await expect(page.getByRole("heading", { name: "Set up your owner profile" })).toBeVisible();
   await page.getByLabel("Phone number").fill("+91 90000 10000");
   await page.getByLabel("Property address").fill("42 Test Lane, Bengaluru");
@@ -90,7 +93,7 @@ test("displays schedule, approves bookings, and verifies a demo arrival", async 
   await page.getByRole("button", { name: "Approve booking" }).click();
   await expect(page.getByText("Awaiting payment", { exact: true })).toHaveCount(2);
   await page.goto("/bookings/" + nextBooking);
-  await page.getByRole("link", { name: "Verify check-in OTP" }).click();
+  await page.getByRole("link", { name: "Verify check-in" }).click();
   await page.getByLabel("Customer’s six-digit OTP").fill("123123");
   await page.getByRole("button", { name: "Verify and confirm arrival" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "does not match" })).toBeVisible();
@@ -98,7 +101,7 @@ test("displays schedule, approves bookings, and verifies a demo arrival", async 
   await page.getByRole("button", { name: "Verify and confirm arrival" }).click();
   await expect(page.getByRole("heading", { name: "Booking details" })).toBeVisible();
   await expect(page.getByText("Parked", { exact: true })).toBeVisible();
-  await expect(page.getByText("KA 03 MN 4821", { exact: true })).toBeVisible();
+  await expect(page.getByText("KA •••• 4821", { exact: true })).toBeVisible();
 });
 
 test("cancels a booking and records a pending demo refund", async ({ page }) => {
@@ -155,4 +158,67 @@ test("signs out and protects owner pages until login", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Indiranagar Driveway" })).toHaveCount(0);
   await page.getByRole("button", { name: "Open demo workspace" }).click();
   await expect(page.getByRole("heading", { name: "Your Parking" })).toBeVisible();
+});
+
+
+test("blocks owner check-in before the window and at the driver's no-show deadline", async ({ page }) => {
+  const startClock = new Date("2026-12-10T09:30:00Z");
+  await page.clock.setFixedTime(startClock);
+  const futureBooking = "00000022-7b49-4930-b626-000000000006";
+  await page.goto("/bookings/" + futureBooking);
+  await expect(page.getByText(/Check-in opens .*30 minutes before arrival/)).toBeVisible();
+  await expect(page.getByRole("link", { name: "Verify check-in" })).toHaveCount(0);
+  await page.goto("/bookings/" + futureBooking + "/check-in");
+  await expect(page.getByText(/Check-in opens .*30 minutes before arrival/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Verify and confirm arrival" })).toHaveCount(0);
+  await page.goto("/bookings/" + nextBooking + "/check-in");
+  await expect(page.getByRole("button", { name: "Verify and confirm arrival" })).toBeVisible();
+  // The fixture starts after 15 minutes. Its check-in deadline is 10 minutes later.
+  await page.clock.setFixedTime(new Date(startClock.getTime() + 25 * 60_000));
+  await expect(page.getByText("The check-in window has closed.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Verify and confirm arrival" })).toHaveCount(0);
+  await page.goto("/bookings/" + nextBooking);
+  await expect(page.getByText("No show", { exact: true })).toBeVisible();
+  await expect(page.getByText("Paid", { exact: true })).toBeVisible();
+});
+
+test("scans the driver QR payload and waits for owner confirmation", async ({ page }) => {
+  await page.addInitScript(bookingId => {
+    Object.defineProperty(window, "BarcodeDetector", { configurable: true, value: class {
+      async detect() {
+        return [{ rawValue: "parkfee:mock:" + bookingId }];
+      }
+    } });
+    Object.defineProperty(navigator.mediaDevices, "getUserMedia", { value: async () => new MediaStream() });
+    HTMLMediaElement.prototype.play = async () => {};
+  }, nextBooking);
+  await page.goto("/bookings/" + nextBooking + "/check-in");
+  await page.getByRole("button", { name: "Scan QR" }).click();
+  await expect(page.getByText("QR scanned. Confirm arrival to verify the credential.")).toBeVisible();
+  await expect(page.getByText("Confirmed", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Verify and confirm arrival" }).click();
+  await expect(page.getByRole("heading", { name: "Booking details" })).toBeVisible();
+  await expect(page.getByText("Parked", { exact: true })).toBeVisible();
+  await page.goto("/notifications");
+  await expect(page.getByText("Honda City · KA •••• 4821", { exact: true })).toBeVisible();
+});
+
+test("redacts full plates left in a previous demo workspace", async ({ page }) => {
+  const workspaceKey = "parkfee-owner-workspace-v1fef39496-2ce6-415b-b8b1-5792c0845a57";
+  await page.goto("/dashboard");
+  await expect(page.getByRole("heading", { name: "Your Parking" })).toBeVisible();
+  await page.evaluate(key => {
+    const data = JSON.parse(localStorage.getItem(key)!);
+    const vehicle = data.bookings[0].vehicle;
+    vehicle.registration = "KA 03 MN 4821";
+    delete vehicle.plate_masked;
+    data.notifications[0].description = "Honda City · KA 03 MN 4821";
+    localStorage.setItem(key, JSON.stringify(data));
+  }, workspaceKey);
+  await page.goto("/bookings/" + nextBooking);
+  await expect(page.getByText("KA •••• 4821", { exact: true })).toBeVisible();
+  await expect(page.getByText("KA 03 MN 4821", { exact: true })).toHaveCount(0);
+  await page.goto("/notifications");
+  await expect(page.getByText("Honda City · KA •••• 4821", { exact: true })).toBeVisible();
+  expect(await page.evaluate(key => localStorage.getItem(key), workspaceKey)).not.toContain("KA 03 MN 4821");
 });

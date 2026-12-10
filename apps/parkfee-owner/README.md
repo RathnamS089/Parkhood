@@ -4,7 +4,7 @@ A Next.js workspace for homeowners to list parking spaces, manage availability a
 
 ## Run locally
 
-Use Node.js 24 or newer.
+Use Node.js 22.18 or newer.
 
 ```sh
 npm ci
@@ -14,7 +14,7 @@ npm run dev -- --port 3001
 
 Open [ParkFee Owner](http://localhost:3001). In mock mode, a new browser opens a sample owner workspace. Use the profile menu to log out, then create a separate test owner with **Create an owner account**. You can return to the sample account with **Open demo workspace**. Sample state and compressed photos persist in the current browser. Use sample details for local registration.
 
-The mock check-in code is displayed on the check-in screen. Listings submitted by test owners enter review. The pre-approved sample listings let you try pausing and reactivating a space. Transactions and settlements are sample records and payout requests are disabled.
+The mock check-in code is displayed when check-in opens. The demo accepts the driver's `parkfee:mock:<booking-id>` QR for the same booking. The two mock workspaces use separate sample data. Listings submitted by test owners enter review. The pre-approved sample listings let you try pausing and reactivating a space. Transactions and settlements are sample records and payout requests are disabled.
 
 ## Checks
 
@@ -28,8 +28,10 @@ npm run build
 
 For an installed local Chrome browser, run `PARKFEE_TEST_CHROME=1 npm run test:e2e`. The browser suite starts its own mock server on port 3200. Use `npm run build && npm start -- --port 3001` to try installation and the offline page on localhost. In deployed environments, service workers and camera access require HTTPS. QR scanning depends on native browser support. Entering the six-digit code works independently of the camera.
 
+Run the owner lint from the Parkhood root with `npm run lint -- apps/parkfee-owner`.
+
 ## Integration
 
-Set `NEXT_PUBLIC_APP_MODE=shared` and configure the shared Supabase and API URLs. The app expects the workspace endpoints, role claims, private photo storage, and provider operations defined in the [owner API contract](./OWNER_API.md). Parkhood's existing host API has a separate contract. See the owner API contract for the adapter endpoints required to connect this workspace. The owner application creates no production database.
+Shared mode requires an isolated deployment such as an owner subdomain and a backend adapter built against the Parkhood schema. Configure `NEXT_PUBLIC_APP_MODE=shared` and the Supabase and API URLs once that adapter is available. The app expects the workspace endpoints, role claims, private photo storage, and provider operations defined in the [owner API contract](./OWNER_API.md). Parkhood's existing host API has a separate contract. See the owner API contract for the adapter endpoints required to connect this workspace. The owner application creates no production database.
 
 `lib/owner/domain.ts` defines the owner-facing types and rules. `lib/owner/services.ts` contains the account, inventory, booking, transaction, payout and notification adapters. `components/owner` contains the owner screens and reusable components. Shared auth, real check-in, listing approval, driver updates, payments, live notifications and AI require the corresponding shared services and credentials.

@@ -8,6 +8,7 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { formatDate, initials, type Owner, type Preferences, type Workspace } from "../../lib/owner/domain";
+import { newPasswordIssue } from "../../lib/owner/password";
 import { authService, isMock, notificationService, ownerService } from "../../lib/owner/services";
 import type { Run } from "./Dashboard";
 import { AvailabilityFields } from "./Parking";
@@ -15,7 +16,7 @@ import { Avatar, Brand, Button, ButtonLink, EmptyState, Field, InlineMessage, Pa
 
 type AuthMode = "login" | "register" | "forgot-password" | "reset-password";
 const authHeading = { login: "Welcome back", register: "Create your owner account", "forgot-password": "Reset your password", "reset-password": "Choose a new password" };
-const authText = { login: "Sign in to manage your ParkFee spaces.", register: "List your parking and manage bookings in one place.", "forgot-password": "Enter the email on your owner account.", "reset-password": "Use at least eight characters." };
+const authText = { login: "Sign in to manage your ParkFee spaces.", register: "List your parking and manage bookings in one place.", "forgot-password": "Enter the email on your owner account.", "reset-password": "Use at least 10 characters, including uppercase and lowercase letters and a number." };
 const authButton = { login: "Sign in", register: "Create account", "forgot-password": "Send reset link", "reset-password": "Update password" };
 
 export function AuthScreen({ mode, refresh }: { mode: AuthMode; refresh: () => Promise<void> }) {
@@ -29,7 +30,11 @@ export function AuthScreen({ mode, refresh }: { mode: AuthMode; refresh: () => P
   const schema = z.object({
     name: mode === "register" ? z.string().trim().min(2, "Enter your full name.") : z.string(),
     email: emailNeeded ? z.email("Enter a valid email address.") : z.string(),
-    password: passwordNeeded ? z.string().min(mode === "login" ? 1 : 8, mode === "login" ? "Enter your password." : "Use at least eight characters.") : z.string(),
+    password: mode === "login" ? z.string().min(1, "Enter your password.") : z.string().superRefine((password, context) => {
+      if (!passwordNeeded) return;
+      const issue = newPasswordIssue(password);
+      if (issue) context.addIssue({ code: "custom", message: issue });
+    }),
   });
   const { register, handleSubmit, formState: { errors } } = useForm({ resolver: zodResolver(schema), defaultValues: { name: "", email: "", password: "" } });
 

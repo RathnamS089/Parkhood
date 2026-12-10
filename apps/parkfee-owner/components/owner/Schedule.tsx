@@ -5,9 +5,10 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { AlertTriangle, CalendarDays, ChevronLeft, ChevronRight, Clock3, KeyRound, MapPin, MessageSquare, Phone, ScanLine, ShieldCheck, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
-  atLocal, cancellationReasons, canAct, dateLabel, dateOffset, durationLabel, elapsedMinutes, formatDate, formatTime,
+  atLocal, cancellationReasons, canAct, checkInWindow, dateLabel, dateOffset, displayPlate, durationLabel, elapsedMinutes, formatDate, formatTime,
   localDate, money, monthOffset, overlaps, weekStart, weekdays, type Booking, type BookingAction, type Workspace,
 } from "../../lib/owner/domain";
+import { readCheckInQr } from "../../lib/owner/checkIn";
 import { demoOtp } from "../../lib/owner/mock";
 import { bookingService, isMock, ownerService } from "../../lib/owner/services";
 import type { Run } from "./Dashboard";
@@ -102,12 +103,33 @@ const paymentLabels: Record<Booking["paymentStatus"], string> = {
   unpaid: "Awaiting payment", paid: "Paid", refund_pending: "Refund pending", refunded: "Refunded",
 };
 
+function useCheckInClock(booking: Booking) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (booking.status !== "confirmed") return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [booking.status]);
+  return now;
+}
+
+function CheckInNotice({ booking, now }: { booking: Booking; now: number }) {
+  const { opensAt } = checkInWindow(booking);
+  const label = booking.status === "confirmed" && booking.paymentStatus === "paid" && now < opensAt
+    ? `Check-in opens ${formatDate(opensAt)} at ${formatTime(opensAt)} IST, 30 minutes before arrival.`
+    : booking.status === "confirmed" && booking.paymentStatus === "paid"
+      ? "The check-in window has closed."
+      : "This booking is currently unavailable for check-in.";
+  return <InlineMessage>{label}</InlineMessage>;
+}
+
 export function BookingDetails({ booking, data, run, busy }: { booking: Booking; data: Workspace; run: Run; busy: boolean }) {
   const [action, setAction] = useState<BookingAction>();
   const [issue, setIssue] = useState(false);
   const [contact, setContact] = useState(false);
   const [message, setMessage] = useState("");
   const status = booking.status;
+  const now = useCheckInClock(booking);
   const listing = data.listings.find(item => item.id === booking.listingId);
   const path = "/bookings/" + booking.id;
   const actions: { name: BookingAction; label: string; success: string; confirm?: string }[] = [
@@ -123,7 +145,7 @@ export function BookingDetails({ booking, data, run, busy }: { booking: Booking;
         <dl className="definition-grid">
           <div><dt>Booking reference</dt><dd>{booking.reference}</dd></div><div><dt>Parking space</dt><dd>{listing ? <Link className="text-link" href={"/parking/" + listing.id}>{listing.title}</Link> : "Parking listing"}</dd></div>
           <div><dt>Vehicle type</dt><dd>{booking.vehicle.type}</dd></div><div><dt>Vehicle model</dt><dd>{booking.vehicle.model}</dd></div>
-          <div><dt>Registration number</dt><dd>{booking.vehicle.registration}</dd></div><div><dt>Parking bay</dt><dd>Bay {booking.bay}</dd></div>
+          <div><dt>Registration number</dt><dd>{displayPlate(booking.vehicle.plate_masked)}</dd></div><div><dt>Parking bay</dt><dd>Bay {booking.bay}</dd></div>
           <div><dt>Booking date</dt><dd>{formatDate(booking.startsAt, { weekday: "long", day: "numeric", month: "long", year: "numeric" })}</dd></div>
           <div><dt>Total duration</dt><dd>{durationLabel(elapsedMinutes(booking.startsAt, booking.endsAt))}</dd></div>
           <div><dt>Arrival</dt><dd>{formatDate(booking.startsAt)} · {formatTime(booking.startsAt)}</dd></div>
@@ -145,7 +167,9 @@ export function BookingDetails({ booking, data, run, busy }: { booking: Booking;
             <Button variant="ghost" onClick={() => setAction(undefined)}>Back</Button></div></div>
           : <Button key={item.name} disabled={busy} variant={item.name === "reject" ? "secondary" : "primary"} onClick={() =>
             item.confirm ? setAction(item.name) : void run(() => bookingService.action(booking.id, item.name), item.success)}>{item.label}</Button>)}
-        {canAct(booking, "check_in") && <ButtonLink href={path + "/check-in"}><KeyRound size={17} /> Verify check-in OTP</ButtonLink>}
+        {canAct(booking, "check_in", now)
+          ? <ButtonLink href={path + "/check-in"}><KeyRound size={17} /> Verify check-in</ButtonLink>
+          : status === "confirmed" && booking.paymentStatus === "paid" && <CheckInNotice booking={booking} now={now} />}
         {booking.customer.phone && (isMock ? <>
           <Button variant="secondary" aria-expanded={contact} onClick={() => setContact(!contact)}><Phone size={16} /> Contact customer</Button>
           {contact && <InlineMessage>Demo customer phone · {booking.customer.phone}</InlineMessage>}
@@ -166,6 +190,9 @@ type ScannerConstructor = new (options: { formats: string[] }) => Scanner;
 
 export function CheckIn({ booking, run, busy }: { booking: Booking; run: Run; busy: boolean }) {
   const [otp, setOtp] = useState("");
+  const [qrPayload, setQrPayload] = useState<string>();
+  const now = useCheckInClock(booking);
+  const eligible = canAct(booking, "check_in", now);
   const [scanning, setScanning] = useState(false);
   const [scannerError, setScannerError] = useState("");
   const video = useRef<HTMLVideoElement>(null);
@@ -173,7 +200,7 @@ export function CheckIn({ booking, run, busy }: { booking: Booking; run: Run; bu
   const path = "/bookings/" + booking.id;
 
   useEffect(() => {
-    if (!scanning) return;
+    if (!scanning || !eligible) return;
     const Detector = (window as Window & { BarcodeDetector?: ScannerConstructor }).BarcodeDetector;
     if (!Detector || !navigator.mediaDevices) return;
     let alive = true;
@@ -192,8 +219,15 @@ export function CheckIn({ booking, run, busy }: { booking: Booking; run: Run; bu
           try {
             const codes = await scanner.detect(element);
             if (!alive) return;
-            const match = codes.find(item => /^\d{6}$/.test(item.rawValue));
-            if (match) { setOtp(match.rawValue); setScanning(false); return; }
+            for (const code of codes) {
+              const payload = readCheckInQr(code.rawValue, booking, isMock);
+              if (payload) {
+                setQrPayload(payload);
+                setScanning(false);
+                return;
+              }
+            }
+            if (codes.length) setScannerError("This QR code does not match the booking format. Try the driver’s check-in QR or enter the OTP.");
             timer = window.setTimeout(() => void tick(), 200);
           } catch { if (alive) { setScannerError("The camera could not read the code. Enter the OTP instead."); setScanning(false); } }
         }
@@ -202,28 +236,36 @@ export function CheckIn({ booking, run, busy }: { booking: Booking; run: Run; bu
     }
     void start();
     return () => { alive = false; if (timer !== undefined) window.clearTimeout(timer); stream?.getTracks().forEach(track => track.stop()); };
-  }, [scanning]);
+  }, [scanning, eligible, booking]);
 
   return <>
     <PageTitle title="Verify check-in" subtitle={booking.reference} back={{ href: path, label: "Booking details" }} />
     <form className="card form-card narrow-card" onSubmit={async event => {
       event.preventDefault();
-      if (await run(() => bookingService.action(booking.id, "check_in", { otp }), "Vehicle arrival confirmed.")) router.push(path);
+      const credential = qrPayload
+        ? { method: "qr" as const, qr_payload: qrPayload }
+        : { method: "otp" as const, otp };
+      if (await run(() => bookingService.action(booking.id, "check_in", { credential }), "Vehicle arrival confirmed.")) router.push(path);
     }}>
       <SectionTitle title="Confirm the vehicle’s arrival" />
       <div className="booking-profile"><Avatar initials={booking.customer.initials} src={booking.customer.avatar} size={44} /><div><strong>{booking.customer.name}</strong><VehicleLine booking={booking} /></div><BookingBadge status={booking.status} /></div>
-      {canAct(booking, "check_in") ? <>
-        <Field label="Customer’s six-digit OTP" help="Ask the driver for the check-in code in their booking."><input className="otp-input" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" required value={otp} maxLength={6} onChange={event => setOtp(event.target.value.replace(/\D/g, ""))} /></Field>
-        {isMock && <InlineMessage>Demo check-in code · {demoOtp}</InlineMessage>}
-        {scannerError && <InlineMessage type="error">{scannerError}</InlineMessage>}
+      {eligible ? <>
+        {qrPayload ? <InlineMessage>QR scanned. Confirm arrival to verify the credential.</InlineMessage> : <>
+          <Field label="Customer’s six-digit OTP" help="Ask the driver for the check-in code in their booking."><input className="otp-input" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" required value={otp} maxLength={6} onChange={event => setOtp(event.target.value.replace(/\D/g, ""))} /></Field>
+          {isMock && <InlineMessage>Demo check-in code · {demoOtp}</InlineMessage>}
+        </>}
+        {!qrPayload && scannerError && <InlineMessage type="error">{scannerError}</InlineMessage>}
         {scanning && <video className="qr-video" ref={video} muted playsInline />}
-        <div className="button-row"><Button type="submit" disabled={busy || otp.length !== 6}><ShieldCheck size={17} /> Verify and confirm arrival</Button>
-          <Button variant="secondary" onClick={() => {
-            if (scanning) { setScanning(false); return; }
-            if (!("BarcodeDetector" in window) || !navigator.mediaDevices) { setScannerError("QR scanning is unavailable in this browser. Enter the OTP above."); return; }
-            setScannerError(""); setScanning(true);
-          }}><ScanLine size={17} /> {scanning ? "Close camera" : "Scan QR"}</Button></div>
-      </> : <InlineMessage>This booking is no longer eligible for check-in.</InlineMessage>}
+        <div className="button-row">
+          <Button type="submit" disabled={busy || (!qrPayload && otp.length !== 6)}><ShieldCheck size={17} /> Verify and confirm arrival</Button>
+          {qrPayload ? <Button variant="secondary" onClick={() => { setQrPayload(undefined); setScannerError(""); }}>Use OTP instead</Button>
+            : <Button variant="secondary" onClick={() => {
+              if (scanning) { setScanning(false); return; }
+              if (!("BarcodeDetector" in window) || !navigator.mediaDevices) { setScannerError("QR scanning is unavailable in this browser. Enter the OTP above."); return; }
+              setScannerError(""); setScanning(true);
+            }}><ScanLine size={17} /> {scanning ? "Close camera" : "Scan QR"}</Button>}
+        </div>
+      </> : <CheckInNotice booking={booking} now={now} />}
     </form>
   </>;
 }

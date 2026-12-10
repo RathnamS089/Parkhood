@@ -40,18 +40,18 @@ export function demoWorkspace(now = Date.now()): Workspace {
     area: "Koramangala, Bengaluru", latitude: 12.9355, longitude: 77.614, capacity: 1, hourlyPaise: 6500, status: "paused",
     photos: [{ id: sampleId(19, 2), url: "/parking-2.webp", category: "Parking space" }], access: "self_service",
   };
-  const booking = (index: number, name: string, initials: string, model: string, registration: string, status: Booking["status"], startsAt: string, endsAt: string, bay: number, expectedPaise: number, type = "Sedan", spot = listingId): Booking => ({
+  const booking = (index: number, name: string, initials: string, model: string, plate_masked: string, status: Booking["status"], startsAt: string, endsAt: string, bay: number, expectedPaise: number, type = "Sedan", spot = listingId): Booking => ({
     id: sampleId(22, index), listingId: spot, reference: "PF-" + (1040 + index), customer: { name, initials, phone: "+919000012003" },
-    vehicle: { model, registration, type }, startsAt, endsAt, bay, expectedPaise, status,
+    vehicle: { model, plate_masked, type }, startsAt, endsAt, bay, expectedPaise, status,
     paymentStatus: status === "cancelled" ? "refunded" : status === "pending_approval" ? "unpaid" : "paid",
   });
   const bookings = [
-    booking(1, "Priya Sharma", "PS", "Honda City", "KA 03 MN 4821", "confirmed", shortly(2), shortly(5), 1, 24000),
-    { ...booking(2, "Rahul Menon", "RM", "Tata Nexon", "KA 01 PX 6742", "active", shortly(-1), shortly(1), 2, 16000, "SUV"), extension: { endsAt: shortly(1.5) } },
-    booking(3, "Meera Iyer", "MI", "Hyundai i20", "KA 05 KJ 2918", "pending_approval", atLocal(dateOffset(today, 1), "10:00"), atLocal(dateOffset(today, 1), "13:00"), 1, 24000, "Hatchback"),
-    booking(4, "Karan Shah", "KS", "Skoda Slavia", "KA 04 ML 7130", "completed", atLocal(dateOffset(today, -1), "08:00"), atLocal(dateOffset(today, -1), "11:00"), 1, 24000),
-    booking(5, "Nisha Rao", "NR", "Maruti Swift", "KA 02 PR 1824", "cancelled", atLocal(dateOffset(today, 2), "14:00"), atLocal(dateOffset(today, 2), "15:00"), 1, 8000, "Hatchback"),
-    booking(6, "Dev Patel", "DP", "Toyota Glanza", "KA 51 NA 3097", "confirmed", atLocal(dateOffset(today, 3), "11:00"), atLocal(dateOffset(today, 3), "13:00"), 1, 13000, "Hatchback", secondListingId),
+    booking(1, "Priya Sharma", "PS", "Honda City", "KA •••• 4821", "confirmed", shortly(0.25), shortly(3.25), 1, 24000),
+    { ...booking(2, "Rahul Menon", "RM", "Tata Nexon", "KA •••• 6742", "active", shortly(-1), shortly(1), 2, 16000, "SUV"), extension: { endsAt: shortly(1.5) } },
+    booking(3, "Meera Iyer", "MI", "Hyundai i20", "KA •••• 2918", "pending_approval", atLocal(dateOffset(today, 1), "10:00"), atLocal(dateOffset(today, 1), "13:00"), 1, 24000, "Hatchback"),
+    booking(4, "Karan Shah", "KS", "Skoda Slavia", "KA •••• 7130", "completed", atLocal(dateOffset(today, -1), "08:00"), atLocal(dateOffset(today, -1), "11:00"), 1, 24000),
+    booking(5, "Nisha Rao", "NR", "Maruti Swift", "KA •••• 1824", "cancelled", atLocal(dateOffset(today, 2), "14:00"), atLocal(dateOffset(today, 2), "15:00"), 1, 8000, "Hatchback"),
+    booking(6, "Dev Patel", "DP", "Toyota Glanza", "KA •••• 3097", "confirmed", atLocal(dateOffset(today, 3), "11:00"), atLocal(dateOffset(today, 3), "13:00"), 1, 13000, "Hatchback", secondListingId),
   ];
   const entries: Entry[] = [];
   const monthDates = [1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27, 29, 31];
@@ -69,7 +69,7 @@ export function demoWorkspace(now = Date.now()): Workspace {
       const startsAt = atLocal(date, "08:00");
       const endsAt = atLocal(date, "14:00");
       const spot = index % 5 === 4 ? secondListingId : listingId;
-      const historical = { ...booking(30 + sequence, index % 2 ? "Ishaan Roy" : "Ananya Das", index % 2 ? "IR" : "AD", "Hyundai Verna", "KA 01 MH 2051",
+      const historical = { ...booking(30 + sequence, index % 2 ? "Ishaan Roy" : "Ananya Das", index % 2 ? "IR" : "AD", "Hyundai Verna", "KA •••• 2051",
         "completed", startsAt, endsAt, 1, grossPaise - commissionPaise, "Sedan", spot), reference: ref };
       bookings.push(historical);
       entries.push({ id: sampleId(23, sequence), bookingId: historical.id, reference: ref, listingId: spot, description: "Parking booking", at: endsAt,
@@ -81,7 +81,7 @@ export function demoWorkspace(now = Date.now()): Workspace {
     owner, listings: [primary, secondary], bookings, entries,
     notifications: [
       { id: sampleId(24, 1), kind: "approval", title: "New booking request", description: "Meera Iyer requested a bay at Indiranagar Driveway.", at: shortly(-0.25), read: false, href: "/bookings/" + bookings[2].id },
-      { id: sampleId(24, 2), kind: "arrival", title: "Rahul Menon has arrived", description: "Tata Nexon · KA 01 PX 6742 · Bay 2", at: shortly(-1), read: false, href: "/bookings/" + bookings[1].id },
+      { id: sampleId(24, 2), kind: "arrival", title: "Rahul Menon has arrived", description: "Tata Nexon · KA •••• 6742 · Bay 2", at: shortly(-1), read: false, href: "/bookings/" + bookings[1].id },
       { id: sampleId(24, 3), kind: "payout", title: "Demo settlement completed", description: "The latest sample settlement is in your payout history.", at: atLocal(dateOffset(today, -1)), read: true, href: "/payouts" },
       { id: sampleId(24, 4), kind: "verification", title: "Demo listing approved", description: "Indiranagar Driveway is available in the demo workspace.", at: atLocal(dateOffset(today, -4)), read: true, href: "/parking/" + listingId },
     ],
