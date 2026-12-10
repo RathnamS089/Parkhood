@@ -6,7 +6,7 @@
  */
 import { RULES } from "@/driver/config";
 import { addDays, fromIST, istParts } from "@/driver/lib/time";
-import type { BookingStatus, DriverDetails, DriverDetailsPublic, IssueReport, Notification, NotificationPrefs, PaymentStatus, PriceLine, Review, User, Vehicle, WaitlistStatus } from "@/driver/types";
+import type { BookingPayment, BookingStatus, DriverDetails, DriverDetailsPublic, IssueReport, Notification, NotificationPrefs, PaymentStatus, PriceLine, Review, User, Vehicle, WaitlistStatus } from "@/driver/types";
 import { readJSON, writeJSON } from "../storage";
 import { MOCK_LISTINGS, MOCK_USER } from "./fixtures";
 
@@ -39,6 +39,8 @@ export interface MockBooking {
   idempotency_key?: string;
   terms_version?: string | null;
   driver_details?: DriverDetailsPublic | null;
+  /** How it was paid (mock sheet or Razorpay test mode). */
+  payment?: BookingPayment | null;
 }
 
 export interface MockWaitlist {
@@ -66,7 +68,7 @@ export interface MockState {
   prefs: Record<string, NotificationPrefs>;
   reviews: (Review & { listing_id: string })[];
   issues: (IssueReport & { id: string; created_at: string })[];
-  orders: { id: string; booking_id: string; amount_paise: number; purpose: "booking" | "extension"; extension_ends_at?: string; status: "created" | "paid" | "failed" }[];
+  orders: { id: string; booking_id: string; amount_paise: number; purpose: "booking" | "extension"; extension_ends_at?: string; status: "created" | "paid" | "failed"; provider?: "mock" | "razorpay" }[];
   /** Driver licence + ID (last 4 only), per user. */
   driverDetails: Record<string, DriverDetails>;
   waitlist: MockWaitlist[];

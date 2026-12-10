@@ -6,7 +6,7 @@ export { authService, mockOpenResetLink } from "./auth";
 export { parkingService } from "./parking";
 export { availabilityService } from "./availability";
 export { bookingService, mockBooking } from "./booking";
-export { paymentService, openRazorpayCheckout } from "./payment";
+export { paymentService, openRazorpayCheckout, getPaymentsInfo, type PaymentsInfo } from "./payment";
 export { vehicleService } from "./vehicle";
 export { notificationService } from "./notification";
 export { reviewService } from "./review";

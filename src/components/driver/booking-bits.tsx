@@ -6,6 +6,7 @@ import { z } from "zod";
 import { MessageCircle, Phone } from "lucide-react";
 import { toast } from "sonner";
 import { isMockMode } from "@/driver/config";
+import { refundNote } from "@/driver/lib/payment-copy";
 import { BOOKING_STATUS, PAYMENT_STATUS_LABEL } from "@/driver/lib/labels";
 import { formatINR } from "@/driver/lib/money";
 import { refundFor } from "@/driver/lib/rules";
@@ -96,7 +97,7 @@ export function CancelSheet({ booking, open, onOpenChange, onCancelled }: { book
     setBusy(true);
     try {
       const b = await bookingService.cancel(booking.id, reason);
-      toast.success("Booking cancelled", { description: paid ? `Refund: ${formatINR(b.refund_paise)}${isMockMode ? " (simulated)" : ""}` : undefined });
+      toast.success("Booking cancelled", { description: paid ? `Refund: ${formatINR(b.refund_paise)}${refundNote(b)}` : undefined });
       onOpenChange(false);
       onCancelled(b);
     } catch (e) {
@@ -111,6 +112,9 @@ export function CancelSheet({ booking, open, onOpenChange, onCancelled }: { book
         <div className="rounded-xl bg-muted p-3">
           {paid ? <p>You'll get back <strong>{formatINR(refund.paise)}</strong> of {formatINR(booking.total_paise)}{refund.full ? " (full refund)" : ""}.</p> : <p>You haven't paid, so nothing is charged.</p>}
           <p className="mt-1 text-muted-foreground">{booking.cancellation_policy.title}: {booking.cancellation_policy.summary}</p>
+          {paid && refund.paise > 0 && booking.payment?.provider === "razorpay" && (
+            <p className="mt-1 text-muted-foreground">{booking.payment.test_mode ? "Refunded through Razorpay in test mode, so no real money moves." : "Refunded through Razorpay to how you paid. Banks usually take 5 to 7 working days."}</p>
+          )}
         </div>
         <Field label="Reason (optional)" htmlFor="cancel-reason"><Textarea id="cancel-reason" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Plans changed" maxLength={300} className="min-h-20" /></Field>
       </div>

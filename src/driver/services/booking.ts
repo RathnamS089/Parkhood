@@ -14,6 +14,7 @@ import type { Booking, CheckoutSummary, IssueReport } from "@/driver/types";
 import { validateWindow } from "./availability";
 import { ServiceError } from "./errors";
 import { request } from "./http";
+import { refundDemoPayment } from "./payment";
 import { holdExpiry, notify, toBooking } from "./mock/bookings";
 import { findListing, intervalFree } from "./mock/engine";
 import { siteFor } from "./mock/fixtures";
@@ -130,19 +131,28 @@ export const mockBooking: BookingService & { simulateOwnerApproval(id: string): 
   },
   async cancel(id, reason) {
     await latency(400);
-    return mutate((s) => {
+    // Check and price the refund first; a Razorpay test payment is refunded for
+    // real (test mode) before the booking flips to cancelled.
+    const pre = mutate(() => {
       const b = own(id);
       const now = Date.now();
       if (!["pending_approval", "payment_pending", "confirmed"].includes(b.status) || Date.parse(b.starts_at) <= now) {
         throw new ServiceError("This booking can't be cancelled any more.", "conflict", 409);
       }
       const paid = b.payment_status === "captured";
-      const refund = paid ? refundFor(POLICIES[findListing(b.listing_id)!.policy], b, now).paise : 0;
+      return { paid, refund: paid ? refundFor(POLICIES[findListing(b.listing_id)!.policy], b, now).paise : 0, payment: b.payment ?? null };
+    });
+    const viaRazorpay = pre.paid && pre.payment?.provider === "razorpay" && !!pre.payment.payment_id;
+    if (viaRazorpay && pre.refund > 0) await refundDemoPayment(pre.payment!.payment_id!, pre.refund);
+    return mutate((s) => {
+      const b = own(id);
+      const now = Date.now();
       b.status = "cancelled";
-      b.refund_paise = refund;
-      b.payment_status = paid ? (refund === b.total_paise ? "refunded" : refund > 0 ? "partially_refunded" : "captured") : "not_started";
+      b.refund_paise = pre.refund;
+      b.payment_status = pre.paid ? (pre.refund === b.total_paise ? "refunded" : pre.refund > 0 ? "partially_refunded" : "captured") : "not_started";
       b.hold_expires_at = null;
-      notify(s, b.driver_id, { kind: "booking", title: "Booking cancelled", body: paid ? `Refund of ₹${(refund / 100).toFixed(0)} (mock, no money moved). Reason: ${reason || "not given"}.` : "Your hold was released.", href: `/bookings/${b.id}` });
+      const how = viaRazorpay ? "Razorpay test refund, no real money" : "mock, no money moved";
+      notify(s, b.driver_id, { kind: "booking", title: "Booking cancelled", body: pre.paid ? `Refund of ₹${(pre.refund / 100).toFixed(0)} (${how}). Reason: ${reason || "not given"}.` : "Your hold was released.", href: `/bookings/${b.id}` });
       return toBooking(b, now);
     });
   },

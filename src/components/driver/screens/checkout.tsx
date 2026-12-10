@@ -19,7 +19,7 @@ import type { Booking } from "@/driver/types";
 import { MockPaymentSheet } from "../payment-sheet";
 import { ParkingPhoto } from "../parking-photo";
 import { AppHeader } from "../shell";
-import { usePay } from "../use-pay";
+import { usePay, usePaymentsInfo } from "../use-pay";
 import { AnimatedINR, Button, Card, ErrorState, MockBadge, Notice, Skeleton, StickyBar } from "../ui";
 import { CarThumb } from "../car3d";
 import { maskPlate } from "@/lib/plates";
@@ -52,11 +52,14 @@ export function CheckoutScreen() {
   const hold = useCountdown(booking?.hold_expires_at);
 
   const onPaid = useCallback((b: Booking) => {
-    toast.success(isMockMode ? "Booking confirmed (mock payment)" : "Payment received. Booking confirmed.");
+    toast.success(b.payment?.provider === "mock" || (!b.payment && isMockMode) ? "Booking confirmed (mock payment)" : "Payment received. Booking confirmed.");
     localAlert("Booked", `${b.parking.title}, ${fmtTime(b.starts_at)}–${fmtTime(b.ends_at)}. Ref ${b.reference}.`);
     router.replace(`/bookings/${b.id}?confirmed=1`);
   }, [router]);
   const pay = usePay(onPaid);
+  const payInfo = usePaymentsInfo();
+  const razorpay = payInfo?.provider === "razorpay";
+  const testMoney = razorpay ? payInfo.mode === "test" : isMockMode;
 
   async function proceed() {
     if (!pid || !vehicle) return;
@@ -98,7 +101,10 @@ export function CheckoutScreen() {
       <AppHeader title="Checkout" back />
       <div className="mx-auto max-w-3xl space-y-4 px-4 pt-4 md:px-6">
         <BookingSteps step={3} />
-        {isMockMode && <Notice tone="mock" title="Mock mode">Payment uses a simulated provider. No money moves and nothing is booked for real.</Notice>}
+        {payInfo && !razorpay && isMockMode && <Notice tone="mock" title="Mock mode">Payment uses a simulated provider. No money moves and nothing is booked for real.</Notice>}
+        {razorpay && payInfo.mode === "test" && (
+          <Notice tone="mock" title="Razorpay test mode">You pay in Razorpay's real checkout using its test details. No real money moves{isMockMode ? " and the demo spaces aren't real" : ""}.</Notice>
+        )}
         {booking?.status === "payment_pending" && hold && !expired && (
           <p className="flex items-center gap-2 rounded-xl bg-accent-soft px-3 py-2 text-sm text-accent-text"><Clock className="size-4" />We're holding this space for {hold.m}:{String(hold.s).padStart(2, "0")}. Pay before the timer ends.</p>
         )}
@@ -166,7 +172,7 @@ export function CheckoutScreen() {
       <StickyBar>
         <div className="min-w-0 flex-1">
           <p className="text-lg font-semibold">{q ? <AnimatedINR paise={q.total_paise} format={formatINR} /> : "…"}</p>
-          <p className="truncate text-xs text-muted-foreground">{needsApproval ? "Owner approves, then you pay" : isMockMode ? "Mock payment · no money moves" : "Secure payment"}</p>
+          <p className="truncate text-xs text-muted-foreground">{needsApproval ? "Owner approves, then you pay" : razorpay ? `Secure payment by Razorpay${testMoney ? " · test mode" : ""}` : isMockMode ? "Mock payment · no money moves" : "Secure payment"}</p>
         </div>
         <Button size="lg" onClick={proceed} loading={creating || pay.busy} disabled={!q || !vehicle || !!expired || booking?.status === "pending_approval"}>
           {needsApproval ? "Request to book" : booking?.status === "pending_approval" ? "Waiting for owner" : "Proceed to Payment"}

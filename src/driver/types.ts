@@ -299,6 +299,8 @@ export interface Booking {
   /** What the owner sees about the driver: masked. */
   driver_details: DriverDetailsPublic | null;
   terms_version: string | null;
+  /** Set once a payment was attempted. Older mock bookings don't have it. */
+  payment?: BookingPayment | null;
   created_at: ISODateTime;
   /** Server clock when this object was produced, for countdowns. */
   server_now: ISODateTime;
@@ -320,6 +322,20 @@ export interface PaymentOrder {
   /** Razorpay key id (public) when provider is razorpay. */
   key_id: string | null;
   purpose: "booking" | "extension";
+  /** True for Razorpay test keys (rzp_test_…): no real money moves. */
+  test_mode?: boolean;
+  /** Booking holds: Checkout closes itself when the hold runs out. */
+  hold_expires_at?: ISODateTime | null;
+}
+
+/** How a booking was paid, for the booking page and receipt. */
+export interface BookingPayment {
+  provider: "mock" | "razorpay";
+  /** Razorpay payment id (pay_…), or the mock id. */
+  payment_id: string | null;
+  /** card, upi, netbanking, wallet… when Razorpay reports it. */
+  method: string | null;
+  test_mode: boolean;
 }
 
 export interface PaymentResult {

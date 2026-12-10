@@ -126,10 +126,23 @@ Sign in, sign up, Google OAuth, password reset and sign out go straight to Supab
 
 ### Payments
 
+Razorpay Standard Checkout. Setup, flows and the webhook: [payments.md](payments.md).
+
 | Method and path | Body | Returns and rules |
 |---|---|---|
-| `POST /driver/payments/orders` | `{ booking_id, purpose: "booking" \| "extension", extension_ends_at? }` | `PaymentOrder { id, booking_id, amount_paise, currency, provider: "razorpay", key_id, purpose }`. The server creates the Razorpay order for the stored total (or the server-side extension quote). 409 if the hold expired or the booking doesn't need payment. `key_id` is the public Razorpay key; the secret never leaves the server. |
-| `POST /driver/payments/verify` | `{ order_id, provider, razorpay_payment_id, razorpay_order_id, razorpay_signature }` | `{ result: PaymentResult, booking }`. The server verifies the signature (and the webhook is the source of truth). Only then does the booking become `confirmed` or the extension apply. |
+| `GET /payments/config` | | `{ provider: "razorpay" \| "mock", mode: "test" \| "live" \| null, key_id, flow: "backend" \| "demo" \| null }`. Public key id only. The app labels test mode from this. |
+| `POST /driver/payments/orders` | `{ booking_id, purpose: "booking" \| "extension", extension_ends_at? }` | `PaymentOrder { id, booking_id, amount_paise, currency, provider: "razorpay", key_id, purpose, test_mode, hold_expires_at }`. The server creates the Razorpay order for the stored total (or the stored `booking_extensions` row in `payment_pending`), and reuses an open order for the same amount. 409 if the hold expired or the booking doesn't need payment; 503 when Razorpay isn't configured. |
+| `POST /driver/payments/verify` | `{ order_id, provider: "razorpay", razorpay_payment_id, razorpay_order_id, razorpay_signature }` | `{ result: PaymentResult, booking }`. Only the order's driver. Checks HMAC-SHA256(`order_id\|payment_id`) with the key secret, then Razorpay's own record (captures it if auto-capture is off). Only then does the booking become `confirmed` or the extension apply. Money that arrives after the hold ended is refunded in full and `result.status` is `failed`. |
+| `POST /webhooks/razorpay` | Razorpay event, `X-Razorpay-Signature`, `x-razorpay-event-id` | Source of truth. Same capture as verify (idempotent), plus `payment.failed`, `refund.processed`, `refund.failed`. |
+
+`Booking.payment` (optional) says how it was paid: `{ provider, payment_id, method, test_mode }`.
+`Booking.payment_status` is `refund_pending` while a refund is on its way.
+
+`POST /driver/bookings/:id/cancel` refunds through Razorpay: the policy amount is
+computed in the database (`refund_due_paise`, same rule as `src/driver/lib/rules.ts`),
+the refund is opened in the same transaction as the cancellation, then sent to Razorpay
+with our refund id as its receipt (unique per payment, so a retry can't refund twice).
+`GET /cron/payments` (Bearer `CRON_SECRET`) re-sends refunds that couldn't reach Razorpay.
 
 ### Vehicles
 
@@ -153,5 +166,9 @@ Sign in, sign up, Google OAuth, password reset and sign out go straight to Supab
 
 The `/driver/...` routes above are the contract. In this repository the
 existing `/api/*` routes cover profile, onboarding, vehicles, saved spaces and
-search (Phases 1 to 3); booking, payment and review endpoints are Phase 4 of
-`docs/PLAN.md`. Until they exist, run the driver app in mock mode.
+search (Phases 1 to 3), plus payments: `/driver/payments/orders`,
+`/driver/payments/verify`, `GET /driver/bookings/:id`, `POST /driver/bookings/:id/cancel`
+and the Razorpay webhook. Creating bookings, check-in/out, extensions and reviews
+are still Phase 4/5 of `docs/PLAN.md`. Until they exist, run the driver app in
+mock mode; with `rzp_test_` keys its demo bookings are paid through real
+Razorpay Checkout in test mode.

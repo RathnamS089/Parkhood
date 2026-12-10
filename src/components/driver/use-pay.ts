@@ -1,15 +1,26 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { localAlert } from "@/driver/lib/alerts";
 import { useSession } from "@/driver/hooks/session";
-import { errorMessage, openRazorpayCheckout, paymentService } from "@/driver/services";
+import { errorMessage, getPaymentsInfo, openRazorpayCheckout, paymentService, type PaymentsInfo } from "@/driver/services";
 import type { Booking, PaymentOrder } from "@/driver/types";
 
+/** Which payment provider the server is set up for (null while loading). */
+export function usePaymentsInfo() {
+  const [info, setInfo] = useState<PaymentsInfo | null>(null);
+  useEffect(() => {
+    let live = true;
+    void getPaymentsInfo().then((i) => { if (live) setInfo(i); });
+    return () => { live = false; };
+  }, []);
+  return info;
+}
+
 /**
- * Runs a payment through whichever provider the backend returned: opens the
- * labelled mock sheet in mock mode, Razorpay Checkout in shared mode. The
- * caller renders <MockPaymentSheet {...mockSheet} />.
+ * Runs a payment through whichever provider the server returned: the labelled
+ * mock sheet when no Razorpay keys are set, Razorpay Checkout otherwise (test
+ * mode in the demo app). The caller renders <MockPaymentSheet {...mockSheet} />.
  */
 export function usePay(onPaid: (b: Booking) => void) {
   const { session } = useSession();
