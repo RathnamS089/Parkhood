@@ -1,12 +1,17 @@
 "use client";
 import dynamic from "next/dynamic";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
+import type { MapController, MapPadding } from "@/components/explore/leaflet-map";
 import { GOOGLE_MAPS_API_KEY, hasGoogleMaps } from "@/driver/config";
 import type { LatLng } from "@/driver/types";
 import { cn } from "@/lib/utils";
 import { MockBadge, Skeleton } from "./ui";
 
-export interface Pin { id: string; lat: number; lng: number; label: string; muted?: boolean }
+export interface Pin {
+  id: string; lat: number; lng: number; label: string; muted?: boolean;
+  /** Live activity: booked right now, or free. */
+  status?: "free" | "booked";
+}
 interface Props {
   center: LatLng & { label?: string };
   pins?: Pin[];
@@ -18,8 +23,17 @@ interface Props {
   className?: string;
   /** Hide the "dev map" label (e.g. on tiny previews that show it elsewhere). */
   compactLabel?: boolean;
+  /** Where the "dev map" label sits (classes); top-left by default. */
+  labelClassName?: string;
+  controllerRef?: RefObject<MapController | null>;
+  padding?: MapPadding;
+  zoomControl?: boolean;
+  /** "3d": the free MapLibre + deck.gl map with 3D buildings (OpenFreeMap tiles, no key). */
+  mode?: "2d" | "3d";
 }
+export type { MapController, MapPadding };
 
+const Map3D = dynamic(() => import("./map-3d"), { ssr: false, loading: () => <Skeleton className="size-full rounded-none" /> });
 const Leaflet = dynamic(() => import("@/components/explore/leaflet-map"), { ssr: false, loading: () => <Skeleton className="size-full rounded-none" /> });
 
 /**
@@ -28,10 +42,10 @@ const Leaflet = dynamic(() => import("@/components/explore/leaflet-map"), { ssr:
  */
 export function MapView(props: Props) {
   return (
-    <div className={cn("pf-map relative overflow-hidden", props.className)}>
-      {hasGoogleMaps ? <GoogleMap {...props} /> : <Leaflet {...props} className="pf-map size-full" />}
-      {!hasGoogleMaps && (
-        <div className="pointer-events-none absolute left-2 top-2 z-[500]">
+    <div className={cn("pf-map relative isolate overflow-hidden", props.className)}>
+      {props.mode === "3d" ? <Map3D {...props} className="size-full" /> : hasGoogleMaps ? <GoogleMap {...props} /> : <Leaflet {...props} className="pf-map size-full" />}
+      {!hasGoogleMaps && props.mode !== "3d" && (
+        <div className={cn("pointer-events-none absolute left-2 top-2 z-[500]", props.labelClassName)}>
           <MockBadge>{props.compactLabel ? "Dev map" : "Dev map · OpenStreetMap"}</MockBadge>
         </div>
       )}
@@ -41,7 +55,7 @@ export function MapView(props: Props) {
 
 /* ---------------------------- Google Maps JS ---------------------------- */
 type G = { maps: { Map: new (el: HTMLElement, o: object) => GMap; Marker: new (o: object) => GMarker; Circle: new (o: object) => { setMap(m: GMap | null): void }; LatLngBounds: new () => { extend(p: object): void } } };
-type GMap = { setCenter(p: object): void; setZoom(z: number): void; fitBounds(b: object, pad?: number): void };
+type GMap = { setCenter(p: object): void; setZoom(z: number): void; getZoom(): number; panTo(p: object): void; panBy(x: number, y: number): void; fitBounds(b: object, pad?: number | object): void };
 type GMarker = { setMap(m: GMap | null): void; addListener(e: string, cb: () => void): void; setZIndex(z: number): void; setLabel(l: object): void };
 
 let loader: Promise<G> | null = null;
@@ -59,8 +73,9 @@ export function loadGoogle(): Promise<G> {
   return loader;
 }
 
-function GoogleMap({ center, pins = [], activeId, onPinClick, radiusM, areaCircle, zoom = 15 }: Props) {
+function GoogleMap({ center, pins = [], activeId, onPinClick, radiusM, areaCircle, zoom = 15, controllerRef, padding, zoomControl = true }: Props) {
   const el = useRef<HTMLDivElement>(null);
+  const padT = padding?.top ?? 48, padR = padding?.right ?? 48, padB = padding?.bottom ?? 48, padL = padding?.left ?? 48;
   const [g, setG] = useState<{ google: G; map: GMap } | null>(null);
   const [failed, setFailed] = useState(false);
   const click = useRef(onPinClick);
@@ -70,7 +85,7 @@ function GoogleMap({ center, pins = [], activeId, onPinClick, radiusM, areaCircl
     let alive = true;
     loadGoogle().then((google) => {
       if (!alive || !el.current) return;
-      const map = new google.maps.Map(el.current, { center, zoom, disableDefaultUI: true, zoomControl: true, clickableIcons: false, gestureHandling: "greedy" });
+      const map = new google.maps.Map(el.current, { center, zoom, disableDefaultUI: true, zoomControl, clickableIcons: false, gestureHandling: "greedy" });
       setG({ google, map });
     }).catch(() => setFailed(true));
     return () => { alive = false; };
@@ -95,10 +110,20 @@ function GoogleMap({ center, pins = [], activeId, onPinClick, radiusM, areaCircl
       objs.push(m);
       bounds.extend({ lat: p.lat, lng: p.lng });
     }
-    if (pins.length && !areaCircle) map.fitBounds(bounds, 48);
-    else { map.setCenter(center); map.setZoom(zoom); }
+    const pad = { top: padT, right: padR, bottom: padB, left: padL };
+    const fit = () => {
+      if (pins.length && !areaCircle) map.fitBounds(bounds, pad);
+      else { map.setCenter(center); map.setZoom(zoom); map.panBy(-(pad.left - pad.right) / 2, -(pad.top - pad.bottom) / 2); }
+    };
+    fit();
+    if (controllerRef) controllerRef.current = {
+      zoomIn: () => map.setZoom(map.getZoom() + 1),
+      zoomOut: () => map.setZoom(map.getZoom() - 1),
+      recenter: fit,
+      panTo: (lat, lng) => map.panTo({ lat, lng }),
+    };
     return () => objs.forEach((o) => o.setMap(null));
-  }, [g, center, pins, activeId, radiusM, areaCircle, zoom]);
+  }, [g, center, pins, activeId, radiusM, areaCircle, zoom, controllerRef, padT, padR, padB, padL]);
 
   if (failed) return <div className="flex size-full items-center justify-center bg-muted text-sm text-muted-foreground">Map unavailable</div>;
   return <div ref={el} className="size-full" role="region" aria-label="Map" />;

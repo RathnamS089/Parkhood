@@ -2,7 +2,7 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { ArrowLeft, BadgeCheck, Car, Footprints, IndianRupee, List, Map as MapIcon, ShieldCheck, SlidersHorizontal, Umbrella, Zap } from "lucide-react";
+import { BadgeCheck, Footprints, IndianRupee, Map as MapIcon, ShieldCheck, SlidersHorizontal, Umbrella, Zap } from "lucide-react";
 import { toast } from "sonner";
 import { useSession } from "@/driver/hooks/session";
 import { useAsync } from "@/driver/hooks/use-async";
@@ -10,14 +10,14 @@ import { VEHICLE_LABEL } from "@/driver/lib/labels";
 import { formatINR } from "@/driver/lib/money";
 import { SORT_LABELS, activeFilterCount } from "@/driver/lib/search";
 import { fallbackDest, tripFromParams, tripToParams, type Trip } from "@/driver/lib/trip";
-import { parkingService, placesService, errorMessage } from "@/driver/services";
+import { isMockMode } from "@/driver/config";
+import { parkingService, placesService, errorMessage, vehicleService } from "@/driver/services";
 import type { SearchFilters, SortKey, VehicleType } from "@/driver/types";
 import { VEHICLE_TYPES } from "@/driver/types";
-import { cn } from "@/lib/utils";
-import { MapView } from "../map-view";
-import { ParkingCard, ParkingCardSkeleton } from "../parking-card";
-import { DestinationSearch, TimeRangeButton, TimeRangeSheet } from "../trip-controls";
-import { Button, Chip, EmptyState, ErrorState, Select, Sheet } from "../ui";
+import { FilterButton, MapScreen, PlaceSearch, TripButtons, useDesktop } from "../map-screen";
+import { ParkingRow, ParkingRowSkeleton } from "../parking-card";
+import { TimeRangeSheet } from "../trip-controls";
+import { Button, Chip, EmptyState, ErrorState, MockBadge, Select, Sheet } from "../ui";
 
 const PRICE_STEPS = [3000, 5000, 8000];
 const DISTANCE_STEPS = [500, 1000, 2000];
@@ -57,6 +57,8 @@ export function ExploreScreen() {
   const [sheet, setSheet] = useState<null | "price" | "distance" | "vehicle" | "all">(null);
   const [hover, setHover] = useState<string | null>(null);
   const [savedIds, setSavedIds] = useState<string[]>([]);
+  const desktop = useDesktop();
+  const vehicles = useAsync(() => (session ? vehicleService.list() : Promise.resolve([])), [session?.user.id]);
 
   // Landing page sends ?q=…: resolve it to a place once.
   useEffect(() => {
@@ -102,77 +104,72 @@ export function ExploreScreen() {
   }
 
   const items = results.data?.items ?? [];
-  const pins = items.map((p) => ({ id: p.id, lat: p.approx_location.lat, lng: p.approx_location.lng, label: formatINR(p.hourly_paise) }));
+  const pins = items.map((p) => ({ id: p.id, lat: p.approx_location.lat, lng: p.approx_location.lng, label: formatINR(p.hourly_paise), status: p.availability === "unavailable" ? ("booked" as const) : ("free" as const) }));
   const detailHref = (id: string) => `/parking/${id}?${tripToParams({ ...trip, dest: dest ?? fallbackDest })}`;
   const nFilters = activeFilterCount(filters);
 
-  return (
-    <div className="mx-auto max-w-6xl">
-      {/* Search header */}
-      <div className="sticky top-0 z-30 space-y-3 border-b border-border bg-background/95 px-4 pb-3 pt-3 backdrop-blur md:top-16 md:px-6">
-        <div className="flex items-center gap-2">
-          <button type="button" onClick={() => router.push("/")} className="-ml-2 rounded-full p-2 hover:bg-muted" aria-label="Back to home"><ArrowLeft className="size-5" /></button>
-          <DestinationSearch className="flex-1" value={dest?.name ?? q ?? ""} onSelect={(p) => update({ dest: { name: p.name, lat: p.location.lat, lng: p.location.lng } })} />
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <TimeRangeButton start={trip.start} end={trip.end} onClick={() => setTimeOpen(true)} className="w-full py-2.5 shadow-none sm:w-auto" />
-          <Select aria-label="Sort" value={sort} onChange={(e) => setParam("sort", e.target.value === "recommended" ? null : e.target.value)} className="h-11 w-auto flex-1 text-sm sm:flex-none">
-            {Object.entries(SORT_LABELS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-          </Select>
-          <div className="ml-auto flex rounded-xl bg-muted p-1 md:hidden" role="radiogroup" aria-label="View">
-            {(["list", "map"] as const).map((v) => (
-              <button key={v} type="button" role="radio" aria-checked={view === v} onClick={() => setParam("view", v === "map" ? "map" : null)} className={cn("flex h-9 items-center gap-1.5 rounded-lg px-3 text-sm font-medium", view === v ? "bg-card shadow-card" : "text-muted-foreground")}>
-                {v === "list" ? <List className="size-4" /> : <MapIcon className="size-4" />}{v === "list" ? "List" : "Map"}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 md:-mx-6 md:px-6" aria-label="Filters">
-          <Chip active={nFilters > 0} onClick={() => setSheet("all")}><SlidersHorizontal />Filters{nFilters ? ` · ${nFilters}` : ""}</Chip>
-          <Chip active={!!filters.max_hourly_paise} onClick={() => setSheet("price")}><IndianRupee />{filters.max_hourly_paise ? `Up to ${formatINR(filters.max_hourly_paise)}/hr` : "Price"}</Chip>
-          <Chip active={!!filters.max_distance_m} onClick={() => setSheet("distance")}><Footprints />{filters.max_distance_m ? `Within ${filters.max_distance_m >= 1000 ? `${filters.max_distance_m / 1000} km` : `${filters.max_distance_m} m`}` : "Distance"}</Chip>
-          <Chip active={!!filters.covered} onClick={() => setFilters({ ...filters, covered: filters.covered ? undefined : true })}><Umbrella />Covered</Chip>
-          <Chip active={!!filters.cctv} onClick={() => setFilters({ ...filters, cctv: filters.cctv ? undefined : true })}><ShieldCheck />CCTV</Chip>
-          <Chip active={!!filters.vehicle_type} onClick={() => setSheet("vehicle")}><Car />{filters.vehicle_type ? VEHICLE_LABEL[filters.vehicle_type] : "Vehicle type"}</Chip>
-          <Chip active={!!filters.available_now} onClick={() => setFilters({ ...filters, available_now: filters.available_now ? undefined : true })}><Zap />Available now</Chip>
-          <Chip active={!!filters.verified} onClick={() => setFilters({ ...filters, verified: filters.verified ? undefined : true })}><BadgeCheck />Verified</Chip>
-        </div>
-      </div>
+  const distLabel = (m: number) => (m >= 1000 ? `${m / 1000} km` : `${m} m`);
+  const free = items.filter((x) => x.availability !== "unavailable").length;
 
-      <div className="md:grid md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] md:gap-6 md:px-6 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
-        <section aria-label="Results" className={cn("px-4 pt-4 md:px-0", view === "map" && "hidden md:block")}>
-          <div className="mb-3 flex items-baseline justify-between gap-2">
-            <h1 className="text-lg font-semibold tracking-tight">
-              {results.loading ? "Searching…" : `${items.length} space${items.length === 1 ? "" : "s"} near ${dest?.name ?? "…"}`}
-              {!results.loading && items.length > 0 && <span className="ml-2 text-sm font-normal text-muted-foreground">{items.filter((x) => x.availability !== "unavailable").length} free for your time</span>}
-            </h1>
+  return (
+    <>
+      <MapScreen
+        map={{ center: dest ? { lat: dest.lat, lng: dest.lng, label: dest.name } : { lat: fallbackDest.lat, lng: fallbackDest.lng }, pins, activeId: hover, onPinClick: (id) => router.push(detailHref(id)), radiusM: filters.max_distance_m ?? 1500 }}
+        initialSheet={view === "map" ? "peek" : "half"}
+        search={<PlaceSearch placeholder={dest ? "Search another place" : "Where are you going?"} onSelect={(p) => update({ dest: { name: p.name, lat: p.location.lat, lng: p.location.lng } })} />}
+        trip={<TripButtons start={trip.start} end={trip.end} onTime={() => setTimeOpen(true)} vehicles={vehicles.data} vehicleId={trip.vehicleId} vehicleType={trip.vehicleType} onVehicle={({ id, type }) => update({ vehicleId: id, vehicleType: type })} size={desktop ? "lg" : "md"} />}
+        filters={
+          <>
+            <FilterButton on={nFilters > 0} icon={<SlidersHorizontal />} onClick={() => setSheet("all")}>Filters{nFilters ? ` · ${nFilters}` : ""}</FilterButton>
+            <FilterButton on={!!filters.max_hourly_paise} icon={<IndianRupee />} onClick={() => setSheet("price")}>{filters.max_hourly_paise ? `Up to ${formatINR(filters.max_hourly_paise)}/hr` : "Price"}</FilterButton>
+            <FilterButton on={!!filters.max_distance_m} icon={<Footprints />} onClick={() => setSheet("distance")}>{filters.max_distance_m ? `Within ${distLabel(filters.max_distance_m)}` : "Distance"}</FilterButton>
+            <FilterButton on={!!filters.covered} icon={<Umbrella />} onClick={() => setFilters({ ...filters, covered: filters.covered ? undefined : true })}>Covered</FilterButton>
+            <FilterButton on={!!filters.cctv} icon={<ShieldCheck />} onClick={() => setFilters({ ...filters, cctv: filters.cctv ? undefined : true })}>CCTV</FilterButton>
+            <FilterButton on={!!filters.available_now} icon={<Zap />} onClick={() => setFilters({ ...filters, available_now: filters.available_now ? undefined : true })}>Available now</FilterButton>
+            <FilterButton on={!!filters.verified} icon={<BadgeCheck />} onClick={() => setFilters({ ...filters, verified: filters.verified ? undefined : true })}>Verified</FilterButton>
+          </>
+        }
+        header={
+          <div className="px-5 pb-3 pt-2 lg:pt-4">
+            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Parking near</p>
+            <div className="flex items-center gap-2">
+              <h1 className="min-w-0 flex-1 truncate text-xl font-semibold tracking-tight">
+                {results.loading ? "Searching…" : <><span className="sr-only">{items.length} space{items.length === 1 ? "" : "s"} near </span>{dest?.name ?? "…"}</>}
+              </h1>
+              {isMockMode && <MockBadge className="lg:hidden">Mock</MockBadge>}
+            </div>
+            <div className="mt-2 flex items-center justify-between gap-3">
+              <p className="text-sm text-muted-foreground">
+                {results.loading ? "Looking for free spaces…" : <><span className="font-medium text-foreground">{items.length} space{items.length === 1 ? "" : "s"}</span>{items.length > 0 && <> · {free} free<span className="hidden lg:inline"> for your time</span></>}</>}
+              </p>
+              <Select aria-label="Sort" value={sort} onChange={(e) => setParam("sort", e.target.value === "recommended" ? null : e.target.value)} className="h-9 w-auto max-w-[11rem] shrink-0 rounded-full py-0 pl-3 pr-8 text-sm">
+                {Object.entries(SORT_LABELS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+              </Select>
+            </div>
           </div>
-          <p className="mb-4 text-xs text-muted-foreground">Every space near this place, free ones first. Booked ones can still be opened to join the waiting queue. Locations are approximate until you book.</p>
+        }
+      >
+        <div className="p-2.5">
           {results.error ? (
             <ErrorState message={results.error} onRetry={() => results.reload()} />
           ) : results.loading ? (
-            <div className="grid gap-3 sm:grid-cols-2">{Array.from({ length: 4 }, (_, i) => <ParkingCardSkeleton key={i} />)}</div>
+            <div className="space-y-1">{Array.from({ length: 4 }, (_, i) => <ParkingRowSkeleton key={i} />)}</div>
           ) : items.length === 0 ? (
             <EmptyState icon={<MapIcon />} title="No parking near this place" description="Try a different time, widen the distance or clear some filters." action={nFilters ? <Button variant="outline" onClick={() => setFilters({})}>Clear filters</Button> : <Button variant="outline" onClick={() => setTimeOpen(true)}>Change time</Button>} />
           ) : (
-            <motion.ul layout className="grid gap-3 sm:grid-cols-2">
+            <motion.ul layout className="space-y-0.5">
               <AnimatePresence initial={false}>
                 {items.map((p) => (
                   <motion.li key={p.id} layout initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-                    <ParkingCard p={p} href={detailHref(p.id)} saved={savedIds.includes(p.id)} onToggleSave={() => toggleSave(p.id)} active={hover === p.id} onHover={setHover} />
+                    <ParkingRow p={p} href={detailHref(p.id)} saved={savedIds.includes(p.id)} onToggleSave={() => toggleSave(p.id)} active={hover === p.id} onHover={setHover} />
                   </motion.li>
                 ))}
               </AnimatePresence>
             </motion.ul>
           )}
-        </section>
-        <section aria-label="Map" className={cn("md:sticky md:top-[13.5rem] md:mt-4 md:h-[calc(100dvh-15rem)] md:self-start", view === "list" && "hidden md:block")}>
-          {dest && (
-            <MapView center={{ lat: dest.lat, lng: dest.lng, label: dest.name }} pins={pins} activeId={hover} onPinClick={(id) => router.push(detailHref(id))} radiusM={filters.max_distance_m ?? 1500}
-              className="h-[calc(100dvh-14rem)] md:h-full md:rounded-3xl md:border md:border-border" />
-          )}
-        </section>
-      </div>
+          <p className="px-2.5 pb-3 pt-2 text-xs text-muted-foreground">Free spaces first. Booked ones can still be opened to join the waiting queue. Locations are approximate until you book.</p>
+        </div>
+      </MapScreen>
 
       <TimeRangeSheet open={timeOpen} onOpenChange={setTimeOpen} start={trip.start} end={trip.end} onApply={(s, e) => update({ start: s, end: e })} />
       <Sheet open={sheet === "price"} onOpenChange={(o) => !o && setSheet(null)} title="Maximum price per hour">
@@ -209,6 +206,6 @@ export function ExploreScreen() {
           </div>
         </div>
       </Sheet>
-    </div>
+    </>
   );
 }

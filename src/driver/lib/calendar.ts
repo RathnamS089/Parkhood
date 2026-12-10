@@ -1,3 +1,4 @@
+import { maskPlate } from "@/lib/plates";
 import type { Booking } from "@/driver/types";
 
 const stamp = (iso: string) => new Date(iso).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
@@ -5,7 +6,7 @@ const stamp = (iso: string) => new Date(iso).toISOString().replace(/[-:]/g, "").
 function text(b: Booking) {
   return {
     title: `Parking: ${b.parking.title}`,
-    details: `ParkFee booking ${b.reference}. Vehicle ${b.vehicle.registration_number}. Check in within 10 minutes of the start or the booking is cancelled as a no-show.`,
+    details: `ParkFee booking ${b.reference}. Vehicle ${maskPlate(b.vehicle.registration_number)}. Check in within 10 minutes of the start or the booking is cancelled as a no-show.`,
     location: b.access?.address ?? b.parking.approx_area,
   };
 }

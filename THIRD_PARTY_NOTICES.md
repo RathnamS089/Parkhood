@@ -36,6 +36,20 @@ Map data © OpenStreetMap contributors, available under the Open Database
 License (https://www.openstreetmap.org/copyright). The attribution is shown on
 every map.
 
+## 3D map view and neighbourhood pictures
+
+The 3D map toggle uses MapLibre GL JS (BSD 3-Clause, licence in
+`node_modules/maplibre-gl/LICENSE.txt`) with deck.gl (MIT, licences in
+`node_modules/@deck.gl/*/LICENSE`) for the columns over each space. Its tiles
+and style come from OpenFreeMap (https://openfreemap.org), which needs no key,
+using OpenMapTiles schema data built from OpenStreetMap. The demo pictures in
+`public/demo/places/` are renders of that same map around each demo listing.
+Map data © OpenStreetMap contributors, Open Database License
+(https://www.openstreetmap.org/copyright); © OpenMapTiles
+(https://openmaptiles.org). The credit is shown on the 3D map and under the
+pictures. `scripts/copy-maplibre-worker.mjs` copies MapLibre's unmodified web
+worker into `public/vendor/maplibre/` so the browser can load it.
+
 ## Vehicle models
 
 The 3D vehicles in `public/models/vehicles/` are third-party models under the
@@ -57,3 +71,35 @@ colour.
 
 If any of these models can't load, the app falls back to simple vehicles drawn
 in code (`src/components/driver/car3d/build.ts`).
+
+## Liquid Glass components
+
+`src/components/liquid-glass/` holds files copied verbatim, unchanged, from
+[Liquid Glass](https://github.com/bilalgursen/liquid-glass) (commit `476bd84`):
+the search field, buttons, button group, badge, card, tabs and the glass engine
+they share. Update them by copying the files again, never by editing them.
+
+MIT License
+
+Copyright (c) 2026 Bilal Abdullah Gürşen
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Their keyboard, focus and ARIA behaviour comes from UI SDK (`@ui-sdk/core`,
+`@ui-sdk/react` 0.1.0-beta.13, Apache License 2.0), installed from npm.

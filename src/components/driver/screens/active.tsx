@@ -19,6 +19,7 @@ import { MockPaymentSheet } from "../payment-sheet";
 import { AppHeader } from "../shell";
 import { usePay } from "../use-pay";
 import { Button, Card, Chip, ErrorState, MockBadge, Sheet, Skeleton } from "../ui";
+import { maskPlate } from "@/lib/plates";
 
 function Ring({ fraction, overdue, children }: { fraction: number; overdue: boolean; children: React.ReactNode }) {
   const r = 108, c = 2 * Math.PI * r;
@@ -79,7 +80,7 @@ export function ActiveScreen({ id }: { id: string }) {
         <Card className="space-y-2 p-4 text-sm">
           <p className="font-semibold">{b.parking.title}</p>
           {b.access && <p className="flex items-start gap-2 text-muted-foreground"><MapPin className="mt-0.5 size-4 shrink-0" />{b.access.address}</p>}
-          <p className="text-muted-foreground">{b.vehicle.registration_number} · Booked {fmtTime(b.starts_at)} – {fmtTime(b.ends_at)}{b.extensions.length ? ` · extended ${b.extensions.length}×` : ""}</p>
+          <p className="text-muted-foreground">{maskPlate(b.vehicle.registration_number)} · Booked {fmtTime(b.starts_at)} – {fmtTime(b.ends_at)}{b.extensions.length ? ` · extended ${b.extensions.length}×` : ""}</p>
           <Link href={`/bookings/${b.id}`} className="inline-block font-medium text-accent-text">Booking details</Link>
         </Card>
 

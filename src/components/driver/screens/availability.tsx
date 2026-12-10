@@ -21,6 +21,7 @@ import { BookingSteps } from "./book-details";
 import { DayCalendar, Timeline, TimelineLegend } from "../timeline";
 import { VehicleChips } from "../trip-controls";
 import { AnimatedINR, Button, Card, ErrorState, Select, Skeleton, StickyBar } from "../ui";
+import { maskPlate } from "@/lib/plates";
 
 type View = "calendar" | "timeline";
 
@@ -198,7 +199,7 @@ export function AvailabilityScreen({ id }: { id: string }) {
           <h2 className="text-sm font-medium">Vehicle</h2>
           {terms && vehicle.id ? (
             <p className="flex items-center justify-between gap-2 rounded-xl bg-muted/60 px-3 py-2 text-sm">
-              <span>{(() => { const v = vehicles.data?.find((x) => x.id === vehicle.id); return v ? `${v.registration_number} · ${VEHICLE_LABEL[v.type]} · fits, terms accepted` : "…"; })()}</span>
+              <span>{(() => { const v = vehicles.data?.find((x) => x.id === vehicle.id); return v ? `${maskPlate(v.registration_number)} · ${VEHICLE_LABEL[v.type]} · fits, terms accepted` : "…"; })()}</span>
               <Link className="font-medium text-accent-text" href={`/parking/${id}/book?${bookParams()}`}>Change</Link>
             </p>
           ) : <VehicleChips vehicles={vehicles.data} value={vehicle.id} type={vehicle.type} onChange={setVehicle} />}

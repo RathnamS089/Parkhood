@@ -19,6 +19,7 @@ import { ParkingPhoto } from "../parking-photo";
 import { AppHeader, Page } from "../shell";
 import { Badge, Button, Card, EmptyState, ErrorState, Skeleton, Tabs } from "../ui";
 import { ExtendSheet } from "./active";
+import { maskPlate } from "@/lib/plates";
 
 const TAB_LABEL: Record<BookingTab, string> = { upcoming: "Upcoming", active: "Active", completed: "Completed", cancelled: "Cancelled" };
 
@@ -88,7 +89,7 @@ function BookingRow({ b, onSheet }: { b: Booking; onSheet: (k: "cancel" | "repor
           <div className="flex items-center justify-between gap-2"><StatusBadge b={b} /><span className="font-mono text-xs text-muted-foreground">{b.reference}</span></div>
           <p className="mt-1 truncate font-semibold">{b.parking.title}</p>
           <p className="text-sm text-muted-foreground">{relativeDay(istParts(b.starts_at).date)} · {fmtTime(b.starts_at)} – {fmtTime(b.ends_at)}</p>
-          <p className="text-sm text-muted-foreground">{b.vehicle.registration_number} · {formatINR(b.total_paise)}</p>
+          <p className="text-sm text-muted-foreground">{maskPlate(b.vehicle.registration_number)} · {formatINR(b.total_paise)}</p>
         </div>
         <ChevronRight className="size-5 self-center text-muted-foreground" />
       </Link>

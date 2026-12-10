@@ -13,6 +13,10 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Vendored Liquid Glass kit (MIT, bilalgursen/liquid-glass): copied verbatim, never edited.
+    "src/components/liquid-glass/**",
+    // MapLibre web worker, copied from node_modules by scripts/copy-maplibre-worker.mjs.
+    "public/vendor/**",
   ]),
 ]);
 

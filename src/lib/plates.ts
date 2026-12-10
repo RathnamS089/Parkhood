@@ -38,6 +38,19 @@ export function cleanPlate(raw: string) {
   return raw.toUpperCase().replace(/[^A-Z0-9]/g, "");
 }
 
+/**
+ * What the app shows for a plate: the state and the last 4 characters only,
+ * e.g. "KA05MN4821" -> "KA •••• 4821". The full number is stored for the
+ * booking record but never displayed.
+ */
+export function maskPlate(raw: string) {
+  const s = cleanPlate(raw);
+  if (s.length <= 4) return s;
+  const p = parsePlate(s);
+  const lead = p.ok ? (p.plate.kind === "bh" ? "BH" : p.plate.state) : /^[A-Z]{2}/.exec(s)?.[0];
+  return `${lead ? `${lead} ` : ""}•••• ${s.slice(-4)}`;
+}
+
 /** Space out letter/digit groups as the user types: "ka05mn12" -> "KA 05 MN 12". */
 export function formatPlateInput(raw: string) {
   return cleanPlate(raw).slice(0, 12).replace(/([A-Z])(?=\d)|(\d)(?=[A-Z])/g, "$1$2 ");

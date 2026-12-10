@@ -345,9 +345,11 @@ body:has(.pf-app) .pf-grain { display: none; }
 .pf-app .no-scrollbar::-webkit-scrollbar { display: none; }
 
 /* Map pins in the driver app. */
-.pf-app .pf-pin { border: 0; background: var(--card); color: var(--foreground); box-shadow: 0 2px 8px rgb(0 0 0 / .18); font: 600 12px/1.2 var(--font-body), system-ui, sans-serif; padding: 5px 10px; }
+/* Charcoal price pins (light text) read on any map; the one you point at, or whose row you point at, turns emerald. */
+.pf-app .pf-pin { border: 0; background: var(--foreground); color: var(--background); box-shadow: 0 2px 8px rgb(0 0 0 / .25); font: 600 12px/1.2 var(--font-body), system-ui, sans-serif; padding: 6px 10px; }
 .pf-app .pf-pin::after { border: 0; left: calc(50% - 5px); bottom: -4px; }
-.pf-app .pf-pin:hover, .pf-app .pf-pin.is-active { background: var(--primary); color: var(--primary-foreground); box-shadow: 0 4px 14px rgb(0 0 0 / .25); }
+.pf-app .pf-pin:hover, .pf-app .pf-pin.is-active { background: var(--primary); color: var(--primary-foreground); box-shadow: 0 4px 14px rgb(0 0 0 / .3); }
+.pf-app .pf-pin.is-muted { opacity: 1; background: var(--card); color: var(--muted-foreground); }
 .pf-app .pf-dest-dot { background: #1e2226; border-color: #fff; }
 .pf-app .pf-map .leaflet-tile-pane { filter: saturate(0.55) brightness(1.03); }
 .dark .pf-app .pf-map .leaflet-tile-pane { filter: grayscale(0.6) invert(0.9) contrast(0.9) brightness(0.9) hue-rotate(180deg); }
@@ -360,3 +362,18 @@ body:has(.pf-app) .pf-grain { display: none; }
 
 /* Keep focused/scrolled-to elements clear of the sticky header and action bar. */
 html:has(.pf-app) { scroll-padding-top: 5rem; scroll-padding-bottom: 7.5rem; }
+
+/* Map-first screens: the attribution stays visible above the sheet on phones. */
+@media (max-width: 1023.98px) {
+  .pf-mapscreen .leaflet-bottom.leaflet-right { bottom: auto; right: auto; left: 0; top: calc(6.75rem + env(safe-area-inset-top)); }
+  .pf-mapscreen .leaflet-control-attribution { border-radius: 0 6px 6px 0; }
+}
+/* The glass search field shows its own focus (it opens); the app's outline would box the bare input inside it. */
+.pf-app [data-glass-host] input:focus-visible { outline: none; }
+
+/* Live activity: a red dot on spaces that are booked right now. */
+.pf-app .pf-pin.is-booked::before { content: ""; position: absolute; top: -3px; right: -3px; width: 10px; height: 10px; border-radius: 9999px; background: rgb(222 74 74); box-shadow: 0 0 0 2px var(--background); }
+.pf-map3d .maplibregl-marker .pf-pin { cursor: pointer; }
+.pf-map3d .maplibregl-ctrl-attrib { font: 11px/1.3 var(--font-body), system-ui, sans-serif; }
+/* Keep the credit clear of the floating map buttons on wide screens. */
+@media (min-width: 1024px) { .pf-map3d .maplibregl-ctrl-bottom-right { margin-right: 4.5rem; } }

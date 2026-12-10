@@ -47,6 +47,8 @@ export interface Photo {
   url: string;
   alt: string;
   kind: "space" | "entrance" | "access_route" | "other";
+  /** Credit for a freely licensed photo (demo data uses Wikimedia Commons). */
+  credit?: { author: string; licence: string; licence_url?: string; source_url: string };
 }
 
 export interface User {

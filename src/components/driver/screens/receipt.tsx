@@ -9,6 +9,7 @@ import { bookingService } from "@/driver/services";
 import { AppLogo } from "../brand";
 import { AppHeader } from "../shell";
 import { Button, Card, ErrorState, Skeleton } from "../ui";
+import { maskPlate } from "@/lib/plates";
 
 export function ReceiptScreen({ id }: { id: string }) {
   const q = useAsync(() => bookingService.get(id), [id]);
@@ -31,7 +32,7 @@ export function ReceiptScreen({ id }: { id: string }) {
               <p className="font-semibold">{b.parking.title}</p>
               {b.access && <p className="text-muted-foreground">{b.access.address}</p>}
               <p className="mt-2">{fmtLongDay(b.starts_at)}, {fmtTime(b.starts_at)} – {fmtTime(b.ends_at)}</p>
-              <p className="text-muted-foreground">{VEHICLE_LABEL[b.vehicle.type]} · {b.vehicle.registration_number}</p>
+              <p className="text-muted-foreground">{VEHICLE_LABEL[b.vehicle.type]} · {maskPlate(b.vehicle.registration_number)}</p>
             </div>
             <table className="w-full text-sm"><tbody>
               {lines.map(([l, p]) => <tr key={l}><td className="py-1 text-muted-foreground">{l}</td><td className="py-1 text-right">{formatINR(p)}</td></tr>)}

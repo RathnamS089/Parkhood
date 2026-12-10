@@ -14,7 +14,7 @@ import { errorMessage, vehicleService } from "@/driver/services";
 import type { Vehicle } from "@/driver/types";
 import { VEHICLE_TYPES } from "@/driver/types";
 import { COLOURS, FUEL_LABELS, makesFor, modelsFor } from "@/content/vehicle-catalog";
-import { formatPlateInput, plateHint } from "@/lib/plates";
+import { formatPlateInput, plateHint, maskPlate } from "@/lib/plates";
 import { safeNext } from "@/driver/lib/nav";
 import { cn } from "@/lib/utils";
 import { Car3D, CarThumb } from "../car3d";
@@ -29,7 +29,7 @@ export function VehiclesScreen() {
 
   async function makeDefault(v: Vehicle) {
     setMenu(null);
-    try { await vehicleService.setDefault(v.id); toast.success(`${v.registration_number} is now your default`); q.reload(true); } catch (e) { toast.error(errorMessage(e)); }
+    try { await vehicleService.setDefault(v.id); toast.success(`${maskPlate(v.registration_number)} is now your default`); q.reload(true); } catch (e) { toast.error(errorMessage(e)); }
   }
   async function remove(v: Vehicle) {
     setBusy(true);
@@ -50,10 +50,10 @@ export function VehiclesScreen() {
                   <Card className="flex items-center gap-3 p-4">
                     <CarThumb vehicle={v} className="h-14 w-24 shrink-0 rounded-lg bg-muted/70 text-accent-text" />
                     <div className="min-w-0 flex-1">
-                      <p className="flex items-center gap-2 font-semibold">{v.registration_number}{v.is_default && <Badge tone="success">Default</Badge>}</p>
+                      <p className="flex items-center gap-2 font-semibold font-mono">{maskPlate(v.registration_number)}{v.is_default && <Badge tone="success">Default</Badge>}</p>
                       <p className="truncate text-sm text-muted-foreground">{[v.make, v.model].filter(Boolean).join(" ") || VEHICLE_LABEL[v.type]}{v.colour ? ` · ${v.colour}` : ""} · {VEHICLE_LABEL[v.type]}</p>
                     </div>
-                    <Button variant="ghost" size="icon" aria-label={`Options for ${v.registration_number}`} onClick={() => setMenu(v)}><MoreHorizontal /></Button>
+                    <Button variant="ghost" size="icon" aria-label={`Options for ${maskPlate(v.registration_number)}`} onClick={() => setMenu(v)}><MoreHorizontal /></Button>
                   </Card>
                 </motion.li>
               ))}
@@ -61,7 +61,7 @@ export function VehiclesScreen() {
           </ul>
         )}
       </Page>
-      <Sheet open={!!menu} onOpenChange={(o) => !o && setMenu(null)} title={menu?.registration_number ?? ""}>
+      <Sheet open={!!menu} onOpenChange={(o) => !o && setMenu(null)} title={menu ? maskPlate(menu.registration_number) : ""}>
         {menu && (
           <div className="grid gap-1">
             <Button variant="ghost" className="justify-start" asChild><Link href={`/vehicles/${menu.id}/edit`}><Pencil />Edit vehicle</Link></Button>
@@ -70,7 +70,7 @@ export function VehiclesScreen() {
           </div>
         )}
       </Sheet>
-      <Sheet open={!!confirmDelete} onOpenChange={(o) => !o && setConfirmDelete(null)} title="Remove this vehicle?" description={confirmDelete?.registration_number}
+      <Sheet open={!!confirmDelete} onOpenChange={(o) => !o && setConfirmDelete(null)} title="Remove this vehicle?" description={confirmDelete ? maskPlate(confirmDelete.registration_number) : undefined}
         footer={<div className="flex gap-2"><Button variant="outline" className="flex-1" onClick={() => setConfirmDelete(null)}>Keep</Button><Button variant="danger" className="flex-1" loading={busy} onClick={() => confirmDelete && remove(confirmDelete)}>Remove</Button></div>}>
         <p className="text-sm text-muted-foreground">Past bookings keep their vehicle details.</p>
       </Sheet>
@@ -128,10 +128,17 @@ export function VehicleFormScreen({ id }: { id?: string }) {
               ))}
             </div>
           </Field>
-          <Field label="Number plate" htmlFor="plate" error={errors.registration_number?.message} hint={hint ?? "As printed, e.g. KA 05 MN 1234 or 22 BH 1234 AA"}>
-            <Input id="plate" autoCapitalize="characters" autoComplete="off" aria-invalid={!!errors.registration_number} className="font-mono uppercase tracking-wider"
-              {...form.register("registration_number", { onChange: (e) => form.setValue("registration_number", formatPlateInput(e.target.value)) })} />
-          </Field>
+          {id ? (
+            // Saved plates are only ever shown masked; changing one means adding the vehicle again.
+            <Field label="Number plate" htmlFor="plate" hint="To change the plate, remove this vehicle and add it again.">
+              <Input id="plate" value={plate ? maskPlate(plate) : ""} readOnly disabled className="font-mono tracking-wider" />
+            </Field>
+          ) : (
+            <Field label="Number plate" htmlFor="plate" error={errors.registration_number?.message} hint={hint ?? "As printed, e.g. KA 05 MN 1234 or 22 BH 1234 AA"}>
+              <Input id="plate" autoCapitalize="characters" autoComplete="off" aria-invalid={!!errors.registration_number} className="font-mono uppercase tracking-wider"
+                {...form.register("registration_number", { onChange: (e) => form.setValue("registration_number", formatPlateInput(e.target.value)) })} />
+            </Field>
+          )}
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Make" htmlFor="make"><Input id="make" list="makes" placeholder={two ? "Honda" : "Maruti Suzuki"} {...form.register("make")} /></Field>
             <Field label="Model" htmlFor="model"><Input id="model" list="models" placeholder={two ? "Activa" : "Swift"} {...form.register("model")} /></Field>

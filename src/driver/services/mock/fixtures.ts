@@ -1,7 +1,8 @@
 /**
  * MOCK DATA for independent frontend development (NEXT_PUBLIC_APP_MODE=mock).
  * These are invented listings, owners and reviews; nothing here is a real
- * place to park. Photos are illustrations. The UI labels mock data as such.
+ * place to park. Each listing's pictures are 3D map views of the real
+ * neighbourhood around its invented location. The UI labels mock data as such.
  */
 import { POLICIES } from "@/driver/lib/labels";
 import type { AccessMethod, CheckInMethod, Facility, OwnerPublic, Photo, Review, SiteInfo, VehicleType, WeeklyWindow } from "@/driver/types";
@@ -198,20 +199,30 @@ export const MOCK_LISTINGS: MockListing[] = [
   },
 ];
 
-const PHOTO_ALT = {
-  driveway: "Driveway in front of a house",
-  carport: "Roofed carport beside a house",
-  basement: "Marked bay in an apartment basement",
-  bike: "Two-wheeler space inside a compound wall",
-} as const;
+/**
+ * Views of the real neighbourhood: 3D map renders of each demo listing's
+ * location (OpenFreeMap tiles, OpenStreetMap data), saved as JPEGs in
+ * public/demo/places. Listing photos show the approximate area; the entrance
+ * view with the exact pin is only handed out with a confirmed booking's
+ * access details. Hosts' own photos replace these in shared mode.
+ */
+const MAP_CREDIT = { author: "© OpenStreetMap contributors, OpenMapTiles, OpenFreeMap", licence: "ODbL", licence_url: "https://www.openstreetmap.org/copyright", source_url: "https://openfreemap.org" };
+const n = (l: MockListing) => Number(l.id.slice(-2));
 
 export function photosFor(l: MockListing): Photo[] {
-  const base = `/mock/parking`;
+  const base = `/demo/places/l${n(l)}`;
   return [
-    { id: `${l.id}-1`, url: `${base}/${l.scene}-${l.palette % 4}.svg`, alt: `${PHOTO_ALT[l.scene]} (illustration)`, kind: "space" },
-    { id: `${l.id}-2`, url: `${base}/entrance-${l.palette % 4}.svg`, alt: "Entrance gate (illustration)", kind: "entrance" },
-    { id: `${l.id}-3`, url: `${base}/street-${l.palette % 4}.svg`, alt: "Street outside (illustration)", kind: "access_route" },
+    { id: `${l.id}-1`, url: `${base}-area.jpg`, alt: `3D view of ${l.approx_area}. The shaded circle is the area the space is in; the exact spot is shared after booking.`, kind: "space", credit: MAP_CREDIT },
+    { id: `${l.id}-2`, url: `${base}-street.jpg`, alt: `Street-level 3D view across ${l.approx_area}`, kind: "access_route", credit: MAP_CREDIT },
   ];
+}
+
+/** The exact spot, with a pin on the bay. Only for confirmed bookings. */
+export function entrancePhotoFor(l: MockListing): Photo {
+  return {
+    id: `${l.id}-entrance`, url: `/demo/places/l${n(l)}-entrance.jpg`, kind: "entrance", credit: MAP_CREDIT,
+    alt: `3D view of the exact spot. The pin marks ${BAY_NAME[l.scene].toLowerCase()} at ${l.exact.address.replace(/ \(demo address\)$/, "").split(",").slice(0, 2).join(",")}.`,
+  };
 }
 
 export const MOCK_USER = {

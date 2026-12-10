@@ -11,7 +11,10 @@ import { useCountdown } from "@/driver/hooks/use-countdown";
 import { bookingService, notificationService } from "@/driver/services";
 import type { Booking } from "@/driver/types";
 import { cn } from "@/lib/utils";
+import { GlassButtonGroup, GlassButtonGroupItem, GlassButtonGroupText } from "@/components/liquid-glass/glass-button-group";
+import { GlassCard } from "@/components/liquid-glass/glass-card";
 import { AppLogo } from "./brand";
+import { useGlass } from "./glass";
 import { MockBadge } from "./ui";
 
 export const DRIVER_TABS = [
@@ -23,6 +26,8 @@ export const DRIVER_TABS = [
 
 /** Flow screens (details, booking, checkout, active parking) use a sticky action bar instead of the tab bar. */
 export const isFlowRoute = (p: string) => /^\/(parking\/|checkout|bookings\/[^/]+)/.test(p);
+/** Map-first screens fill the window under the top bar, with their own panel. */
+export const isMapRoute = (p: string) => p === "/" || p.startsWith("/explore");
 
 function useLiveCounts(pathname: string, signedIn: boolean) {
   const [unread, setUnread] = useState(0);
@@ -52,8 +57,8 @@ function ModeSwitch() {
     router.push(res.ok ? "/host" : "/host/start");
   }
   return (
-    <div role="radiogroup" aria-label="App mode" className="grid grid-cols-2 rounded-full bg-muted p-1 text-xs font-semibold">
-      <span role="radio" aria-checked className="inline-flex h-7 items-center gap-1 rounded-full bg-card px-3 shadow-card"><Car className="size-3.5" />Driver</span>
+    <div role="radiogroup" aria-label="App mode" className="grid grid-cols-2 rounded-full bg-foreground/[0.06] p-1 text-xs font-semibold dark:bg-white/10">
+      <span role="radio" aria-checked className="inline-flex h-7 items-center gap-1 rounded-full bg-white px-3 text-neutral-900 shadow-sm"><Car className="size-3.5" />Driver</span>
       <button type="button" role="radio" aria-checked={false} onClick={toHost} className="inline-flex h-7 items-center gap-1 rounded-full px-3 text-muted-foreground hover:text-foreground"><Home className="size-3.5" />Host</button>
     </div>
   );
@@ -64,44 +69,66 @@ export function DriverShell({ children }: { children: React.ReactNode }) {
   const { session } = useSession();
   const { unread, current } = useLiveCounts(pathname, Boolean(session));
   const flow = isFlowRoute(pathname);
+  const mapRoute = isMapRoute(pathname);
   const initial = session?.user.full_name?.[0]?.toUpperCase() ?? "?";
+  const glass = useGlass();
 
   return (
     <div className="pf-app flex min-h-dvh flex-col">
-      {/* Desktop / tablet top bar */}
-      <header className="sticky top-0 z-50 hidden border-b border-border bg-background/90 backdrop-blur md:block">
-        <div className="mx-auto flex h-16 max-w-6xl items-center gap-6 px-6">
-          <AppLogo />
-          <nav aria-label="Main" className="flex items-center gap-1">
-            {DRIVER_TABS.map(({ href, label, Icon, match }) => (
-              <Link key={href} href={href} aria-current={match(pathname) ? "page" : undefined} className={cn("relative inline-flex h-9 items-center gap-2 rounded-full px-3.5 text-sm font-medium", match(pathname) ? "text-foreground" : "text-muted-foreground hover:text-foreground")}>
-                {match(pathname) && <motion.span layoutId="pf-desk-nav" className="absolute inset-0 rounded-full bg-muted" transition={{ type: "spring", damping: 30, stiffness: 400 }} />}
-                <Icon className="relative size-4" /><span className="relative">{label}</span>
-              </Link>
-            ))}
+      {/* Desktop / tablet top bar: Liquid Glass islands. On map screens (from 1024px) it floats over the map. */}
+      <header className={cn("top-0 z-50 hidden md:block", mapRoute ? "sticky lg:pointer-events-none lg:fixed lg:inset-x-0" : "sticky")}>
+        <div aria-hidden className={cn("pointer-events-none absolute inset-0", mapRoute ? "border-b border-border bg-background/90 backdrop-blur lg:hidden" : "-bottom-5 bg-gradient-to-b from-background from-55% to-transparent")} />
+        <div className={cn("relative mx-auto flex h-16 items-center gap-3 px-4 lg:h-[4.5rem]", mapRoute ? "max-w-none" : "max-w-6xl md:px-6")}>
+          <GlassCard material={glass.material} className={cn("pointer-events-auto flex h-12 items-center rounded-full pl-2 pr-4", glass.tint)}>
+            <AppLogo />
+          </GlassCard>
+          <nav aria-label="Main" className="pointer-events-auto">
+            <GlassButtonGroup size="lg" material={glass.material} className={glass.tint}>
+              {DRIVER_TABS.map(({ href, label, Icon, match }) => {
+                const on = match(pathname);
+                return (
+                  <GlassButtonGroupItem key={href} asChild>
+                    <Link href={href} aria-current={on ? "page" : undefined} className={cn("relative gap-2 text-sm", on ? "text-foreground" : "text-foreground/60 hover:text-foreground")}>
+                      {on && <motion.span layoutId="pf-desk-nav" className="absolute inset-1 rounded-full bg-foreground/[0.08] dark:bg-white/15" transition={{ type: "spring", damping: 30, stiffness: 400 }} />}
+                      <Icon className="relative size-4" /><span className="relative">{label}</span>
+                    </Link>
+                  </GlassButtonGroupItem>
+                );
+              })}
+            </GlassButtonGroup>
           </nav>
-          <div className="ml-auto flex items-center gap-3">
-            {isMockMode && <MockBadge>Mock mode</MockBadge>}
-            {session && <ModeSwitch />}
-            {session ? (
-              <>
-                <Link href="/notifications" className="relative rounded-full p-2 hover:bg-muted" aria-label={`Notifications${unread ? `, ${unread} unread` : ""}`}>
-                  <Bell className="size-5" />
-                  {unread > 0 && <span className="absolute right-1 top-1 size-2.5 rounded-full bg-destructive ring-2 ring-background" />}
-                </Link>
-                <Link href="/profile" className="flex size-9 items-center justify-center rounded-full bg-primary text-sm font-semibold text-primary-foreground" aria-label="Profile">{initial}</Link>
-              </>
-            ) : (
-              <Link href={`/login?next=${encodeURIComponent(pathname)}`} className="text-sm font-semibold text-accent-text">Sign in</Link>
-            )}
+          <div className="pointer-events-auto ml-auto">
+            <GlassButtonGroup size="lg" material={glass.material} className={cn("gap-1", glass.tint)}>
+              {isMockMode && <GlassButtonGroupText className="!opacity-100 px-1"><MockBadge>Mock mode</MockBadge></GlassButtonGroupText>}
+              {session && <ModeSwitch />}
+              {session ? (
+                <>
+                  <GlassButtonGroupItem asChild>
+                    <Link href="/notifications" className="relative" aria-label={`Notifications${unread ? `, ${unread} unread` : ""}`}>
+                      <Bell className="size-5" />
+                      {unread > 0 && <span className="absolute right-2 top-2 size-2.5 rounded-full bg-destructive ring-2 ring-white dark:ring-[#22262b]" />}
+                    </Link>
+                  </GlassButtonGroupItem>
+                  <GlassButtonGroupItem asChild>
+                    <Link href="/profile" aria-label="Profile" className="!px-1">
+                      <span className="flex size-9 items-center justify-center rounded-full bg-primary text-sm font-semibold text-primary-foreground">{initial}</span>
+                    </Link>
+                  </GlassButtonGroupItem>
+                </>
+              ) : (
+                <GlassButtonGroupItem asChild>
+                  <Link href={`/login?next=${encodeURIComponent(pathname)}`} className="text-sm font-semibold text-accent-text">Sign in</Link>
+                </GlassButtonGroupItem>
+              )}
+            </GlassButtonGroup>
           </div>
         </div>
       </header>
 
-      <main id="main" className={cn("flex-1", flow ? "pb-28" : "pb-28 md:pb-10")}>{children}</main>
+      <main id="main" className={cn("flex-1", mapRoute ? "" : flow ? "pb-28" : "pb-28 md:pb-10")}>{children}</main>
 
-      {/* Active parking shortcut */}
-      {current && !pathname.startsWith(`/bookings/${current.id}`) && <ActivePill booking={current} raised={!flow} />}
+      {/* Active parking shortcut (map screens show it in their panel) */}
+      {current && !mapRoute && !pathname.startsWith(`/bookings/${current.id}`) && <ActivePill booking={current} raised={!flow} />}
 
       {/* Mobile bottom navigation */}
       {!flow && (
