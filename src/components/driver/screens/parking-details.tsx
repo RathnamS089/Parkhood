@@ -73,7 +73,7 @@ export function ParkingDetailsScreen({ id }: { id: string }) {
           </div>
         </div>
         {p && (
-          <GlassCard material={glass.material} className={cn("absolute bottom-3 left-3 flex max-w-[calc(100%-1.5rem)] items-center gap-3 rounded-[22px] py-2.5 pl-2.5 pr-4 md:bottom-5 md:left-5", glass.tint)}>
+          <GlassCard material={glass.material} role="group" aria-label="Host" className={cn("absolute bottom-3 left-3 flex max-w-[calc(100%-1.5rem)] items-center gap-3 rounded-[22px] py-2.5 pl-2.5 pr-4 md:bottom-5 md:left-5", glass.tint)}>
             <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-primary text-base font-semibold text-primary-foreground">{p.owner.first_name[0]}</span>
             <span className="min-w-0">
               <span className="block font-semibold">Hosted by {p.owner.first_name}{p.owner.verified && <BadgeCheck className="ml-1 inline size-4 text-sky-600" aria-label="ID verified" />}</span>
@@ -195,7 +195,7 @@ export function ParkingDetailsScreen({ id }: { id: string }) {
 
           {/* Desktop booking card */}
           <aside className="relative z-10 hidden md:-mt-40 md:block">
-            <GlassCard material={glass.material} className={cn("sticky top-24 space-y-4 p-5", glass.tint)}>
+            <GlassCard material={glass.material} tint={0.6} role="group" aria-label="Price and booking" className={cn("sticky top-24 space-y-4 p-5", glass.tint)}>
               <p><span className="text-2xl font-semibold">{formatINR(p.hourly_paise)}</span><span className="opacity-70"> / hour</span></p>
               <p className="text-sm opacity-75">{fmtDay(trip.start)} · {fmtTime(trip.start)} – {fmtTime(trip.end)}</p>
               <Button asChild block size="lg"><Link href={bookHref}>Book parking</Link></Button>

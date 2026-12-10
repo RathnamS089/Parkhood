@@ -338,6 +338,23 @@ body {
 html:has(.pf-app) { background: #f7f7f3; scrollbar-color: auto; }
 html.dark:has(.pf-app) { background: #101315; }
 body:has(.pf-app) .pf-grain { display: none; }
+/* Ambient light behind the driver screens. Liquid Glass shows what is behind it, so a
+   flat page leaves it nothing to bend; these soft glows give the glass bar and cards
+   colour to pick up. Fixed to the window, under the content (.pf-app isolates). */
+.pf-ambient {
+  position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background:
+    radial-gradient(42rem 30rem at 6% -4%, rgb(18 184 134 / 0.17), transparent 70%),
+    radial-gradient(36rem 28rem at 96% 8%, rgb(56 168 220 / 0.13), transparent 70%),
+    radial-gradient(40rem 30rem at 78% 104%, rgb(246 205 96 / 0.16), transparent 70%),
+    radial-gradient(34rem 26rem at -4% 88%, rgb(20 160 150 / 0.11), transparent 70%);
+}
+.dark .pf-ambient {
+  background:
+    radial-gradient(42rem 30rem at 6% -4%, rgb(18 184 134 / 0.14), transparent 70%),
+    radial-gradient(36rem 28rem at 96% 8%, rgb(56 168 220 / 0.10), transparent 70%),
+    radial-gradient(40rem 30rem at 78% 104%, rgb(246 205 96 / 0.07), transparent 70%);
+}
 .pf-app ::selection { background: var(--accent-soft); color: var(--foreground); }
 .pf-app :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .pf-app .shadow-card { box-shadow: var(--shadow); }

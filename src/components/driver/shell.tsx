@@ -3,7 +3,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
-import { Bell, Bookmark, CalendarDays, Car, Compass, Home, Timer, User } from "lucide-react";
+import { Bell, Bookmark, CalendarDays, Car, Compass, FlaskConical, Home, Timer, User } from "lucide-react";
 import { toast } from "sonner";
 import { APP_MODE, isMockMode } from "@/driver/config";
 import { useSession } from "@/driver/hooks/session";
@@ -13,9 +13,9 @@ import type { Booking } from "@/driver/types";
 import { cn } from "@/lib/utils";
 import { GlassButtonGroup, GlassButtonGroupItem, GlassButtonGroupText } from "@/components/liquid-glass/glass-button-group";
 import { GlassCard } from "@/components/liquid-glass/glass-card";
+import { GlassTabs } from "@/components/liquid-glass/glass-tabs";
 import { AppLogo } from "./brand";
 import { useGlass } from "./glass";
-import { MockBadge } from "./ui";
 
 export const DRIVER_TABS = [
   { href: "/", label: "Explore", Icon: Compass, match: (p: string) => p === "/" || p.startsWith("/explore") },
@@ -46,21 +46,27 @@ function useLiveCounts(pathname: string, signedIn: boolean) {
   return { unread, current };
 }
 
+type AppMode = "driver" | "host";
+
+/** Driver / Host as a glass segmented control: the lens slides to the mode you pick. */
 function ModeSwitch() {
   const router = useRouter();
-  async function toHost() {
+  const [mode, setMode] = useState<AppMode>("driver");
+  async function pick(next: AppMode) {
+    setMode(next);
+    if (next === "driver") return;
     if (APP_MODE !== "shared") {
       toast.info("Hosting runs on the shared backend", { description: "In mock mode the owner side isn't connected. Set NEXT_PUBLIC_APP_MODE=shared with Supabase to use it." });
+      window.setTimeout(() => setMode("driver"), 650);
       return;
     }
     const res = await fetch("/api/me/mode", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ mode: "host" }) });
     router.push(res.ok ? "/host" : "/host/start");
   }
   return (
-    <div role="radiogroup" aria-label="App mode" className="grid grid-cols-2 rounded-full bg-foreground/[0.06] p-1 text-xs font-semibold dark:bg-white/10">
-      <span role="radio" aria-checked className="inline-flex h-7 items-center gap-1 rounded-full bg-white px-3 text-neutral-900 shadow-sm"><Car className="size-3.5" />Driver</span>
-      <button type="button" role="radio" aria-checked={false} onClick={toHost} className="inline-flex h-7 items-center gap-1 rounded-full px-3 text-muted-foreground hover:text-foreground"><Home className="size-3.5" />Host</button>
-    </div>
+    <GlassTabs<AppMode> aria-label="App mode" size="md" value={mode} onValueChange={pick} className="bg-foreground/[0.05] dark:bg-white/10"
+      highlightClassName="bg-white shadow-[0_1px_3px_rgb(0_0_0/0.12)] dark:bg-white/20"
+      options={[{ value: "driver", label: "Driver", icon: <Car /> }, { value: "host", label: "Host", icon: <Home /> }]} />
   );
 }
 
@@ -74,10 +80,11 @@ export function DriverShell({ children }: { children: React.ReactNode }) {
   const glass = useGlass();
 
   return (
-    <div className="pf-app flex min-h-dvh flex-col">
+    <div className="pf-app isolate flex min-h-dvh flex-col">
+      {!mapRoute && <div aria-hidden className="pf-ambient" />}
       {/* Desktop / tablet top bar: Liquid Glass islands. On map screens (from 1024px) it floats over the map. */}
       <header className={cn("top-0 z-50 hidden md:block", mapRoute ? "sticky lg:pointer-events-none lg:fixed lg:inset-x-0" : "sticky")}>
-        <div aria-hidden className={cn("pointer-events-none absolute inset-0", mapRoute ? "border-b border-border bg-background/90 backdrop-blur lg:hidden" : "-bottom-5 bg-gradient-to-b from-background from-55% to-transparent")} />
+        <div aria-hidden className={cn("pointer-events-none absolute inset-0", mapRoute ? "border-b border-border bg-background/90 backdrop-blur lg:hidden" : "-bottom-5 bg-gradient-to-b from-background/90 from-50% to-transparent")} />
         <div className={cn("relative mx-auto flex h-16 items-center gap-3 px-4 lg:h-[4.5rem]", mapRoute ? "max-w-none" : "max-w-6xl md:px-6")}>
           <GlassCard material={glass.material} className={cn("pointer-events-auto flex h-12 items-center rounded-full pl-2 pr-4", glass.tint)}>
             <AppLogo />
@@ -89,7 +96,7 @@ export function DriverShell({ children }: { children: React.ReactNode }) {
                 return (
                   <GlassButtonGroupItem key={href} asChild>
                     <Link href={href} aria-current={on ? "page" : undefined} className={cn("relative gap-2 text-sm", on ? "text-foreground" : "text-foreground/60 hover:text-foreground")}>
-                      {on && <motion.span layoutId="pf-desk-nav" className="absolute inset-1 rounded-full bg-foreground/[0.08] dark:bg-white/15" transition={{ type: "spring", damping: 30, stiffness: 400 }} />}
+                      {on && <motion.span layoutId="pf-desk-nav" className="absolute inset-1 rounded-full bg-white shadow-[0_1px_3px_rgb(0_0_0/0.12)] dark:bg-white/15 dark:shadow-none" transition={{ type: "spring", damping: 30, stiffness: 400 }} />}
                       <Icon className="relative size-4" /><span className="relative">{label}</span>
                     </Link>
                   </GlassButtonGroupItem>
@@ -99,7 +106,8 @@ export function DriverShell({ children }: { children: React.ReactNode }) {
           </nav>
           <div className="pointer-events-auto ml-auto">
             <GlassButtonGroup size="lg" material={glass.material} className={cn("gap-1", glass.tint)}>
-              {isMockMode && <GlassButtonGroupText className="!opacity-100 px-1"><MockBadge>Mock mode</MockBadge></GlassButtonGroupText>}
+              {/* Inside glass, the label paints no chip of its own: colour and an icon carry it. */}
+              {isMockMode && <GlassButtonGroupText className="!opacity-100 gap-1.5 px-2 text-xs font-semibold text-amber-700 dark:text-amber-300"><FlaskConical className="size-3.5" aria-hidden />Mock mode</GlassButtonGroupText>}
               {session && <ModeSwitch />}
               {session ? (
                 <>

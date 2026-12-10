@@ -78,6 +78,8 @@ test("search, filter, pick a time, pay (mock) and see the confirmation", async (
 });
 
 test("check in, countdown, extend and check out an active booking", async ({ page }) => {
+  // The longest flow here: against `next dev` it runs close to the default 60 s.
+  test.setTimeout(120_000);
   const errors = watchErrors(page);
   // Fixed clock so the current slot is free whatever time the suite runs. Time still flows.
   await page.clock.install({ time: new Date("2027-01-11T10:05:00+05:30") });
