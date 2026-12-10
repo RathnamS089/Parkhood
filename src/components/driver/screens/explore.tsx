@@ -104,7 +104,7 @@ export function ExploreScreen() {
   }
 
   const items = results.data?.items ?? [];
-  const pins = items.map((p) => ({ id: p.id, lat: p.approx_location.lat, lng: p.approx_location.lng, label: formatINR(p.hourly_paise) }));
+  const pins = items.map((p) => ({ id: p.id, lat: p.approx_location.lat, lng: p.approx_location.lng, label: formatINR(p.hourly_paise), status: p.availability === "unavailable" ? ("booked" as const) : ("free" as const) }));
   const detailHref = (id: string) => `/parking/${id}?${tripToParams({ ...trip, dest: dest ?? fallbackDest })}`;
   const nFilters = activeFilterCount(filters);
 

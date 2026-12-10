@@ -223,7 +223,7 @@ describe("booking details: licence, ID, terms and fit", () => {
     await expect(bookingService.create({ parking_id: DRIVEWAY, vehicle_id: vehicle.id, ...win, terms_version: "old" }, "t0")).rejects.toMatchObject({ code: "conflict" });
     const b = await bookingService.create({ parking_id: DRIVEWAY, vehicle_id: vehicle.id, ...win, terms_version: await termsOf(DRIVEWAY) }, "t1");
     expect(b.terms_version).toBe(await termsOf(DRIVEWAY));
-    expect(b.driver_details?.licence_masked).toMatch(/^KA05•+345$/);
+    expect(b.driver_details?.licence_masked).toBe("KA •••• 2345");
     expect(b.check_in_deadline).toBe(new Date(Date.parse(win.starts_at) + 10 * 60_000).toISOString());
   });
   it("refuses a vehicle too big for the bay", async () => {

@@ -62,7 +62,7 @@ export function HomeScreen() {
 
   const go = (dest: { name: string; lat: number; lng: number }) => router.push(`/explore?${tripToParams({ ...trip, dest })}`);
   const firstName = session?.user.full_name?.split(" ")[0];
-  const pins = (nearby.data ?? []).map((p) => ({ id: p.id, lat: p.approx_location.lat, lng: p.approx_location.lng, label: `₹${p.hourly_paise / 100}` }));
+  const pins = (nearby.data ?? []).map((p) => ({ id: p.id, lat: p.approx_location.lat, lng: p.approx_location.lng, label: `₹${p.hourly_paise / 100}`, status: p.availability === "unavailable" ? ("booked" as const) : ("free" as const) }));
   const here = { name: loc.precise ? loc.label : DEFAULT_CENTER.name, lat: loc.lat, lng: loc.lng };
   const detail = (id: string) => `/parking/${id}?${tripToParams(trip)}`;
 

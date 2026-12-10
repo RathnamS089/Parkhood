@@ -6,7 +6,6 @@ import { metres } from "@/driver/lib/fit";
 import type { LatLng, ParkingDetails } from "@/driver/types";
 import { cn } from "@/lib/utils";
 import { loadGoogle } from "./map-view";
-import { MockBadge } from "./ui";
 
 /**
  * "How the place looks": Google's photorealistic 3D map (Map3DElement, Maps
@@ -75,9 +74,6 @@ export function SitePlan({ p }: { p: ParkingDetails }) {
   return (
     <figure className="space-y-2">
       <div className="relative overflow-hidden rounded-2xl border border-border bg-[#e9eee9] dark:bg-[#1c2420]" style={{ perspective: "900px" }}>
-        <div className="absolute left-2 top-2 z-10 flex gap-2">
-          {!hasGoogleMaps && <MockBadge>Sketch · 3D map needs a Google Maps key</MockBadge>}
-        </div>
         <button type="button" onClick={() => setTilt(!tilt)} className="absolute right-2 top-2 z-10 rounded-full bg-card/90 px-3 py-1 text-xs font-medium shadow">{tilt ? "Flat" : "Tilt 3D"}</button>
         <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Site plan: ${bay.label}, ${metres(bay.length_cm)} long and ${metres(bay.width_cm)} wide, gate ${metres(p.entrance.width_cm)} wide`}
           className="mx-auto block h-72 w-full transition-transform duration-500 motion-reduce:transition-none" style={{ transform: tilt ? "rotateX(48deg) scale(0.92)" : "none", transformOrigin: "50% 70%" }}>

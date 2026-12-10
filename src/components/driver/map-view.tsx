@@ -7,7 +7,11 @@ import type { LatLng } from "@/driver/types";
 import { cn } from "@/lib/utils";
 import { MockBadge, Skeleton } from "./ui";
 
-export interface Pin { id: string; lat: number; lng: number; label: string; muted?: boolean }
+export interface Pin {
+  id: string; lat: number; lng: number; label: string; muted?: boolean;
+  /** Live activity: booked right now, or free. */
+  status?: "free" | "booked";
+}
 interface Props {
   center: LatLng & { label?: string };
   pins?: Pin[];
@@ -24,9 +28,12 @@ interface Props {
   controllerRef?: RefObject<MapController | null>;
   padding?: MapPadding;
   zoomControl?: boolean;
+  /** "3d": the free MapLibre + deck.gl map with 3D buildings (OpenFreeMap tiles, no key). */
+  mode?: "2d" | "3d";
 }
 export type { MapController, MapPadding };
 
+const Map3D = dynamic(() => import("./map-3d"), { ssr: false, loading: () => <Skeleton className="size-full rounded-none" /> });
 const Leaflet = dynamic(() => import("@/components/explore/leaflet-map"), { ssr: false, loading: () => <Skeleton className="size-full rounded-none" /> });
 
 /**
@@ -36,8 +43,8 @@ const Leaflet = dynamic(() => import("@/components/explore/leaflet-map"), { ssr:
 export function MapView(props: Props) {
   return (
     <div className={cn("pf-map relative isolate overflow-hidden", props.className)}>
-      {hasGoogleMaps ? <GoogleMap {...props} /> : <Leaflet {...props} className="pf-map size-full" />}
-      {!hasGoogleMaps && (
+      {props.mode === "3d" ? <Map3D {...props} className="size-full" /> : hasGoogleMaps ? <GoogleMap {...props} /> : <Leaflet {...props} className="pf-map size-full" />}
+      {!hasGoogleMaps && props.mode !== "3d" && (
         <div className={cn("pointer-events-none absolute left-2 top-2 z-[500]", props.labelClassName)}>
           <MockBadge>{props.compactLabel ? "Dev map" : "Dev map · OpenStreetMap"}</MockBadge>
         </div>

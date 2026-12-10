@@ -146,7 +146,7 @@ describe("licence and ID", () => {
     expect(parseLicence("KA01 20190012345")).toEqual({ ok: true, value: "KA0120190012345" });
     expect(parseLicence("ZZ0120190012345").ok).toBe(false);
     expect(parseLicence("KA0130190012345", new Date("2026-12-09")).ok).toBe(false); // year 3019
-    expect(maskLicence("KA0120190012345")).toBe("KA01••••••••345");
+    expect(maskLicence("KA0120190012345")).toBe("KA •••• 2345");
   });
   it("checks ID formats, including the Aadhaar check digit", () => {
     const base = "23456789012";

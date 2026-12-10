@@ -34,7 +34,7 @@ test("search, filter, pick a time, pay (mock) and see the confirmation", async (
   // Booking details: registration no. and type, licence + ID on file, fit check, owner's terms
   await expect(page).toHaveURL(/\/book\?/);
   await expect(page.getByText(/^Fits /)).toBeVisible();
-  await expect(page.getByText(/Licence KA05/)).toBeVisible();
+  await expect(page.getByText(/Licence KA •••• 2345/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Continue" })).toBeDisabled();
   await page.getByRole("checkbox", { name: /I agree/ }).check();
   await page.getByRole("button", { name: "Continue" }).click();

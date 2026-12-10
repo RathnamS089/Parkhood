@@ -9,10 +9,10 @@
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { animate, motion, useDragControls, useMotionValue, useReducedMotion } from "framer-motion";
-import { useTheme } from "next-themes";
 import { Building2, Car, Clock, Hospital, LocateFixed, MapPin, Minus, Plus, ShoppingBag, TrainFront } from "lucide-react";
 import { GlassButton } from "@/components/liquid-glass/glass-button";
 import { GlassButtonGroup, GlassButtonGroupItem, GlassButtonGroupSeparator } from "@/components/liquid-glass/glass-button-group";
+import { GlassCard } from "@/components/liquid-glass/glass-card";
 import { GlassSearch, type GlassSearchItem, type GlassSearchLayer } from "@/components/liquid-glass/glass-search";
 import { hasGoogleMaps } from "@/driver/config";
 import { PLACE_CATEGORY_LABEL, VEHICLE_LABEL } from "@/driver/lib/labels";
@@ -42,11 +42,8 @@ export function useDesktop() {
  * filter that darkens the tiles in dark mode. There the controls are tinted
  * dark glass instead, so a light map never shows through them.
  */
-export function useGlass() {
-  const { resolvedTheme } = useTheme();
-  const dark = resolvedTheme === "dark";
-  return dark ? { material: "tinted" as const, tint: "bg-[#22262b] text-white" } : { material: "clear" as const, tint: "" };
-}
+export { useGlass } from "./glass";
+import { useGlass } from "./glass";
 
 /* ------------------------------ Place search ------------------------------ */
 
@@ -161,14 +158,16 @@ export function FilterButton({ on, children, icon, className, ...rest }: { on: b
 
 /* ------------------------------ Map controls ------------------------------ */
 
-function MapControls({ controller, onLocate, compact }: { controller: React.RefObject<MapController | null>; onLocate?: () => void; compact?: boolean }) {
+function MapControls({ controller, onLocate, compact, is3d, onToggle3d }: { controller: React.RefObject<MapController | null>; onLocate?: () => void; compact?: boolean; is3d: boolean; onToggle3d: () => void }) {
   const glass = useGlass();
   const locate = () => (onLocate ? onLocate() : controller.current?.recenter());
   const locateLabel = onLocate ? "Use my location" : "Back to the results";
   // Phones pinch to zoom: they get the locate button alone.
   if (compact) {
     return (
-      <GlassButtonGroup aria-label="Map" material={glass.material} className={glass.tint}>
+      <GlassButtonGroup aria-label="Map" orientation="vertical" material={glass.material} className={glass.tint}>
+        <GlassButtonGroupItem aria-label={is3d ? "Show flat map" : "Show 3D map"} aria-pressed={is3d} onClick={onToggle3d}><span className="text-xs font-bold">{is3d ? "2D" : "3D"}</span></GlassButtonGroupItem>
+        <GlassButtonGroupSeparator />
         <GlassButtonGroupItem aria-label={locateLabel} onClick={locate}><LocateFixed /></GlassButtonGroupItem>
       </GlassButtonGroup>
     );
@@ -179,7 +178,25 @@ function MapControls({ controller, onLocate, compact }: { controller: React.RefO
       <GlassButtonGroupItem aria-label="Zoom out" onClick={() => controller.current?.zoomOut()}><Minus /></GlassButtonGroupItem>
       <GlassButtonGroupSeparator />
       <GlassButtonGroupItem aria-label={locateLabel} onClick={locate}><LocateFixed /></GlassButtonGroupItem>
+      <GlassButtonGroupSeparator />
+      <GlassButtonGroupItem aria-label={is3d ? "Show flat map" : "Show 3D map"} aria-pressed={is3d} onClick={onToggle3d}><span className="text-xs font-bold">{is3d ? "2D" : "3D"}</span></GlassButtonGroupItem>
     </GlassButtonGroup>
+  );
+}
+
+/** Live activity: how many of the spaces on the map are free or booked right now. */
+function LiveActivity({ pins }: { pins: Pin[] }) {
+  const glass = useGlass();
+  const tracked = pins.filter((p) => p.status);
+  if (!tracked.length) return null;
+  const booked = tracked.filter((p) => p.status === "booked").length;
+  return (
+    <GlassCard material={glass.material} className={cn("flex items-center gap-3 rounded-full py-2 pl-3 pr-4 text-sm", glass.tint)} role="status" aria-live="polite">
+      <span className="relative flex size-2.5"><span className="absolute inline-flex size-full animate-ping rounded-full bg-emerald-500/60 motion-reduce:animate-none" /><span className="relative inline-flex size-2.5 rounded-full bg-emerald-600" /></span>
+      <span className="font-semibold">Right now</span>
+      <span className="inline-flex items-center gap-1.5"><span className="size-2 rounded-full bg-[rgb(16_150_100)]" />{tracked.length - booked} free</span>
+      <span className="inline-flex items-center gap-1.5"><span className="size-2 rounded-full bg-[rgb(222_74_74)]" />{booked} booked</span>
+    </GlassCard>
   );
 }
 
@@ -268,6 +285,7 @@ export function MapScreen({ map, search, trip, filters, header, children, onLoca
 }) {
   const desktop = useDesktop();
   const controller = useRef<MapController | null>(null);
+  const [is3d, setIs3d] = useState(false);
   // Keep the pins clear of the panel (desktop) or of the half-open sheet (phones).
   const [vh, setVh] = useState(800);
   useEffect(() => {
@@ -276,13 +294,13 @@ export function MapScreen({ map, search, trip, filters, header, children, onLoca
     window.addEventListener("resize", on);
     return () => window.removeEventListener("resize", on);
   }, []);
-  const padding = desktop ? { top: filters ? 148 : 96, left: 448, right: 88, bottom: 40 } : { top: 140, left: 24, right: 64, bottom: Math.round(vh * 0.5) };
+  const padding = desktop ? { top: filters ? 204 : 152, left: 448, right: 88, bottom: 40 } : { top: 140, left: 24, right: 64, bottom: Math.round(vh * 0.5) };
   return (
-    <div className="pf-mapscreen relative h-[calc(100dvh-4rem-env(safe-area-inset-bottom))] overflow-hidden md:h-[calc(100dvh-4rem)]">
-      <MapView {...map} controllerRef={controller} padding={padding} zoomControl={false} className="absolute inset-0" labelClassName="left-3 top-[calc(8.5rem+env(safe-area-inset-top))] lg:left-auto lg:top-auto lg:bottom-1.5 lg:right-[17rem]" />
+    <div className="pf-mapscreen relative h-[calc(100dvh-4rem-env(safe-area-inset-bottom))] overflow-hidden md:h-[calc(100dvh-4rem)] lg:h-dvh">
+      <MapView {...map} mode={is3d ? "3d" : "2d"} controllerRef={controller} padding={padding} zoomControl={false} className="absolute inset-0" labelClassName="left-3 top-[calc(8.5rem+env(safe-area-inset-top))] lg:left-auto lg:top-auto lg:bottom-1.5 lg:right-[17rem]" />
 
       {/* Glass controls over the map. Trip times read the clock, so they render after hydration. */}
-      <div className="pointer-events-none absolute inset-x-0 top-0 z-30 space-y-3 p-3 pt-[max(0.75rem,env(safe-area-inset-top))] lg:p-4">
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-30 space-y-3 p-3 pt-[max(0.75rem,env(safe-area-inset-top))] lg:p-4 lg:pt-[4.5rem]">
         <div className="flex items-start gap-3">
           <div className="pointer-events-auto w-full lg:w-[400px] lg:shrink-0">{search}</div>
           {desktop && trip && <div className="pointer-events-auto flex flex-wrap gap-2"><ClientOnly>{trip}</ClientOnly></div>}
@@ -296,11 +314,12 @@ export function MapScreen({ map, search, trip, filters, header, children, onLoca
       </div>
 
       <div className="absolute right-3 top-[calc(7.75rem+env(safe-area-inset-top))] z-30 lg:bottom-6 lg:right-4 lg:top-auto">
-        <MapControls controller={controller} onLocate={onLocate} compact={!desktop} />
+        <MapControls controller={controller} onLocate={onLocate} compact={!desktop} is3d={is3d} onToggle3d={() => setIs3d((v) => !v)} />
       </div>
+      {desktop && <div className="pointer-events-auto absolute bottom-6 left-[440px] z-30"><LiveActivity pins={map.pins} /></div>}
 
       {desktop ? (
-        <aside aria-label="Parking spaces" className="absolute bottom-4 left-4 top-[76px] z-20 flex w-[400px] flex-col overflow-hidden rounded-3xl border border-border bg-card shadow-xl">
+        <aside aria-label="Parking spaces" className="absolute bottom-4 left-4 top-[8.25rem] z-20 flex w-[400px] flex-col overflow-hidden rounded-3xl border border-border bg-card shadow-xl">
           <div className="shrink-0 border-b border-border">{header}</div>
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">{children}</div>
         </aside>

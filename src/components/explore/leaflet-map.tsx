@@ -3,7 +3,7 @@ import { useEffect, useRef, type RefObject } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 
-export interface MapPin { id: string; lat: number; lng: number; label: string; muted?: boolean }
+export interface MapPin { id: string; lat: number; lng: number; label: string; muted?: boolean; status?: "free" | "booked" }
 /** Imperative handle for controls drawn outside the map (glass zoom and locate buttons). */
 export interface MapController { zoomIn(): void; zoomOut(): void; recenter(): void; panTo(lat: number, lng: number): void }
 export interface MapPadding { top?: number; right?: number; bottom?: number; left?: number }
@@ -83,7 +83,7 @@ export default function LeafletMap({
     }
     for (const p of pins) {
       const mk = L.marker([p.lat, p.lng], {
-        icon: L.divIcon({ className: "pf-pin-wrap", html: `<button type="button" class="pf-pin${p.muted ? " is-muted" : ""}" aria-label="${p.label}">${p.label}</button>`, iconSize: undefined as unknown as L.PointExpression, iconAnchor: [28, 34] }),
+        icon: L.divIcon({ className: "pf-pin-wrap", html: `<button type="button" class="pf-pin${p.muted ? " is-muted" : ""}${p.status === "booked" ? " is-booked" : ""}" aria-label="${p.label}">${p.label}</button>`, iconSize: undefined as unknown as L.PointExpression, iconAnchor: [28, 34] }),
         riseOnHover: true,
       }).addTo(g);
       mk.on("click", () => click.current?.(p.id));

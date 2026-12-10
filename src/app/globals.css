@@ -370,3 +370,10 @@ html:has(.pf-app) { scroll-padding-top: 5rem; scroll-padding-bottom: 7.5rem; }
 }
 /* The glass search field shows its own focus (it opens); the app's outline would box the bare input inside it. */
 .pf-app [data-glass-host] input:focus-visible { outline: none; }
+
+/* Live activity: a red dot on spaces that are booked right now. */
+.pf-app .pf-pin.is-booked::before { content: ""; position: absolute; top: -3px; right: -3px; width: 10px; height: 10px; border-radius: 9999px; background: rgb(222 74 74); box-shadow: 0 0 0 2px var(--background); }
+.pf-map3d .maplibregl-marker .pf-pin { cursor: pointer; }
+.pf-map3d .maplibregl-ctrl-attrib { font: 11px/1.3 var(--font-body), system-ui, sans-serif; }
+/* Keep the credit clear of the floating map buttons on wide screens. */
+@media (min-width: 1024px) { .pf-map3d .maplibregl-ctrl-bottom-right { margin-right: 4.5rem; } }

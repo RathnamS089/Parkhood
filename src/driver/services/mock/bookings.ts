@@ -2,7 +2,7 @@ import { RULES } from "@/driver/config";
 import { POLICIES } from "@/driver/lib/labels";
 import type { Booking } from "@/driver/types";
 import { findListing } from "./engine";
-import { photosFor } from "./fixtures";
+import { entrancePhotoFor, photosFor } from "./fixtures";
 import type { MockBooking } from "./store";
 
 const REVEAL = new Set(["confirmed", "active", "completed", "disputed"]);
@@ -20,7 +20,7 @@ export function toBooking(b: MockBooking, now = Date.now()): Booking {
     tax_paise: b.tax_paise, total_paise: b.total_paise, additional_charges: b.additional_charges, refund_paise: b.refund_paise,
     cancellation_policy: POLICIES[l.policy], access_method: l.access_method,
     access: REVEAL.has(b.status) ? {
-      address: l.exact.address, location: { lat: l.exact.lat, lng: l.exact.lng }, entrance_photo: photos[1], instructions: l.instructions,
+      address: l.exact.address, location: { lat: l.exact.lat, lng: l.exact.lng }, entrance_photo: entrancePhotoFor(l), instructions: l.instructions,
       check_in_method: l.check_in_method, otp: l.check_in_method === "otp" ? b.otp : null, qr_payload: l.check_in_method === "qr" ? b.qr_payload : null,
     } : null,
     extensions: b.extensions, reviewed: b.reviewed, created_at: b.created_at, server_now: new Date(now).toISOString(),

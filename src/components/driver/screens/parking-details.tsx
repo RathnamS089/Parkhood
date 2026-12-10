@@ -15,7 +15,10 @@ import type { ParkingDetails, WeeklyWindow } from "@/driver/types";
 import { cn } from "@/lib/utils";
 import { MapView } from "../map-view";
 import { VehicleIcon } from "../parking-card";
-import { ParkingPhoto } from "../parking-photo";
+import { GlassButton } from "@/components/liquid-glass/glass-button";
+import { GlassCard } from "@/components/liquid-glass/glass-card";
+import { useGlass } from "../glass";
+import { ParkingPhoto, PhotoCredits } from "../parking-photo";
 import { SiteView } from "../site-view";
 import { Timeline, TimelineLegend } from "../timeline";
 import { Badge, Button, Card, Divider, ErrorState, MockBadge, Rating, Skeleton, StickyBar } from "../ui";
@@ -30,6 +33,7 @@ function hoursSummary(h: WeeklyWindow[]) {
 
 export function ParkingDetailsScreen({ id }: { id: string }) {
   const router = useRouter();
+  const glass = useGlass();
   const sp = useSearchParams();
   const { session } = useSession();
   const trip = useMemo(() => tripFromParams(new URLSearchParams(sp.toString())), [sp]);
@@ -61,14 +65,28 @@ export function ParkingDetailsScreen({ id }: { id: string }) {
     <div className="mx-auto max-w-5xl md:px-6 md:pt-6">
       <div className="relative">
         {p ? <Carousel p={p} /> : <Skeleton className="aspect-[4/3] w-full rounded-none md:aspect-[21/9] md:rounded-3xl" />}
-        <div className="absolute inset-x-0 top-0 flex items-center justify-between p-3">
-          <button type="button" onClick={() => (window.history.length > 1 ? router.back() : router.push("/explore"))} aria-label="Back" className="flex size-10 items-center justify-center rounded-full bg-white/95 text-neutral-900 shadow"><ArrowLeft className="size-5" /></button>
+        <div className="absolute inset-x-0 top-0 flex items-center justify-between p-3 md:p-4">
+          <GlassButton size="md" material={glass.material} className={glass.tint} icon={<ArrowLeft />} aria-label="Back" onClick={() => (window.history.length > 1 ? router.back() : router.push("/explore"))} />
           <div className="flex gap-2">
-            <button type="button" onClick={share} aria-label="Share" className="flex size-10 items-center justify-center rounded-full bg-white/95 text-neutral-900 shadow"><Share2 className="size-[18px]" /></button>
-            <button type="button" onClick={toggleSave} aria-pressed={saved} aria-label={saved ? "Remove from saved" : "Save parking"} className="flex size-10 items-center justify-center rounded-full bg-white/95 text-neutral-900 shadow"><Heart className={cn("size-[18px]", saved && "fill-rose-500 text-rose-500")} /></button>
+            <GlassButton size="md" material={glass.material} className={glass.tint} icon={<Share2 />} aria-label="Share" onClick={share} />
+            <GlassButton size="md" material={glass.material} className={glass.tint} icon={<Heart className={cn(saved && "fill-rose-500 text-rose-500")} />} aria-pressed={saved} aria-label={saved ? "Remove from saved" : "Save parking"} onClick={toggleSave} />
           </div>
         </div>
+        {p && (
+          <GlassCard material={glass.material} className={cn("absolute bottom-3 left-3 flex max-w-[calc(100%-1.5rem)] items-center gap-3 rounded-[22px] py-2.5 pl-2.5 pr-4 md:bottom-5 md:left-5", glass.tint)}>
+            <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-primary text-base font-semibold text-primary-foreground">{p.owner.first_name[0]}</span>
+            <span className="min-w-0">
+              <span className="block font-semibold">Hosted by {p.owner.first_name}{p.owner.verified && <BadgeCheck className="ml-1 inline size-4 text-sky-600" aria-label="ID verified" />}</span>
+              <span className="block text-sm opacity-75">
+                Since {new Intl.DateTimeFormat("en-IN", { month: "short", year: "numeric" }).format(new Date(p.owner.joined_at))}
+                {p.owner.response_time_minutes != null && `, replies in about ${p.owner.response_time_minutes} min`}
+                {p.owner.rating != null && <> <Star className="mb-0.5 ml-1 inline size-3 fill-amber-400 text-amber-400" /> {p.owner.rating.toFixed(1)}</>}
+              </span>
+            </span>
+          </GlassCard>
+        )}
       </div>
+      {p && <PhotoCredits photos={p.photos} label="3D map views" className="px-4 pt-2 md:px-1" />}
 
       {!p ? (
         <div className="space-y-3 p-4"><Skeleton className="h-7 w-2/3" /><Skeleton className="h-4 w-1/3" /><Skeleton className="h-32 w-full" /></div>
@@ -88,18 +106,6 @@ export function ParkingDetailsScreen({ id }: { id: string }) {
                 {trip.dest && p.approx_location && <span className="inline-flex items-center gap-1"><Footprints className="size-3.5" />near {trip.dest.name}</span>}
               </p>
             </header>
-
-            <Card className="flex items-center gap-3 p-4">
-              <span className="flex size-12 items-center justify-center rounded-full bg-accent-soft text-lg font-semibold text-accent-text">{p.owner.first_name[0]}</span>
-              <div className="min-w-0 flex-1">
-                <p className="font-semibold">Hosted by {p.owner.first_name}{p.owner.verified && <BadgeCheck className="ml-1 inline size-4 text-sky-600" aria-label="ID verified" />}</p>
-                <p className="text-sm text-muted-foreground">
-                  Since {new Intl.DateTimeFormat("en-IN", { month: "short", year: "numeric" }).format(new Date(p.owner.joined_at))}
-                  {p.owner.response_time_minutes != null && ` · replies in ~${p.owner.response_time_minutes} min`}
-                  {p.owner.rating != null && <> · <Star className="inline size-3 fill-amber-400 text-amber-400" /> {p.owner.rating.toFixed(1)}</>}
-                </p>
-              </div>
-            </Card>
 
             <p className="text-[15px] leading-relaxed">{p.description}</p>
 
@@ -188,13 +194,13 @@ export function ParkingDetailsScreen({ id }: { id: string }) {
           </div>
 
           {/* Desktop booking card */}
-          <aside className="hidden md:block">
-            <Card className="sticky top-24 space-y-4 p-5">
-              <p><span className="text-2xl font-semibold">{formatINR(p.hourly_paise)}</span><span className="text-muted-foreground"> / hour</span></p>
-              <p className="text-sm text-muted-foreground">{fmtDay(trip.start)} · {fmtTime(trip.start)} – {fmtTime(trip.end)}</p>
+          <aside className="relative z-10 hidden md:-mt-40 md:block">
+            <GlassCard material={glass.material} className={cn("sticky top-24 space-y-4 p-5", glass.tint)}>
+              <p><span className="text-2xl font-semibold">{formatINR(p.hourly_paise)}</span><span className="opacity-70"> / hour</span></p>
+              <p className="text-sm opacity-75">{fmtDay(trip.start)} · {fmtTime(trip.start)} – {fmtTime(trip.end)}</p>
               <Button asChild block size="lg"><Link href={bookHref}>Book parking</Link></Button>
-              <p className="text-center text-xs text-muted-foreground">You won't be charged yet</p>
-            </Card>
+              <p className="text-center text-xs opacity-70">You won't be charged yet</p>
+            </GlassCard>
           </aside>
         </div>
       )}

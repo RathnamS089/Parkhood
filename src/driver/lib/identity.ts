@@ -73,8 +73,10 @@ export function toStoredDetails(input: DriverDetailsInput, now = new Date()): { 
 }
 
 /** "KA01••••••••345" style: enough for an owner to compare at the gate. */
+/** State and last 4 characters only, e.g. "KA0120190012345" -> "KA •••• 2345". */
 export function maskLicence(v: string) {
-  return v.length <= 7 ? v : `${v.slice(0, 4)}${"•".repeat(v.length - 7)}${v.slice(-3)}`;
+  const s = compact(v);
+  return s.length <= 6 ? s : `${s.slice(0, 2)} •••• ${s.slice(-4)}`;
 }
 
 export function publicDetails(d: DriverDetails): DriverDetailsPublic {

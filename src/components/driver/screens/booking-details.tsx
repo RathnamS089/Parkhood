@@ -17,11 +17,12 @@ import { bookingService, errorMessage, mockBooking, paymentService } from "@/dri
 import type { Booking } from "@/driver/types";
 import { CancelSheet, ContactOwnerSheet, PaymentBadge, ReportIssueSheet, StatusBadge, directionsUrl } from "../booking-bits";
 import { MockPaymentSheet } from "../payment-sheet";
-import { ParkingPhoto } from "../parking-photo";
+import { ParkingPhoto, PhotoCredits } from "../parking-photo";
 import { CarThumb } from "../car3d";
 import { AppHeader } from "../shell";
 import { usePay } from "../use-pay";
 import { Button, Card, ErrorState, MockBadge, Notice, Skeleton, StickyBar } from "../ui";
+import { maskPlate } from "@/lib/plates";
 
 export function BookingDetailsScreen({ id }: { id: string }) {
   const router = useRouter();
@@ -88,7 +89,7 @@ export function BookingDetailsScreen({ id }: { id: string }) {
               ["Parking time", `${fmtTime(b.starts_at)} – ${fmtTime(b.ends_at)}`],
               ["Duration", formatMinutes((Date.parse(b.ends_at) - Date.parse(b.starts_at)) / 60_000)],
               ["Vehicle", <span key="v" className="inline-flex items-center gap-1"><CarThumb vehicle={b.vehicle} className="-my-1 -ml-1 h-6 w-9" />{b.vehicle.make ? `${b.vehicle.make} ${b.vehicle.model ?? ""}` : VEHICLE_LABEL[b.vehicle.type]}</span>],
-              ["Plate", b.vehicle.registration_number],
+              ["Plate", maskPlate(b.vehicle.registration_number)],
             ].map(([k, v]) => <div key={String(k)} className="bg-card p-3"><dt className="text-xs text-muted-foreground">{k}</dt><dd className="mt-0.5 font-medium">{v}</dd></div>)}
           </dl>
         </Card>
@@ -104,7 +105,16 @@ export function BookingDetailsScreen({ id }: { id: string }) {
           <Card className="space-y-4 p-4">
             <h2 className="font-semibold">Getting there</h2>
             <div className="flex items-start gap-3"><MapPin className="mt-0.5 size-5 shrink-0 text-accent-text" /><p className="text-sm">{b.access.address}</p></div>
-            {b.access.entrance_photo && <div className="overflow-hidden rounded-xl"><ParkingPhoto photo={b.access.entrance_photo} className="aspect-[16/9]" /><p className="bg-muted px-3 py-1.5 text-xs text-muted-foreground">Entrance</p></div>}
+            {b.access.entrance_photo && (
+              <figure className="overflow-hidden rounded-xl border">
+                <ParkingPhoto photo={{ ...b.access.entrance_photo, alt: "" }} className="aspect-[16/9]" />
+                <figcaption className="space-y-1 bg-muted px-3 py-2.5">
+                  <span className="block text-sm font-medium">Where to park</span>
+                  <span className="block text-sm text-muted-foreground">{b.access.entrance_photo.alt}</span>
+                  <PhotoCredits photos={[b.access.entrance_photo]} className="block pt-0.5" />
+                </figcaption>
+              </figure>
+            )}
             <div className="rounded-xl bg-muted p-3 text-sm"><p className="mb-1 flex items-center gap-1.5 font-medium"><KeyRound className="size-4" />Access instructions</p><p className="text-muted-foreground">{b.access.instructions}</p></div>
             <div className="grid grid-cols-2 gap-2">
               {nav && <Button asChild variant="outline"><a href={nav} target="_blank" rel="noreferrer"><Navigation />Navigate</a></Button>}

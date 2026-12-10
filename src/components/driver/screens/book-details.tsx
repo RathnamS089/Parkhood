@@ -19,6 +19,7 @@ import { FitPreview3D } from "../car3d";
 import { AppHeader } from "../shell";
 import { VehicleChips } from "../trip-controls";
 import { Button, Card, ErrorState, Field, Input, Notice, Select, Skeleton, StickyBar } from "../ui";
+import { maskPlate } from "@/lib/plates";
 
 /** "1 Details · 2 Time · 3 Pay" from the wireframe's flow. */
 export function BookingSteps({ step }: { step: 1 | 2 | 3 }) {
@@ -66,7 +67,8 @@ export function BookDetailsScreen({ id }: { id: string }) {
   }, [vehicles.data, picked.id]);
   useEffect(() => {
     if (details.data === null) setEditing(true); // nothing on file yet
-    if (details.data) form.reset({ licence_number: details.data.licence_number, id_type: details.data.id_type, id_number: "" });
+    // The full licence number is never put back on screen: updating means typing it again.
+    if (details.data) form.reset({ licence_number: "", id_type: details.data.id_type, id_number: "" });
   }, [details.data, form]);
 
   const p = parking.data;
@@ -110,7 +112,7 @@ export function BookDetailsScreen({ id }: { id: string }) {
           ) : <VehicleChips vehicles={vehicles.data} value={picked.id} type={picked.type} onChange={setPicked} />}
           {vehicle && (
             <dl className="grid grid-cols-2 gap-3 rounded-xl bg-muted/60 p-3 text-sm">
-              <div><dt className="text-muted-foreground">Registration no.</dt><dd className="font-mono font-medium">{vehicle.registration_number}</dd></div>
+              <div><dt className="text-muted-foreground">Registration no.</dt><dd className="font-mono font-medium">{maskPlate(vehicle.registration_number)}</dd></div>
               <div><dt className="text-muted-foreground">Vehicle type</dt><dd className="font-medium">{VEHICLE_LABEL[vehicle.type]}{vehicle.make ? ` · ${vehicle.make} ${vehicle.model ?? ""}` : ""}</dd></div>
             </dl>
           )}
@@ -160,7 +162,7 @@ export function BookDetailsScreen({ id }: { id: string }) {
             </Card>
           ) : (
             <Card className="space-y-4 p-4">
-              <Field label="Driving licence number" htmlFor="licence" error={e.licence_number?.message} hint="As printed on your licence, e.g. KA01 20190012345">
+              <Field label="Driving licence number" htmlFor="licence" error={e.licence_number?.message} hint={details.data ? `On file: ${maskLicence(details.data.licence_number)}. Type the full number again to change it.` : "As printed on your licence, e.g. KA01 20190012345"}>
                 <Input id="licence" autoComplete="off" autoCapitalize="characters" spellCheck={false} aria-invalid={!!e.licence_number} {...form.register("licence_number")} />
               </Field>
               <div className="grid gap-4 sm:grid-cols-[180px_1fr]">
