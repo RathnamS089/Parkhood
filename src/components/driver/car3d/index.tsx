@@ -112,15 +112,15 @@ export function FitPreview3D({ vehicle, space, entrance, fits, className }: {
   const sideGap = Math.round((space.width_cm - spec.width * 100) / 2);
   const gateGap = entrance.width_cm - Math.round(spec.width * 100);
   const chip = (ok: boolean, text: string) => (
-    <span className={cn("rounded-full px-2 py-0.5 text-[11px] font-medium tabular-nums backdrop-blur", ok ? "bg-accent-soft/90 text-accent-text" : "bg-destructive/15 text-destructive")}>{text}</span>
+    <span className={cn("rounded-full px-2.5 py-1 text-[13px] font-medium tabular-nums backdrop-blur", ok ? "bg-accent-soft/90 text-accent-text" : "bg-destructive/15 text-destructive")}>{text}</span>
   );
   const label = `${describe(vehicle, spec)}, parked in bay ${space.label}. ${fits ? "It fits." : "It does not fit."}`;
   return (
     <Stage3D spec={spec} type={vehicle.type} stage={stage} label={label} className={className}>
-      <div className="pointer-events-none absolute inset-x-2 bottom-2 flex flex-wrap gap-1.5">
-        {chip(lengthGap >= 0, `${lengthGap >= 0 ? "+" : ""}${lengthGap} cm length`)}
-        {chip(sideGap >= 0, `${sideGap >= 0 ? "+" : ""}${sideGap} cm each side`)}
-        {chip(gateGap >= 20, `gate ${gateGap >= 0 ? "+" : ""}${gateGap} cm`)}
+      <div className="pointer-events-none absolute inset-x-3 bottom-3 flex flex-wrap gap-1.5">
+        {chip(lengthGap >= 0, `Length ${lengthGap >= 0 ? "+" : ""}${lengthGap} cm`)}
+        {chip(sideGap >= 0, `Sides ${sideGap >= 0 ? "+" : ""}${sideGap} cm each`)}
+        {chip(gateGap >= 20, `Gate ${gateGap >= 0 ? "+" : ""}${gateGap} cm`)}
       </div>
     </Stage3D>
   );

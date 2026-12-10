@@ -15,7 +15,7 @@ import { AppLogo } from "./brand";
 import { MockBadge, buttonVariants } from "./ui";
 
 export const DRIVER_TABS = [
-  { href: "/", label: "Find parking", short: "Explore", Icon: Search, match: (p: string) => p === "/" || p.startsWith("/explore") },
+  { href: "/", label: "Find parking", short: "Explore", Icon: Search, match: (p: string) => p === "/" || ["/explore", "/parking", "/checkout"].some((x) => p.startsWith(x)) },
   { href: "/bookings", label: "Bookings", short: "Bookings", Icon: CalendarDays, match: (p: string) => p.startsWith("/bookings") },
   { href: "/saved", label: "Saved", short: "Saved", Icon: Bookmark, match: (p: string) => p.startsWith("/saved") },
   { href: "/profile", label: "Account", short: "Account", Icon: User, match: (p: string) => ["/profile", "/vehicles", "/settings", "/help", "/notifications"].some((x) => p.startsWith(x)) },
@@ -48,13 +48,13 @@ function HostLink() {
   const router = useRouter();
   async function go() {
     if (APP_MODE !== "shared") {
-      toast.info("Hosting runs on the shared backend", { description: "Set NEXT_PUBLIC_APP_MODE=shared with Supabase to use it." });
+      toast.info("Hosting isn't in this demo", { description: "The demo covers finding and booking parking. Listing a space opens on the live app." });
       return;
     }
     const res = await fetch("/api/me/mode", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ mode: "host" }) });
     router.push(res.ok ? "/host" : "/host/start");
   }
-  return <button type="button" onClick={go} className={buttonVariants({ variant: "ghost", size: "sm" })}>Host</button>;
+  return <button type="button" onClick={go} className="flex h-9 items-center rounded-full px-3.5 text-[15px] font-medium text-muted-foreground transition-colors hover:bg-field hover:text-foreground">Host</button>;
 }
 
 /** The top bar on tablets and desktops: logo, text navigation, account. */
@@ -87,7 +87,8 @@ function TopBar({ pathname, signedIn, unread, initial, wide }: { pathname: strin
                 <Bell className="size-5" strokeWidth={1.8} />
                 {unread > 0 && <span className="absolute right-2 top-2 size-2 rounded-full bg-destructive ring-2 ring-background" />}
               </Link>
-              <Link href="/profile" aria-label="Account" className="ml-1 grid size-9 place-items-center rounded-full bg-foreground text-sm font-semibold text-background transition-opacity hover:opacity-85">{initial}</Link>
+              <Link href="/profile" aria-label="Account" aria-current={DRIVER_TABS[3].match(pathname) ? "page" : undefined}
+                className="ml-1 grid size-9 place-items-center rounded-full bg-foreground text-sm font-semibold text-background ring-offset-2 ring-offset-background transition-[opacity,box-shadow] hover:opacity-85 aria-[current=page]:ring-2 aria-[current=page]:ring-foreground/25">{initial}</Link>
             </>
           ) : (
             <>
@@ -126,7 +127,7 @@ export function DriverShell({ children }: { children: React.ReactNode }) {
               const on = match(pathname);
               return (
                 <li key={href}>
-                  <Link href={href} aria-current={on ? "page" : undefined} className={cn("flex h-[52px] flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors", on ? "text-foreground" : "text-muted-foreground")}>
+                  <Link href={href} aria-current={on ? "page" : undefined} className={cn("flex h-[52px] flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors", on ? "text-foreground" : "text-muted-foreground")}>
                     <Icon className="size-6" strokeWidth={on ? 2.2 : 1.7} />
                     {short}
                   </Link>

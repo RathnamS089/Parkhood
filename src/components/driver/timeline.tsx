@@ -7,17 +7,19 @@ import type { Slot } from "@/driver/types";
 import { cn } from "@/lib/utils";
 
 const COLOR: Record<SlotView, string> = {
-  available: "bg-[var(--slot-available)] hover:brightness-95",
+  available: "bg-[var(--slot-available)] shadow-[inset_0_0_0_1px_var(--slot-available-edge)] hover:brightness-95",
   unavailable: "bg-[var(--slot-unavailable)] bg-[repeating-linear-gradient(135deg,transparent_0_4px,rgb(0_0_0/0.06)_4px_6px)] cursor-not-allowed",
   booked: "bg-[var(--slot-booked)] cursor-not-allowed",
   selected: "bg-[var(--slot-selected)]",
 };
 const LABEL: Record<SlotView, string> = { available: "Available", unavailable: "Unavailable", booked: "Already booked", selected: "Selected" };
 
-export function TimelineLegend({ className }: { className?: string }) {
+/** With `slots`, lists only the states that appear in them. */
+export function TimelineLegend({ className, slots }: { className?: string; slots?: Slot[] }) {
+  const keys = (["available", "selected", "booked", "unavailable"] as const).filter((k) => !slots || slots.some((s) => s.state === k));
   return (
     <ul className={cn("flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground", className)} aria-label="Legend">
-      {(["available", "selected", "booked", "unavailable"] as const).map((k) => (
+      {keys.map((k) => (
         <li key={k} className="inline-flex items-center gap-1.5"><span className={cn("size-3 rounded-sm", COLOR[k])} />{LABEL[k]}</li>
       ))}
     </ul>
@@ -61,11 +63,11 @@ export function Timeline({ slots, selection, onTap, compact, scrollToIndex }: {
             );
           })}
         </div>
-        <div className="flex gap-0.5 text-[10px] text-muted-foreground" aria-hidden>
-          {slots.map((s, i) => {
+        <div className="flex gap-0.5 text-[12px] tabular-nums text-muted-foreground" aria-hidden>
+          {slots.map((s) => {
             const { minutesOfDay } = istParts(s.starts_at);
             const every = compact ? 360 : 120;
-            return <span key={s.starts_at} className="shrink-0" style={{ width: cell }}>{minutesOfDay % every === 0 ? (i === 0 && minutesOfDay === 0 ? "12A" : fmtTime(s.starts_at).replace(":00", "").replace(" ", "")) : ""}</span>;
+            return <span key={s.starts_at} className="shrink-0 whitespace-nowrap" style={{ width: cell }}>{minutesOfDay % every === 0 ? fmtTime(s.starts_at).replace(":00", "") : ""}</span>;
           })}
         </div>
       </div>
@@ -117,7 +119,7 @@ export function DayCalendar({ slots, selection, onTap, eventTitle, eventDetail }
           );
         })}
         {runs.map((r) => (
-          <div key={r.start} aria-hidden className="pointer-events-none absolute left-16 right-2 rounded-md border-l-4 border-[var(--slot-booked)] bg-[color-mix(in_oklab,var(--slot-booked)_30%,transparent)] px-2 py-1 text-xs font-medium" style={{ top: r.start * ROW + 1, height: (r.end - r.start + 1) * ROW - 2 }}>
+          <div key={r.start} aria-hidden className="pointer-events-none absolute left-16 right-2 rounded-md border border-[var(--slot-booked)] bg-[color-mix(in_oklab,var(--slot-booked)_30%,transparent)] px-2 py-1 text-xs font-medium" style={{ top: r.start * ROW + 1, height: (r.end - r.start + 1) * ROW - 2 }}>
             Booked · {fmtTime(slots[r.start].starts_at)}–{fmtTime(slots[r.end].ends_at)}
           </div>
         ))}

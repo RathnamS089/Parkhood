@@ -248,6 +248,7 @@ body {
    ========================================================================= */
 .pf-app {
   --slot-available: #d3efdf;
+  --slot-available-edge: rgb(14 132 89 / 0.32);
   --slot-selected: #0e8459;
   --slot-booked: #f5b5ae;
   --slot-unavailable: #e8e8ed;
@@ -256,6 +257,7 @@ body {
 }
 .dark .pf-app {
   --slot-available: #174d30;
+  --slot-available-edge: rgb(48 209 88 / 0.35);
   --slot-selected: #30d158;
   --slot-booked: #7a2b26;
   --slot-unavailable: #2c2c2e;

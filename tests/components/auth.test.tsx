@@ -24,10 +24,9 @@ describe("sign in", () => {
     await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Email or password is incorrect.");
   });
-  it("signs the demo driver in and goes home", async () => {
+  it("signs the demo driver in with one tap and goes home", async () => {
     wrap(<LoginScreen />);
-    await userEvent.click(screen.getByRole("button", { name: /driver@parkfee.dev/ }));
-    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    await userEvent.click(screen.getByRole("button", { name: "Sign in with the demo account" }));
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/"));
   });
 });

@@ -65,13 +65,14 @@ export function HomeScreen() {
   const heading = (
     <div>
       <h1 className="text-[28px] font-bold leading-tight tracking-[-0.02em]">Where to?</h1>
-      <button type="button" onClick={locate} className="mt-1 inline-flex max-w-full items-center gap-1.5 text-[15px] text-muted-foreground transition-colors hover:text-foreground">
+      <button type="button" onClick={locate} className="mt-1 inline-flex max-w-full items-center gap-1.5 text-[15px] font-medium text-accent-text transition-opacity hover:opacity-80">
         {busy ? <Crosshair className="size-4 shrink-0 animate-spin" aria-hidden /> : <LocateFixed className="size-4 shrink-0" aria-hidden />}
         <span className="truncate">{loc.precise ? loc.label : "Use my location"}</span>
       </button>
     </div>
   );
-  const nearMe = <Button block size="lg" onClick={() => go(here)}>Find parking nearby</Button>;
+  // Says where it searches: the field above is for somewhere else.
+  const nearMe = <Button block size="lg" onClick={() => go(here)}>{loc.precise ? "Find parking near me" : `Find parking near ${DEFAULT_CENTER.name.split(",")[0]}`}</Button>;
 
   return (
     <>
@@ -79,7 +80,7 @@ export function HomeScreen() {
         map={{ center: { ...loc, label: loc.label }, pins, activeId: hover, onPinClick: (id) => router.push(detail(id)), zoom: 14 }}
         onLocate={locate}
         formTitle={heading}
-        search={<PlaceSearch onSelect={(p) => go({ name: p.name, lat: p.location.lat, lng: p.location.lng })} />}
+        search={<PlaceSearch placeholder="Metro, office, hospital, mall" onSelect={(p) => go({ name: p.name, lat: p.location.lat, lng: p.location.lng })} />}
         trip={<TripButtons start={trip.start} end={trip.end} onTime={() => setTimeOpen(true)} vehicles={vehicles.data} vehicleId={trip.vehicleId} vehicleType={trip.vehicleType} onVehicle={({ id, type }) => setTrip((t) => ({ ...t, vehicleId: id, vehicleType: type }))} />}
         action={nearMe}
         title={desktop ? undefined : heading}

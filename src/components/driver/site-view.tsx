@@ -71,6 +71,8 @@ export function SitePlan({ p }: { p: ParkingDetails }) {
   const H = bay.length_cm + margin + street;
   const bx = (W - bay.width_cm) / 2, by = margin * 0.6;
   const gx = (W - p.entrance.width_cm) / 2, gy = bay.length_cm + margin;
+  // The bay's name fits inside the bay: shrink the type for long names on narrow bays.
+  const labelSize = Math.min(44, Math.floor((bay.width_cm * 0.84) / (bay.label.length * 0.56)));
   return (
     <figure className="space-y-2">
       <div className="relative overflow-hidden rounded-2xl border border-border bg-[#e9eee9] dark:bg-[#1c2420]" style={{ perspective: "900px" }}>
@@ -82,11 +84,11 @@ export function SitePlan({ p }: { p: ParkingDetails }) {
           {/* house or building edge */}
           <rect x={30} y={18} width={Math.max(60, bx - 70)} height={bay.length_cm * 0.7} rx={10} fill="#9aa8a0" opacity={0.6} />
           {/* bay */}
-          <rect x={bx} y={by} width={bay.width_cm} height={bay.length_cm} rx={14} fill="#12b886" opacity={0.85} />
+          <rect x={bx} y={by} width={bay.width_cm} height={bay.length_cm} rx={14} fill="#0e8459" />
           <rect x={bx} y={by} width={bay.width_cm} height={bay.length_cm} rx={14} fill="none" stroke="#fff" strokeWidth={8} strokeDasharray="28 18" />
-          {bay.covered && <rect x={bx - 14} y={by - 14} width={bay.width_cm + 28} height={bay.length_cm * 0.65} rx={10} fill="#0b1f3f" opacity={0.18} />}
-          <text x={W / 2} y={by + bay.length_cm / 2} textAnchor="middle" fontSize={44} fontWeight={700} fill="#fff">{bay.label}</text>
-          <text x={W / 2} y={by + bay.length_cm / 2 + 52} textAnchor="middle" fontSize={34} fill="#fff">{metres(bay.length_cm)} × {metres(bay.width_cm)}</text>
+          {bay.covered && <rect x={bx - 14} y={by - 14} width={bay.width_cm + 28} height={bay.length_cm * 0.65} rx={10} fill="#000" opacity={0.18} />}
+          <text x={W / 2} y={by + bay.length_cm / 2} textAnchor="middle" fontSize={labelSize} fontWeight={700} fill="#fff">{bay.label}</text>
+          <text x={W / 2} y={by + bay.length_cm / 2 + labelSize + 8} textAnchor="middle" fontSize={Math.min(34, labelSize)} fill="#fff">{metres(bay.length_cm)} × {metres(bay.width_cm)}</text>
           {/* length dimension line */}
           <line x1={bx + bay.width_cm + 34} y1={by} x2={bx + bay.width_cm + 34} y2={by + bay.length_cm} stroke="currentColor" strokeWidth={5} className="text-foreground/60" />
           <text x={bx + bay.width_cm + 48} y={by + bay.length_cm / 2} fontSize={32} className="fill-foreground/70">{metres(bay.length_cm)}</text>

@@ -82,10 +82,14 @@ export function ParkingCard({ p, href, saved, onToggleSave, active, onHover, sho
  * and rating. Pointing at a row lights up its pin on the map, and the pin you
  * point at rings its row.
  */
-export function ParkingRow({ p, href, saved, onToggleSave, active, onHover }: {
+export function ParkingRow({ p, href, saved, onToggleSave, active, onHover, headingLevel = "h3" }: {
   p: ParkingSummary; href: string; saved?: boolean; onToggleSave?: () => void; active?: boolean; onHover?: (id: string | null) => void;
+  /** h2 where the list sits straight under the page's h1. */
+  headingLevel?: "h2" | "h3";
 }) {
   const fits = p.vehicle_types.map((t) => VEHICLE_LABEL[t]);
+  const Title = headingLevel;
+  const booked = p.availability === "unavailable";
   return (
     <Link
       href={href}
@@ -96,16 +100,16 @@ export function ParkingRow({ p, href, saved, onToggleSave, active, onHover }: {
       data-active={active || undefined}
       className="group relative flex gap-4 rounded-2xl p-3 transition-[background-color,box-shadow] duration-200 hover:bg-field data-[active]:bg-field"
     >
-      <div className="relative size-[76px] shrink-0 overflow-hidden rounded-xl bg-muted">
+      <div className={cn("relative size-[76px] shrink-0 overflow-hidden rounded-xl bg-muted transition-opacity", booked && "opacity-50")}>
         <ParkingPhoto photo={p.cover_photo} />
         {p.is_mock && <span className="sr-only">Demo listing</span>}
       </div>
       <div className="min-w-0 flex-1">
         <div className="flex items-start justify-between gap-3">
-          <h3 className="line-clamp-2 text-[15px] font-semibold leading-snug">
+          <Title className="line-clamp-2 text-[15px] font-semibold leading-snug">
             {p.title}
             {p.verified && <BadgeCheck className="ml-1 inline size-4 align-[-3px] text-accent-text" aria-label="Verified" />}
-          </h3>
+          </Title>
           <span className="shrink-0 text-right leading-tight">
             <span className="text-[17px] font-semibold tabular-nums">{formatINR(p.hourly_paise)}</span><span className="text-[13px] text-muted-foreground">/hr</span>
             {p.estimate_paise != null && <span className="mt-0.5 block text-[13px] tabular-nums text-muted-foreground">{formatINR(p.estimate_paise)} total</span>}

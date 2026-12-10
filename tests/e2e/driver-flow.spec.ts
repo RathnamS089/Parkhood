@@ -17,7 +17,7 @@ test("search, filter, pick a time, pay (mock) and see the confirmation", async (
 
   // Results
   await expect(page).toHaveURL(/\/explore\?/);
-  await expect(page.getByRole("heading", { name: /spaces? near Jayanagar Metro/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /Near Jayanagar Metro/ })).toBeVisible();
   const first = page.locator('a[href^="/parking/"]').first();
   await expect(first).toBeVisible();
 
@@ -35,7 +35,10 @@ test("search, filter, pick a time, pay (mock) and see the confirmation", async (
   await expect(page).toHaveURL(/\/book\?/);
   await expect(page.getByText(/^Fits /)).toBeVisible();
   await expect(page.getByText(/Licence KA •••• 2345/)).toBeVisible();
-  await expect(page.getByRole("button", { name: "Continue" })).toBeDisabled();
+  // Continue isn't greyed out: before the terms are accepted it takes you to them.
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByRole("checkbox", { name: /I agree/ })).toBeFocused();
+  await expect(page).toHaveURL(/\/book\?/);
   await page.getByRole("checkbox", { name: /I agree/ }).check();
   await page.getByRole("button", { name: "Continue" }).click();
 

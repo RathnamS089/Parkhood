@@ -78,7 +78,18 @@ export function BookDetailsScreen({ id }: { id: string }) {
   const here = `/parking/${id}/book?${tripToParams(trip)}`;
   const e = form.formState.errors;
 
+  /** Continue never sits greyed out: it takes you to the first thing still to do. */
+  function showMissing() {
+    const target = !vehicle ? "bd-vehicle" : !fit?.fits ? "bd-fit" : !agreed ? "bd-terms" : null;
+    if (!target) return false;
+    const el = document.getElementById(target)?.closest("section");
+    el?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+    if (target === "bd-terms") el?.querySelector<HTMLInputElement>("input[type=checkbox]")?.focus({ preventScroll: true });
+    return true;
+  }
+
   async function next() {
+    if (showMissing()) return;
     if (!p || !vehicle || !fit?.fits) return;
     if (!agreed) return toast.error(`Please accept ${p.owner.first_name}'s terms first.`);
     setBusy(true);
@@ -118,12 +129,12 @@ export function BookDetailsScreen({ id }: { id: string }) {
         <div className="mt-8 grid gap-8 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start lg:gap-14">
           <div className="space-y-8">
             {/* Vehicle: registration number and type */}
-            <FormSection title="Vehicle"
-              action={<Link href={`/vehicles/new?next=${encodeURIComponent(here)}`} className="inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-[15px] font-medium text-accent-text transition-colors hover:bg-field"><Plus className="size-4" />Add</Link>}>
+            <FormSection title="Vehicle" id="bd-vehicle" className="scroll-mt-28"
+              action={<Link href={`/vehicles/new?next=${encodeURIComponent(here)}`} className="-mr-3 inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-[15px] font-medium text-accent-text transition-colors hover:bg-field"><Plus className="size-4" />Add</Link>}>
               {vehicles.loading ? <Skeleton className="h-20" /> : !vehicles.data?.length ? (
                 <Notice title="Add your vehicle first">We need its registration number and type to check it fits. <Link className="font-medium text-accent-text underline" href={`/vehicles/new?next=${encodeURIComponent(here)}`}>Add vehicle</Link></Notice>
               ) : (
-                <div role="radiogroup" aria-label="Vehicle" className="grid gap-2.5 sm:grid-cols-2">
+                <div role="radiogroup" aria-label="Vehicle" className={cn("grid gap-2.5", vehicles.data.length > 1 && "sm:grid-cols-2")}>
                   {vehicles.data.map((v) => {
                     const on = v.id === picked.id;
                     return (
@@ -132,7 +143,7 @@ export function BookDetailsScreen({ id }: { id: string }) {
                         <CarThumb vehicle={v} className="h-11 w-[4.5rem] shrink-0" />
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-[15px] font-semibold">{v.make && v.model ? `${v.make} ${v.model}` : VEHICLE_LABEL[v.type]}</span>
-                          <span className="block text-[13px] text-muted-foreground">{maskPlate(v.registration_number)}, {VEHICLE_LABEL[v.type].toLowerCase()}</span>
+                          <span className="block text-[13px] text-muted-foreground">{maskPlate(v.registration_number)} · {VEHICLE_LABEL[v.type]}</span>
                         </span>
                         <span aria-hidden className={cn("grid size-[22px] shrink-0 place-items-center rounded-full transition-colors", on ? "bg-foreground text-background" : "shadow-[inset_0_0_0_1.5px_var(--input)]")}>{on && <Check className="size-3" strokeWidth={3} />}</span>
                       </button>
@@ -144,19 +155,19 @@ export function BookDetailsScreen({ id }: { id: string }) {
 
             {/* Fit check */}
             {p && vehicle && fit && (
-              <FormSection title="Does it fit?" aria-live="polite"
+              <FormSection title="Does it fit?" id="bd-fit" className="scroll-mt-28" aria-live="polite"
                 description={fit.dims.source === "typical" ? `Typical ${VEHICLE_LABEL[vehicle.type].toLowerCase()} size. Add the model for an exact check.` : undefined}>
                 <div className="space-y-4">
-                  {(() => {
-                    const shown = fit.spaces.find((f) => f.fits) ?? fit.spaces[0];
-                    return shown ? <FitPreview3D vehicle={vehicle} space={shown.space} entrance={p.entrance} fits={shown.fits} className="aspect-[16/9] w-full overflow-hidden rounded-2xl" /> : null;
-                  })()}
                   {fit.spaces.map(({ space, issues, fits }) => (
                     <div key={space.id} className="space-y-3">
-                      <p className={cn("flex items-center gap-2 text-[15px] font-semibold", fits ? "text-accent-text" : "text-destructive")}>
+                      {/* The answer first, then the picture that proves it. */}
+                      <p className={cn("flex items-center gap-2 text-[17px] font-semibold", fits ? "text-accent-text" : "text-destructive")}>
                         <span aria-hidden className={cn("grid size-5 place-items-center rounded-full", fits ? "bg-accent text-accent-foreground" : "bg-destructive text-destructive-foreground")}>{fits ? <Check className="size-3" strokeWidth={3} /> : <X className="size-3" strokeWidth={3} />}</span>
                         {fits ? `Fits ${space.label}` : `Doesn't fit ${space.label}`}
                       </p>
+                      {space.id === (fit.spaces.find((f) => f.fits) ?? fit.spaces[0]).space.id && (
+                        <FitPreview3D vehicle={vehicle} space={space} entrance={p.entrance} fits={fits} className="aspect-[16/9] w-full overflow-hidden rounded-2xl sm:aspect-[2/1]" />
+                      )}
                       <table className="w-full text-[15px]">
                         <thead><tr className="text-left text-[13px] text-muted-foreground"><th className="pb-1.5 font-normal" /><th className="pb-1.5 font-normal">Your vehicle</th><th className="pb-1.5 font-normal">Bay and gate</th></tr></thead>
                         <tbody className="tabular-nums [&_td]:border-t [&_td]:border-border [&_td]:py-2">
@@ -202,7 +213,7 @@ export function BookDetailsScreen({ id }: { id: string }) {
 
             {/* Owner's terms */}
             {p ? (
-              <FormSection title={`${p.owner.first_name}'s terms`} description={`Cancellation: ${p.cancellation_policy.summary}`}>
+              <FormSection title={`${p.owner.first_name}'s terms`} id="bd-terms" className="scroll-mt-28" description={`Cancellation: ${p.cancellation_policy.summary}`}>
                 <div className="pf-scroll max-h-60 space-y-2.5 overflow-y-auto rounded-2xl bg-field p-4 text-[15px] leading-relaxed" tabIndex={0} aria-label="Owner's terms">
                   <p className="text-muted-foreground">{p.description}</p>
                   <ol className="list-decimal space-y-1.5 pl-5">{p.site.terms.map((t) => <li key={t}>{t}</li>)}</ol>
@@ -238,7 +249,7 @@ export function BookDetailsScreen({ id }: { id: string }) {
                 ))}
               </ul>
               <div className="space-y-2 border-t border-border p-5">
-                <Button size="lg" block onClick={next} loading={busy} disabled={!ready}>Continue</Button>
+                <Button size="lg" block onClick={next} loading={busy} disabled={!p}>Continue</Button>
                 <p className="text-center text-[13px] text-muted-foreground">{ready ? "Nothing is charged yet." : status}</p>
               </div>
             </div>
@@ -248,7 +259,7 @@ export function BookDetailsScreen({ id }: { id: string }) {
 
       <StickyBar className="lg:hidden">
         <p className="min-w-0 flex-1 text-[13px] text-muted-foreground">{status}</p>
-        <Button size="lg" onClick={next} loading={busy} disabled={!ready}>Continue</Button>
+        <Button size="lg" onClick={next} loading={busy} disabled={!p}>Continue</Button>
       </StickyBar>
     </div>
   );

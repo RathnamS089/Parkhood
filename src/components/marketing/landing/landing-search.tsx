@@ -21,7 +21,7 @@ export function LandingSearch() {
         onQueryChange={setQ}
         onSelect={(p) => router.push(`/explore?${tripToParams({ ...defaultTrip(), dest: { name: p.name, lat: p.location.lat, lng: p.location.lng } })}`)}
       />
-      <Button type="submit" size="lg" className="h-14 rounded-2xl px-7">Find parking</Button>
+      <Button type="submit" size="lg" className="h-14 px-7">Find parking</Button>
     </form>
   );
 }
