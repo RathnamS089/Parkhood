@@ -85,7 +85,7 @@ Sign in, sign up, Google OAuth, password reset and sign out go straight to Supab
 | `GET /driver/parking/search` | `lat, lng, q, starts_at, ends_at, vehicle_type?, radius_m?` plus filters `max_hourly_paise?, max_distance_m?, covered?, cctv?, verified?, available_now?` and `sort` = `recommended`, `distance`, `price` or `rating` | `{ items: ParkingSummary[], total, server_now }`. Only spaces open and free for the whole interval, for that vehicle type. |
 | `GET /driver/parking/:id` | | `ParkingDetails`: photos, owner (first name, verified, rating, response time), dimensions, entrance, facilities, house rules, cancellation policy, min/max stay, instant book, check-in method, recent reviews, and `site { spaces[] (label, length/width/height cm, covered, vehicle_types), layout, terms[], terms_version }`. No exact address. |
 | `GET /driver/parking/:id/reviews` | | `Review[]` |
-| `GET /driver/parking/:id/availability` | `date=YYYY-MM-DD` | `DayAvailability`: 48 slots for the IST day, each `available`, `unavailable` (closed, past, beyond the advance window) or `booked` |
+| `GET /driver/parking/:id/availability` | `date=YYYY-MM-DD` | `DayAvailability`: 48 slots for the IST day, each `available`, `unavailable` (closed, past, beyond the advance window), `booked` or `held` (another driver is paying for it right now; it comes back if their hold runs out). Live changes come from the rush stream below. |
 | `GET /driver/parking/recommended` | `lat, lng` | `ParkingSummary[]` |
 | `GET /driver/parking/nearby` | `lat, lng, limit` | `ParkingSummary[]` |
 | `GET /driver/saved` · `GET /driver/saved/ids` | | `ParkingSummary[]` · `string[]` |
@@ -96,7 +96,7 @@ Sign in, sign up, Google OAuth, password reset and sign out go straight to Supab
 | Method and path | Body | Returns and rules |
 |---|---|---|
 | `POST /driver/bookings/quote` | `{ parking_id, starts_at, ends_at }` | `Quote` with `source: "backend"`. Parking fee per started 30 minutes at the hourly rate; platform fee 10% of that, minimum ₹5; GST 18% on the platform fee only. 422 for min/max stay or off-step times. |
-| `POST /driver/bookings` | `{ parking_id, vehicle_id, starts_at, ends_at, terms_version }` + `Idempotency-Key` | `Booking`. Checks the vehicle is the caller's and fits the space, the window is valid, and no overlap (409 otherwise, decided in the database, not in the app). Instant-book spaces start `payment_pending` with `hold_expires_at` = now + 10 min; others `pending_approval`. The total is fixed here and never taken from the browser. |
+| `POST /driver/bookings` | `{ parking_id, vehicle_id, starts_at, ends_at, terms_version, rush_ticket_id? }` + `Idempotency-Key` | `Booking`. Checks the vehicle is the caller's and fits the space, the window is valid, and no overlap (409 otherwise, decided in the database, not in the app). Instant-book spaces start `payment_pending` with `hold_expires_at` = now + 10 min; others `pending_approval`. The total is fixed here and never taken from the browser. Instant-book holds go through `booking_hold_create()` (migration `000011`): 409 `taken` with `details.blocker` (`held` or `booked`) when someone got there first, 409 `queue` with `details.ticket` when the space has a line and it isn't the caller's turn yet, 409 `already_holding` for a second hold in the same line. |
 | `GET /driver/bookings` | | `Booking[]`, newest start first. The app groups them into Upcoming, Active, Completed and Cancelled tabs. |
 | `GET /driver/bookings/active` | | The caller's `active` booking, else the next `confirmed` one, else `null` |
 | `GET /driver/bookings/:id` | | `Booking` (caller's only, 404 otherwise) |
@@ -123,6 +123,30 @@ Sign in, sign up, Google OAuth, password reset and sign out go straight to Supab
 | `POST /driver/waitlist` | `{ parking_id, vehicle_id, starts_at, ends_at, terms_version }` | `WaitlistEntry`. 409 if the time is actually free (book it instead) or the terms changed. Same vehicle and identity checks as a booking. |
 | `DELETE /driver/waitlist/:id` | | `null`. A live offer passes to the next driver. |
 | `POST /driver/waitlist/:id/accept` | | `Booking` in `payment_pending` with a 10-minute hold. 409 when there is no live offer. |
+
+### Rush hour: line, holds and live slots
+
+When more drivers want a space for one day than can sensibly choose at once,
+they wait in a virtual line, like a ticketing site's waiting room. The line is
+per listing and IST day. A few drivers (`capacity`, default 10) choose at a
+time; each gets a turn (`admit_ms`, default 3 minutes) to pick a time and start
+checkout, then a normal payment hold. The next driver is let in as soon as
+someone pays, releases, leaves or runs out of time. Drivers who close the page
+drop out after 45 seconds without a heartbeat. In this app the routes are
+served at `/api/rush/...` (both modes).
+
+| Method and path | Body / query | Returns and rules |
+|---|---|---|
+| `POST /rush/enter` | `{ parking_id, date, client_id? }` | `TicketView`: `state` `waiting`, `admitted`, `holding`, `done`, `left` or `expired`; `position` (1 = next) while waiting; `waiting`, `shopping`, `capacity`, `eta_seconds`; `admit_ms_left` and `admit_window_ms` while it is the driver's turn. Idempotent: entering again returns the same place in line. `client_id` is the mock-mode browser id; shared mode uses the session. |
+| `POST /rush/leave` | `{ ticket_id, client_id? }` | `null`. The next driver is let in. |
+| `GET /rush/snapshot` | `parking_id, date, ticket_id?, client_id?` | `RushSnapshot { slots[48] free\|held\|booked, mine[] (slot indexes the caller holds), ticket, hold, version }`, merged by the app over `DayAvailability`. |
+| `GET /rush/stream` | same as snapshot | Server-Sent Events, `event: snapshot` with the same payload whenever the line or the day changes (and a heartbeat that keeps the ticket alive). Clients fall back to polling the snapshot. |
+| `GET /rush/holds/:id` · `POST /rush/holds/:id/confirm` · `POST /rush/holds/:id/release` | `{ client_id? }` | `HoldView { state held\|booked\|released\|expired, expires_at, ms_left }`. Mock mode only; in shared mode confirm is the payment verify route and release is cancel. |
+
+Countdowns use `ms_left` / `admit_ms_left` from the server rather than the
+phone's clock. Postgres guarantees no double booking with the
+`bookings_no_overlap` exclusion constraint; the line only spreads the load and
+makes the wait visible.
 
 ### Payments
 
@@ -155,3 +179,9 @@ The `/driver/...` routes above are the contract. In this repository the
 existing `/api/*` routes cover profile, onboarding, vehicles, saved spaces and
 search (Phases 1 to 3); booking, payment and review endpoints are Phase 4 of
 `docs/PLAN.md`. Until they exist, run the driver app in mock mode.
+
+The rush line is wired in both modes: mock mode uses an in-process engine
+(`src/lib/rush`), shared mode calls `rush_enter`, `rush_ticket`, `rush_leave`
+and `rush_slot_states`. `booking_hold_create()` and `booking_hold_release()`
+exist in SQL (service role only, with server pricing passed in), waiting for
+the Phase 4 `POST /driver/bookings` route to call them.
