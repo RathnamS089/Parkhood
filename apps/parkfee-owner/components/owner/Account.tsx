@@ -3,16 +3,16 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { ArrowRight, Bell, CalendarDays, ChevronRight, CircleHelp, CreditCard, Eye, EyeOff, LogOut, Settings2, ShieldCheck, UserRound } from "lucide-react";
+import { ArrowRight, Bell, CalendarDays, ChevronDown, ChevronRight, CircleHelp, CreditCard, Eye, EyeOff, LogOut, Settings2, ShieldCheck, UserRound } from "lucide-react";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
-import { formatDate, initials, type Owner, type Preferences, type Workspace } from "../../lib/owner/domain";
+import { formatDate, formatTime, localDate, type Owner, type Preferences, type Workspace } from "../../lib/owner/domain";
 import { newPasswordIssue } from "../../lib/owner/password";
 import { authService, isMock, notificationService, ownerService } from "../../lib/owner/services";
 import type { Run } from "./Dashboard";
 import { AvailabilityFields } from "./Parking";
-import { Avatar, Brand, Button, ButtonLink, EmptyState, Field, InlineMessage, PageTitle, SectionTitle, VerificationBadge } from "./ui";
+import { Brand, Button, ButtonLink, EmptyState, Field, GoogleMark, InlineMessage, PageTitle, SectionTitle, Toggle, VerificationBadge } from "./ui";
 
 type AuthMode = "login" | "register" | "forgot-password" | "reset-password";
 const authHeading = { login: "Welcome back", register: "Create your owner account", "forgot-password": "Reset your password", "reset-password": "Choose a new password" };
@@ -44,8 +44,8 @@ export function AuthScreen({ mode, refresh }: { mode: AuthMode; refresh: () => P
   }
 
   return <main className="auth-screen">
-    <div className="auth-left"><Brand />
-      <div className="auth-content">
+    <div className="auth-left">
+      <div className="auth-content"><Brand />
         <h1>{authHeading[mode]}</h1><p>{authText[mode]}</p>
         <form className="auth-form" noValidate onSubmit={handleSubmit(values => submit(async () => {
           if (mode === "forgot-password") { setMessage(await authService.reset(values.email) ? "If the account exists, a reset link will arrive by email." : "Email recovery is available when the shared authentication service is connected."); return; }
@@ -55,17 +55,19 @@ export function AuthScreen({ mode, refresh }: { mode: AuthMode; refresh: () => P
           } else await authService.login(values.email, values.password);
           await refresh(); router.replace(mode === "register" ? "/onboarding" : "/dashboard");
         }))}>
-          {mode === "register" && <Field label="Full name" help={errors.name?.message}><input autoComplete="name" {...register("name")} /></Field>}
-          {emailNeeded && <Field label="Email address" help={errors.email?.message}><input type="email" autoComplete="email" {...register("email")} /></Field>}
-          {passwordNeeded && <Field label="Password" help={errors.password?.message}><span className="password-field"><input type={showPassword ? "text" : "password"} autoComplete={mode === "login" ? "current-password" : "new-password"} {...register("password")} />
+          {mode === "register" && <Field label="Full name" error={errors.name?.message}><input autoComplete="name" {...register("name")} /></Field>}
+          {emailNeeded && <Field label="Email address" error={errors.email?.message}><input type="email" autoComplete="email" {...register("email")} /></Field>}
+          {passwordNeeded && <Field label="Password" error={errors.password?.message} noteId="password-note"><span className="password-field"><input type={showPassword ? "text" : "password"} autoComplete={mode === "login" ? "current-password" : "new-password"}
+            aria-describedby={errors.password ? "password-note" : mode === "register" ? "password-rules" : undefined} aria-invalid={errors.password ? true : undefined} {...register("password")} />
             <button type="button" aria-label={showPassword ? "Hide password" : "Show password"} onClick={() => setShowPassword(!showPassword)}>{showPassword ? <EyeOff size={17} /> : <Eye size={17} />}</button></span></Field>}
+          {mode === "register" && !errors.password && <small id="password-rules" className="field-help">At least 10 characters, with uppercase and lowercase letters and a number.</small>}
           {error && <InlineMessage type="error">{error}</InlineMessage>}
           {message && <InlineMessage>{message}</InlineMessage>}
           {mode === "login" && <Link href="/forgot-password" className="text-link auth-forgot">Forgot password?</Link>}
           <Button type="submit" disabled={working}>{authButton[mode]} <ArrowRight size={16} /></Button>
         </form>
         {(mode === "login" || mode === "register") && <div className="auth-alternatives">
-          <Button variant="secondary" disabled={working} onClick={() => void submit(authService.google)}><strong className="google-mark">G</strong> Sign in with Google</Button>
+          <Button variant="secondary" disabled={working} onClick={() => void submit(authService.google)}><GoogleMark /> Continue with Google</Button>
           {isMock && <Button variant="ghost" disabled={working} onClick={() => void submit(async () => { authService.demo(); await refresh(); router.replace("/dashboard"); })}>Open demo workspace</Button>}
         </div>}
         <p className="auth-switch">{mode === "login" ? <>New to ParkFee? <Link href="/register">Create an owner account</Link></> : <Link href="/login">Back to sign in</Link>}</p>
@@ -80,9 +82,8 @@ export function OwnerProfile({ owner, onboarding = false, run, busy }: { owner: 
   const { register, getValues, formState: { errors }, handleSubmit } = useForm({
     defaultValues: { name: owner.name, phone: owner.phone, bio: owner.bio, property: owner.property, permission: owner.permission },
   });
-  const back = onboarding ? undefined : { href: "/dashboard", label: "Dashboard" };
   return <>
-    <PageTitle title={onboarding ? "Set up your owner profile" : "Profile"} subtitle={onboarding ? "Tell us about yourself and the property you manage." : "Manage your personal and property information."} back={back}>
+    <PageTitle title={onboarding ? "Set up your owner profile" : "Profile"} subtitle={onboarding ? "Tell us about yourself and the property you manage." : undefined}>
       {!onboarding && <ButtonLink href="/settings" variant="secondary"><Settings2 size={17} /> Settings</ButtonLink>}
     </PageTitle>
     <div className="detail-grid">
@@ -90,8 +91,7 @@ export function OwnerProfile({ owner, onboarding = false, run, busy }: { owner: 
         if (await run(() => ownerService.update(values, onboarding), onboarding ? "Profile submitted for verification." : "Profile saved.") && onboarding) router.replace("/dashboard");
       })}>
         <SectionTitle title="Personal and property information" />
-        <div className="booking-profile"><Avatar size={49} initials={initials(owner.name)} /><div><strong>{owner.name}</strong><p className="body-copy">{owner.email}</p></div></div>
-        <div className="form-grid"><Field label="Full name" help={errors.name?.message}><input autoComplete="name" {...register("name", { required: "Enter your name." })} /></Field>
+        <div className="form-grid"><Field label="Full name" error={errors.name?.message}><input autoComplete="name" {...register("name", { required: "Enter your name." })} /></Field>
           <Field label="Email address"><input type="email" value={owner.email} readOnly /></Field>
           <Field label="Phone number"><input type="tel" autoComplete="tel" placeholder="+91" {...register("phone")} /></Field>
           <Field label="Property address"><input autoComplete="street-address" {...register("property")} /></Field></div>
@@ -102,7 +102,7 @@ export function OwnerProfile({ owner, onboarding = false, run, busy }: { owner: 
             if (await run(() => ownerService.update(getValues()), "Onboarding progress saved.")) router.push("/dashboard");
           }}>Save and finish later</Button>}</div>
       </form>
-      <aside className="card detail-card action-card"><SectionTitle title="Verification" /><span className="icon-tile"><ShieldCheck size={20} /></span>
+      <aside className="card detail-card action-card"><SectionTitle title="Verification" />
         <div><VerificationBadge value={owner.verification} /></div>
         <p className="body-copy">{owner.verification === "approved" ? isMock ? "This is a sample approved owner profile." : "ParkFee has approved your owner profile." :
           owner.verification === "pending" ? "Your owner information is awaiting review." : "Submit your owner information for review."}</p>
@@ -118,7 +118,7 @@ export function Settings({ owner, run, busy, logout, previewTheme }: { owner: Ow
   const [support, setSupport] = useState("");
   function update(change: Partial<Preferences>) { setValue(previous => ({ ...previous, ...change })); }
   return <>
-    <PageTitle title="Settings" subtitle="Set your booking, appearance and notification preferences." back={{ href: "/profile", label: "Profile" }} />
+    <PageTitle title="Settings" />
     <div className="detail-grid">
       <form className="card form-card" onSubmit={event => {
         event.preventDefault();
@@ -130,20 +130,19 @@ export function Settings({ owner, run, busy, logout, previewTheme }: { owner: Ow
           await ownerService.settings(value);
         }, "Settings saved.");
       }}>
-        <SectionTitle title="Workspace preferences" />
+        <SectionTitle title="Preferences" />
         <div className="form-grid">
           <Field label="Appearance"><select value={value.theme} onChange={event => {
             const theme = event.target.value as Preferences["theme"]; update({ theme }); previewTheme(theme);
           }}><option value="light">Light</option><option value="dark">Dark</option><option value="system">System</option></select></Field>
-          <Field label="Default hourly price (₹)"><input required type="number" step="0.01" min="1" value={value.hourlyPaise / 100} onChange={event => update({ hourlyPaise: Math.round(Number(event.target.value) * 100) })} /></Field>
+          <Field label="Default hourly price (₹)"><input required type="number" step="1" min="1" inputMode="numeric" value={value.hourlyPaise / 100} onChange={event => update({ hourlyPaise: Math.round(Number(event.target.value) * 100) })} /></Field>
         </div>
-        <label className="check-line"><input type="checkbox" checked={value.autoApprove} onChange={event => update({ autoApprove: event.target.checked })} /> Automatically approve eligible bookings on new listings</label>
-        <fieldset className="choice-field"><legend>Notifications</legend>
-          <label className="check-line"><input type="checkbox" checked={value.email} onChange={event => update({ email: event.target.checked })} /> Email notifications</label>
-          <label className="check-line"><input type="checkbox" disabled={isMock} checked={value.push} onChange={event => update({ push: event.target.checked })} /> Web push notifications</label>
-          {isMock && <p className="body-copy">Web push is available in shared backend mode.</p>}
-        </fieldset>
-        <details className="settings-details"><summary><CalendarDays size={17} /> Default availability for new listings</summary>
+        <div className="switch-list">
+          <SwitchLine title="Approve requests automatically" note="New listings accept eligible requests without waiting for you." checked={value.autoApprove} change={autoApprove => update({ autoApprove })} />
+          <SwitchLine title="Email notifications" note="Bookings, arrivals and payouts." checked={value.email} change={email => update({ email })} />
+          <SwitchLine title="Push notifications" note={isMock ? "Not available in this demo." : "Alerts in this browser."} checked={value.push} disabled={isMock} change={push => update({ push })} />
+        </div>
+        <details className="settings-details"><summary><CalendarDays size={17} /> Default availability for new listings <ChevronDown size={16} className="summary-chevron" /></summary>
           <AvailabilityFields value={value.availability} onChange={availability => update({ availability })} compact /></details>
         <div><Button type="submit" disabled={busy}>Save settings</Button></div>
       </form>
@@ -161,6 +160,10 @@ export function Settings({ owner, run, busy, logout, previewTheme }: { owner: Ow
   </>;
 }
 
+function SwitchLine({ title, note, checked, disabled, change }: { title: string; note: string; checked: boolean; disabled?: boolean; change: (checked: boolean) => void }) {
+  return <div className="form-switch-line"><div><strong>{title}</strong><small>{note}</small></div><Toggle title={title} checked={checked} disabled={disabled} change={change} /></div>;
+}
+
 export function Notifications({ data, run, busy }: { data: Workspace; run: Run; busy: boolean }) {
   const unread = data.notifications.filter(item => !item.read).length;
   return <>
@@ -169,9 +172,9 @@ export function Notifications({ data, run, busy }: { data: Workspace; run: Run; 
     </PageTitle>
     <section className="card notifications-card">
       {data.notifications.length ? data.notifications.slice().sort((a, b) => b.at.localeCompare(a.at)).map(item => <article className={"notice-row " + (item.read ? "" : "unread")} key={item.id}>
-        <span className="icon-tile">{["payment", "payout"].includes(item.kind) ? <CreditCard size={18} /> : item.kind === "verification" ? <ShieldCheck size={18} /> : <Bell size={18} />}</span>
+        <span className="notice-icon">{!item.read && <><i aria-hidden="true" /><span className="sr-only">Unread. </span></>}{["payment", "payout"].includes(item.kind) ? <CreditCard size={18} /> : item.kind === "verification" ? <ShieldCheck size={18} /> : <Bell size={18} />}</span>
         <div>{item.href ? <Link href={item.href} onClick={() => { if (!item.read) void run(() => notificationService.markRead(item.id)); }}>{item.title}</Link> : <strong>{item.title}</strong>}
-          <p>{item.description}</p><small>{formatDate(item.at, { day: "numeric", month: "short", hour: "numeric", minute: "numeric" })}</small></div>
+          <p>{item.description}</p><small>{localDate(item.at) === localDate() ? "Today" : formatDate(item.at)} · {formatTime(item.at)}</small></div>
         {!item.read && <Button variant="ghost" disabled={busy} onClick={() => void run(() => notificationService.markRead(item.id))}>Mark read</Button>}
       </article>) : <EmptyState title="No notifications yet" icon={<Bell size={20} />}>Booking, listing and payout updates will appear here.</EmptyState>}
     </section>

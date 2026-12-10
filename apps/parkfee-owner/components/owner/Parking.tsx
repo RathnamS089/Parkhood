@@ -2,12 +2,12 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, ArrowRight, CalendarDays, Camera, CarFront, Check, ChevronRight, CircleParking, Crosshair, ImagePlus, MapPin, Pencil, Plus, ShieldCheck, Sparkles, Trash2 } from "lucide-react";
+import { Archive, ArrowLeft, ArrowRight, CalendarDays, Camera, CarFront, Check, CircleParking, Crosshair, ImagePlus, MapPin, Pencil, Plus, ShieldCheck, Sparkles, Trash2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import {
-  atLocal, availableWindows, blankListing, dateOffset, facilities, formatDate,
+  atLocal, availableWindows, blankListing, dateOffset, durationLabel, facilities, formatDate, hoursSummary,
   formatTime, localDate, money, overlaps, photoCategories, reserved, validateAvailability, vehicles,
   type Availability, type Listing, type ListingInput, type Photo, type Workspace,
 } from "../../lib/owner/domain";
@@ -20,7 +20,7 @@ export function ParkingIndex({ data }: { data: Workspace }) {
   const [showArchived, setShowArchived] = useState(false);
   const listings = data.listings.filter(item => (item.status === "archived") === showArchived);
   return <>
-    <PageTitle title="My parking" subtitle="Manage your listings, rates and availability."><ButtonLink href="/parking/new"><Plus size={17} /> Add parking</ButtonLink></PageTitle>
+    <PageTitle title="My parking"><ButtonLink href="/parking/new"><Plus size={17} /> Add parking</ButtonLink></PageTitle>
     <div className="segmented" aria-label="Listing filter">
       <button aria-pressed={!showArchived} className={!showArchived ? "selected" : ""} onClick={() => setShowArchived(false)}>Listings</button>
       <button aria-pressed={showArchived} className={showArchived ? "selected" : ""} onClick={() => setShowArchived(true)}>Archived</button>
@@ -30,12 +30,12 @@ export function ParkingIndex({ data }: { data: Workspace }) {
       const occupancy = all.filter(booking => booking.status === "active").length;
       const path = "/parking/" + listing.id;
       return <article className="card listing-card" key={listing.id}>
-        <Link href={path} className="listing-image-link"><PhotoView photo={listing.photos[0]} alt={listing.title || "Parking space"} /><ListingBadge listing={listing} /></Link>
+        <Link href={path} className={"listing-image-link" + (listing.status === "live" && !listing.availability.vacation ? "" : " is-paused")}><PhotoView photo={listing.photos[0]} alt={listing.title || "Parking space"} /><ListingBadge listing={listing} /></Link>
         <div className="listing-card-body">
           <div className="listing-title"><Link href={path}>{listing.title || "Untitled parking space"}</Link><strong>{money(listing.hourlyPaise)}<small> / hr</small></strong></div>
           <p className="location-line"><MapPin size={15} /> {listing.area || listing.address || "Location pending"}</p>
           <div className="listing-facts"><span><CalendarDays size={16} /> {all.length} bookings</span><span><CarFront size={16} /> {occupancy}/{listing.capacity} occupied</span></div>
-          <footer><VerificationBadge value={listing.verification} /><Link className="text-link" href={listing.status === "draft" ? path + "/edit" : path}>{listing.status === "draft" ? "Continue draft" : "Manage"} <ArrowRight size={15} /></Link></footer>
+          <footer>{listing.verification === "approved" ? <span /> : <VerificationBadge value={listing.verification} />}<Link className="text-link" href={listing.status === "draft" ? path + "/edit" : path}>{listing.status === "draft" ? "Continue draft" : "Manage"} <ArrowRight size={15} /></Link></footer>
         </div>
       </article>;
     })}</div> : <div className="card"><EmptyState title={showArchived ? "No archived spaces" : "No parking spaces yet"} icon={<CircleParking size={22} />}>
@@ -49,9 +49,11 @@ export function ListingDetails({ listing, run, busy }: { listing: Listing; run: 
   const [archive, setArchive] = useState(false);
   const path = "/parking/" + listing.id;
   const editable = listing.status !== "archived";
+  const switchable = listing.verification === "approved" && ["live", "paused"].includes(listing.status) && !listing.availability.vacation;
+  const accepting = listing.status === "live" && !listing.availability.vacation;
   return <>
     <PageTitle title={preview ? "Public listing preview" : listing.title || "Untitled parking space"} subtitle={preview ? listing.title : listing.area} back={{ href: "/parking", label: "My parking" }}>
-      <Button variant="secondary" onClick={() => setPreview(!preview)}>{preview ? "Back to management" : "Preview public listing"}</Button>
+      <button type="button" className="text-link" onClick={() => setPreview(!preview)}>{preview ? "Back to management" : "Preview as a driver"}</button>
       {editable && !preview && <ButtonLink href={path + "/edit"}><Pencil size={16} /> {listing.status === "draft" ? "Continue draft" : "Edit listing"}</ButtonLink>}
     </PageTitle>
     {preview && (listing.status !== "live" || listing.verification !== "approved" || listing.availability.vacation) && <InlineMessage>This listing is currently unavailable for new driver bookings.</InlineMessage>}
@@ -59,6 +61,7 @@ export function ListingDetails({ listing, run, busy }: { listing: Listing; run: 
       <section className="card detail-card listing-detail">
         <PhotoView className="listing-hero" photo={listing.photos[0]} alt={listing.title} />
         {listing.photos.length > 1 && <div className="photo-strip">{listing.photos.slice(1).map(photo => <PhotoView key={photo.id} photo={photo} alt={photo.category} />)}</div>}
+        {editable && !preview && <Link className="text-link" href={path + "/edit?step=3"}><Camera size={15} /> Manage photos</Link>}
         <SectionTitle title="About this space" /><p className="body-copy">{listing.description || "Description pending."}</p>
         <div className="tag-list">{listing.facilities.map(item => <Badge key={item}>{item}</Badge>)}</div>
         <dl className="definition-grid">
@@ -68,25 +71,27 @@ export function ListingDetails({ listing, run, busy }: { listing: Listing; run: 
           <div><dt>Location</dt><dd>{(preview ? listing.area : listing.address) || "Pending"}</dd></div>
           <div><dt>Access</dt><dd>{listing.access === "self_service" ? "Self-service" : "Owner-assisted"}</dd></div>
           {!preview && <><div><dt>Entrance location</dt><dd>{listing.entranceLocation || "Pending"}</dd></div><div><dt>Entry instructions</dt><dd>{listing.entryInstructions || "Pending"}</dd></div><div><dt>Gate instructions</dt><dd>{listing.gateInstructions || "None"}</dd></div></>}
-          <div><dt>Restrictions</dt><dd>{listing.restrictions || "None"}</dd></div><div><dt>Booking duration</dt><dd>{listing.minMinutes}–{listing.maxMinutes} min</dd></div>
+          <div><dt>Restrictions</dt><dd>{listing.restrictions || "None"}</dd></div><div><dt>Booking length</dt><dd>{durationLabel(listing.minMinutes)} to {durationLabel(listing.maxMinutes)}</dd></div>
+          <div><dt>Open hours</dt><dd>{hoursSummary(listing.availability.week)}</dd></div>
         </dl>
       </section>
       <aside className="card detail-card action-card">
-        <SectionTitle title={preview ? "Pricing" : "Listing status"} />
-        {!preview && <div className="tag-list"><ListingBadge listing={listing} /><VerificationBadge value={listing.verification} /></div>}
+        <SectionTitle title={preview ? "Pricing" : "Status and pricing"} />
+        {!preview && (switchable ? <div className="form-switch-line"><div><strong>Accepting bookings</strong><small>{accepting ? "Drivers can book this space." : "New bookings are paused. Confirmed bookings still go ahead."}</small></div>
+          <Toggle title={"Accept bookings for " + listing.title} checked={accepting} disabled={busy} change={checked => void run(() => parkingService.status(listing.id, checked ? "live" : "paused"),
+            checked ? "Accepting bookings again." : "Paused. Confirmed bookings still go ahead.")} /></div>
+          : <div className="tag-list"><ListingBadge listing={listing} />{listing.verification !== "approved" && <VerificationBadge value={listing.verification} />}</div>)}
         <dl className="definition-grid"><div><dt>Hourly rate</dt><dd>{money(listing.hourlyPaise)}</dd></div>
           {listing.dailyPaise !== null && <div><dt>Daily rate</dt><dd>{money(listing.dailyPaise)}</dd></div>}
           {listing.monthlyPaise !== null && <div><dt>Monthly rate</dt><dd>{money(listing.monthlyPaise)}</dd></div>}
         </dl>
         {editable && !preview && <>
+          <Link className="text-link" href={path + "/edit?step=5"}><Pencil size={14} /> Change pricing</Link>
           <ButtonLink href={path + "/availability"} variant="secondary"><CalendarDays size={16} /> Manage availability</ButtonLink>
-          <ButtonLink href={path + "/edit?step=5"} variant="secondary"><Pencil size={16} /> Change pricing</ButtonLink>
-          <ButtonLink href={path + "/edit?step=3"} variant="secondary"><Camera size={16} /> Manage photos</ButtonLink>
-          {listing.verification === "approved" && ["live", "paused"].includes(listing.status) && <Button variant="secondary" disabled={busy} onClick={() => void run(() => parkingService.status(listing.id, listing.status === "live" ? "paused" : "live"), "Listing status updated.")}>{listing.status === "live" ? "Pause listing" : "Reactivate listing"}</Button>}
           {archive ? <><InlineMessage type="warning">Archiving removes the listing from your active spaces. Confirmed bookings must be completed first.</InlineMessage>
             <Button variant="danger" disabled={busy} onClick={() => void run(() => parkingService.status(listing.id, "archived"), "Listing archived.")}>Confirm archive</Button>
             <Button variant="ghost" onClick={() => setArchive(false)}>Keep listing</Button></>
-            : <Button variant="ghost" onClick={() => setArchive(true)}><Trash2 size={15} /> Archive listing</Button>}
+            : <Button variant="ghost" onClick={() => setArchive(true)}><Archive size={15} /> Archive listing</Button>}
         </>}
       </aside>
     </div>
@@ -97,7 +102,7 @@ const steps = [
   ["Location", "Where will drivers park?"], ["Parking details", "Describe your parking space"],
   ["Photographs", "Show drivers what to expect"], ["Facilities", "Select the facilities available"],
   ["Pricing", "Set your rates and booking limits"], ["Availability", "Choose when drivers can book"],
-  ["Access instructions", "Explain how drivers enter"], ["Verification & preview", "Review your listing"],
+  ["Access instructions", "Explain how drivers enter"], ["Review", "Review your listing"],
 ] as const;
 
 const required = (label: string, max = 250) => z.string().trim().min(1, "Enter " + label + ".").max(max);
@@ -195,31 +200,33 @@ export function ListingWizard({ data, listing, run, busy }: { data: Workspace; l
   const number = (key: "capacity" | "length" | "width" | "clearance" | "entranceWidth" | "minMinutes" | "maxMinutes", label: string, step = 1) =>
     <Field label={label}><input type="number" step={step} min={0} {...register(key, { valueAsNumber: true })} /></Field>;
 
-  const amount = (key: "hourlyPaise" | "dailyPaise" | "monthlyPaise", label: string) => <Field label={label}><input type="number" min="0" step="0.01"
+  const hours = (key: "minMinutes" | "maxMinutes", label: string) => <Field label={label}><input type="number" min="0.5" step="0.5" inputMode="decimal"
+    value={Number.isFinite(values[key]) ? values[key] / 60 : ""} onChange={event => setValue(key, Math.round(Number(event.target.value) * 60))} /></Field>;
+
+  const amount = (key: "hourlyPaise" | "dailyPaise" | "monthlyPaise", label: string) => <Field label={label}><input type="number" min="0" step="1" inputMode="numeric"
     value={values[key] === null ? "" : values[key] / 100}
     onChange={event => setValue(key, event.target.value === "" ? (key === "hourlyPaise" ? 0 : null) : Math.round(Number(event.target.value) * 100))} /></Field>;
 
   const mapKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY;
   const pin = values.latitude !== null && values.longitude !== null && Math.abs(values.latitude) <= 90 && Math.abs(values.longitude) <= 180;
-  const pinQuery = encodeURIComponent(values.latitude + "," + values.longitude);
 
   return <>
     <PageTitle title={listing ? (isDraft ? "Complete listing" : "Edit parking") : "Add parking"} subtitle={listing?.title || "Set up a parking space for your property."} back={{ href: path, label: listing ? "Listing details" : "My parking" }} />
     <div className="wizard-layout">
       <nav className="card wizard-steps" aria-label="Listing steps">{steps.map(([label], index) => <button key={label} className={index === step ? "current" : ""} aria-current={index === step ? "step" : undefined} onClick={() => advance(index)} disabled={disable}>
-        <span>{index < step ? <Check size={14} /> : index + 1}</span>{label}{index === step && <ChevronRight size={14} />}
+        <span>{index < step ? <Check size={14} /> : index + 1}</span>{label}
       </button>)}</nav>
       <form className="card form-card wizard-card" onSubmit={event => { event.preventDefault(); if (step < 7) advance(step + 1); else void save(isDraft ? "submit" : "edit"); }} noValidate>
         <div className="wizard-heading"><span>Step {step + 1} of {steps.length}</span><h2>{steps[step][1]}</h2><progress className="wizard-progress" value={step + 1} max={8} /></div>
         {error && <InlineMessage type="error">{error}</InlineMessage>}
         {step === 0 && <>
-          <Field label="Property address"><input placeholder="House number, street and city" {...register("address")} /></Field>
-          <div className="form-grid"><Field label="Locality"><input placeholder="Indiranagar, Bengaluru" {...register("area")} /></Field>
+          <Field label="Property address" help="Drivers see only the locality until they book."><input placeholder="House number and street" {...register("address")} /></Field>
+          <div className="form-grid"><Field label="Locality"><input placeholder="Example: JP Nagar 6th Phase, Bengaluru" {...register("area")} /></Field>
             <Field label="Property type"><select {...register("propertyType")}><option value="">Select property type</option><option>Independent house</option><option>Apartment</option><option>Gated community</option><option>Commercial property</option><option>Other</option></select></Field></div>
           <Field label="Entrance location"><input placeholder="Example: Black gate off 12th Main Road" {...register("entranceLocation")} /></Field>
           <div className="form-grid">{(["latitude", "longitude"] as const).map(key => <Field label={key === "latitude" ? "Map pin latitude" : "Map pin longitude"} key={key}>
             <input type="number" step="any" value={values[key] ?? ""} onChange={event => setValue(key, event.target.value === "" ? null : Number(event.target.value))} /></Field>)}</div>
-          <div className="button-row"><Button variant="secondary" onClick={locate}><Crosshair size={16} /> Use my location</Button>{pin && <a className="text-link" href={"https://www.google.com/maps/search/?api=1&query=" + pinQuery} target="_blank" rel="noreferrer">Check pin on map <ArrowRight size={15} /></a>}</div>
+          <div className="button-row"><Button variant="secondary" onClick={locate}><Crosshair size={16} /> Use my location</Button>{pin && <a className="text-link" href={"https://www.openstreetmap.org/?mlat=" + values.latitude + "&mlon=" + values.longitude + "#map=18/" + values.latitude + "/" + values.longitude} target="_blank" rel="noreferrer">Check pin on map <ArrowRight size={15} /></a>}</div>
           {mapKey && <PinMap apiKey={mapKey} point={pin ? { lat: values.latitude!, lng: values.longitude! } : null} onPick={setPin} />}
         </>}
         {step === 1 && <>
@@ -256,8 +263,7 @@ export function ListingWizard({ data, listing, run, busy }: { data: Workspace; l
         </>}
         {step === 3 && <ChoiceGroup label="Facilities" values={facilities} selected={values.facilities} change={(item, checked) => updateList("facilities", item, checked)} />}
         {step === 4 && <div className="form-grid">{amount("hourlyPaise", "Hourly price (₹)")}{amount("dailyPaise", "Daily price (₹, optional)")}{amount("monthlyPaise", "Monthly price (₹, optional)")}
-          {number("minMinutes", "Minimum booking (minutes)")}{number("maxMinutes", "Maximum booking (minutes)")}
-          <Field label="Buffer between bookings (minutes)"><input type="number" min="0" value={values.availability.bufferMinutes} onChange={event => setValue("availability", { ...values.availability, bufferMinutes: Number(event.target.value) })} /></Field>
+          {hours("minMinutes", "Shortest booking (hours)")}{hours("maxMinutes", "Longest booking (hours)")}
         </div>}
         {step === 5 && <AvailabilityFields value={values.availability} onChange={value => setValue("availability", value)} />}
         {step === 6 && <>
@@ -292,8 +298,8 @@ function ListingReview({ listing }: { listing: ListingInput }) {
   const content: [string, ReactNode][] = [
     ["Location", [listing.address, listing.area, listing.propertyType, listing.entranceLocation, listing.latitude !== null && listing.longitude !== null ? listing.latitude + ", " + listing.longitude : ""].filter(Boolean).join(" · ")],
     ["Parking details", [listing.description, listing.capacity + " bays", listing.length + " × " + listing.width + " m", "Clearance " + listing.clearance + " m", "Entrance " + listing.entranceWidth + " m", listing.vehicles.join(", ")].filter(Boolean).join(" · ")],
-    ["Facilities", listing.facilities.join(", ")], ["Pricing", [money(listing.hourlyPaise) + "/hr", listing.dailyPaise ? money(listing.dailyPaise) + "/day" : "", listing.monthlyPaise ? money(listing.monthlyPaise) + "/month" : "", listing.minMinutes + "–" + listing.maxMinutes + " min", listing.availability.bufferMinutes + " min buffer"].filter(Boolean).join(" · ")],
-    ["Availability", [days.join(", "), listing.availability.blocks.length + " blocked periods", listing.availability.noticeMinutes + " min notice", listing.availability.vacation ? "Vacation mode on" : ""].filter(Boolean).join(" · ")],
+    ["Facilities", listing.facilities.join(", ")], ["Pricing", [money(listing.hourlyPaise) + "/hr", listing.dailyPaise ? money(listing.dailyPaise) + "/day" : "", listing.monthlyPaise ? money(listing.monthlyPaise) + "/month" : "", durationLabel(listing.minMinutes) + " to " + durationLabel(listing.maxMinutes)].filter(Boolean).join(" · ")],
+    ["Availability", [days.join(", "), listing.availability.blocks.length + " blocked periods", listing.availability.bufferMinutes + " min between bookings", listing.availability.noticeMinutes + " min notice", listing.availability.vacation ? "Vacation mode on" : ""].filter(Boolean).join(" · ")],
     ["Access", [listing.access === "self_service" ? "Self-service" : "Owner-assisted", listing.entryInstructions, listing.gateInstructions, listing.restrictions, listing.autoApprove ? "Automatic approval" : "Manual approval"].filter(Boolean).join(" · ")],
   ];
   return <div className="listing-review"><h3>{listing.title || "Untitled parking space"}</h3><div className="photo-strip">{listing.photos.map(photo => <PhotoView key={photo.id} photo={photo} alt={photo.category} />)}</div>
@@ -346,7 +352,6 @@ export function AvailabilityFields({ value, onChange, compact = false }: { value
 export function ListingAvailability({ listing, data, run, busy }: { listing: Listing; data: Workspace; run: Run; busy: boolean }) {
   const [value, setValue] = useState(listing.availability);
   const [day, setDay] = useState(localDate());
-  const [showPause, setShowPause] = useState(false);
   const start = atLocal(day);
   const end = atLocal(dateOffset(day, 1));
   const windows = availableWindows(day, value.week);
@@ -358,18 +363,14 @@ export function ListingAvailability({ listing, data, run, busy }: { listing: Lis
     ...blocks.map(block => ({ label: "Blocked", start: block.startsAt, end: block.endsAt, tone: "amber" as const })),
   ].sort((a, b) => a.start.localeCompare(b.start));
   return <>
-    <PageTitle title="Availability" subtitle={listing.title} back={{ href: "/parking/" + listing.id, label: "Listing details" }}>
-      {listing.status === "live" && <Button variant="secondary" onClick={() => setShowPause(!showPause)}>Pause parking</Button>}
-    </PageTitle>
-    {showPause && <div className="button-row pause-confirm"><InlineMessage>Pausing stops new bookings. Confirmed reservations stay in place.</InlineMessage>
-      <Button disabled={busy} variant="secondary" onClick={async () => { if (await run(() => parkingService.status(listing.id, "paused"), "Parking paused.")) setShowPause(false); }}>Confirm pause</Button></div>}
+    <PageTitle title="Availability" subtitle={listing.title} back={{ href: "/parking/" + listing.id, label: "Listing details" }} />
     <div className="detail-grid">
       <form className="card form-card" onSubmit={event => { event.preventDefault(); void run(() => availabilityService.save(listing.id, value), "Availability saved. Existing bookings stay confirmed."); }}>
         <SectionTitle title="Edit availability" /><AvailabilityFields value={value} onChange={setValue} />
         <div><Button type="submit" disabled={busy || listing.status === "archived"}>Save availability</Button></div>
       </form>
       <section className="card detail-card action-card">
-        <SectionTitle title="Daily calendar" subtitle="All times in IST" />
+        <SectionTitle title="Daily calendar" subtitle="All times IST" />
         <Field label="Choose a date"><input type="date" value={day} onChange={event => { if (event.target.value) setDay(event.target.value); }} /></Field>
         <div className="booking-legend"><Badge tone="green" dot>Available</Badge><Badge tone="blue" dot>Booked</Badge><Badge tone="amber" dot>Blocked</Badge></div>
         {intervals.length ? intervals.map((item, index) => <div className="calendar-interval" key={index}><Badge tone={item.tone} dot>{item.label}</Badge>

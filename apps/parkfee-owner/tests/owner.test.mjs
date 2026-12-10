@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   assertListingChange, atLocal, availableWindows, canAct, chartDays, defaultAvailability, displayPlate, entriesBetween,
-  localDate, net, totalNet, validateAvailability, weekStart,
+  hoursSummary, localDate, net, totalNet, validateAvailability, weekStart,
 } from "../lib/owner/domain.ts";
 import { readCheckInQr } from "../lib/owner/checkIn.ts";
 import { newPasswordIssue } from "../lib/owner/password.ts";
@@ -23,6 +23,31 @@ test("aggregates net integer paise after commissions and refunds", () => {
   assert.ok(filtered.some(item => item.refundPaise > 0));
   assert.equal(totalNet(filtered), filtered.reduce((sum, item) => sum + item.grossPaise - item.commissionPaise - item.refundPaise, 0));
   assert.equal(chartDays(entries, "2026-11-01", "2026-11-30").reduce((sum, item) => sum + item.amount, 0), totalNet(filtered));
+});
+
+test("charts one point per day and labels grouped days by their range", () => {
+  const { entries } = demoWorkspace(now);
+  const month = chartDays(entries, "2026-12-01", "2026-12-10");
+  assert.equal(month.length, 10);
+  assert.deepEqual(month.slice(0, 2).map(point => point.label), ["1 Dec", "2 Dec"]);
+  for (const [index, point] of month.entries()) {
+    const day = "2026-12-" + String(index + 1).padStart(2, "0");
+    assert.equal(point.amount, totalNet(entriesBetween(entries, day, day)));
+  }
+  assert.deepEqual(chartDays(entries, "2026-12-07", "2026-12-09").map(point => point.label), ["Mon", "Tue", "Wed"]);
+  const grouped = chartDays(entries, "2026-11-01", "2026-12-10");
+  assert.equal(grouped.length, 31);
+  assert.ok(grouped.every(point => /^\d+–\d+ [A-Z][a-z]{2}$|^\d+ [A-Z][a-z]{2}( – \d+ [A-Z][a-z]{2})?$/.test(point.label)), grouped.map(point => point.label).join(", "));
+  assert.equal(grouped.reduce((sum, point) => sum + point.amount, 0), totalNet(entriesBetween(entries, "2026-11-01", "2026-12-10")));
+});
+
+test("summarises weekly hours by grouping matching days", () => {
+  const week = defaultAvailability().week;
+  assert.equal(hoursSummary(week), "Mon–Fri 09:00–18:00");
+  week[5] = { ...week[5], enabled: true, opens: "10:00", closes: "14:00" };
+  week[2] = { ...week[2], enabled: false };
+  assert.equal(hoursSummary(week), "Mon–Tue 09:00–18:00 · Thu–Fri 09:00–18:00 · Sat 10:00–14:00");
+  assert.equal(hoursSummary(week.map(day => ({ ...day, enabled: false }))), "Closed every day");
 });
 
 test("displays overnight windows on each affected day", () => {
