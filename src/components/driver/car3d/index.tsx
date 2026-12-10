@@ -91,7 +91,7 @@ export function Car3D({ vehicle, className, autoRotate = true }: { vehicle: V; c
   const spec = useMemo(() => carSpecFor(vehicle), [vehicle]);
   return (
     <Stage3D spec={spec} type={vehicle.type} autoRotate={autoRotate} label={describe(vehicle, spec)} className={className}>
-      <span className="pointer-events-none absolute bottom-2 left-2 rounded-full bg-background/80 px-2 py-0.5 font-mono text-[11px] text-muted-foreground backdrop-blur">
+      <span className="pointer-events-none absolute bottom-2 left-2 rounded-full bg-background/80 px-2 py-0.5 text-[11px] font-medium tabular-nums text-muted-foreground backdrop-blur">
         {STYLE_LABEL[spec.style]} · {spec.length.toFixed(2)} × {spec.width.toFixed(2)} × {spec.height.toFixed(2)} m
       </span>
     </Stage3D>
@@ -112,7 +112,7 @@ export function FitPreview3D({ vehicle, space, entrance, fits, className }: {
   const sideGap = Math.round((space.width_cm - spec.width * 100) / 2);
   const gateGap = entrance.width_cm - Math.round(spec.width * 100);
   const chip = (ok: boolean, text: string) => (
-    <span className={cn("rounded-full px-2 py-0.5 font-mono text-[11px] backdrop-blur", ok ? "bg-accent-soft/90 text-accent-text" : "bg-destructive/15 text-destructive")}>{text}</span>
+    <span className={cn("rounded-full px-2 py-0.5 text-[11px] font-medium tabular-nums backdrop-blur", ok ? "bg-accent-soft/90 text-accent-text" : "bg-destructive/15 text-destructive")}>{text}</span>
   );
   const label = `${describe(vehicle, spec)}, parked in bay ${space.label}. ${fits ? "It fits." : "It does not fit."}`;
   return (

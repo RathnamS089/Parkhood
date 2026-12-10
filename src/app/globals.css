@@ -3,62 +3,76 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 /*
- * ParkFee "riso poster" theme in navy and emerald: every colour is an ink or the paper.
- * Paper grain, halftone and the slipped-plate button are adapted from the
- * MIT-licensed Nightshift template (see THIRD_PARTY_NOTICES.md).
+ * ParkFee theme. White and black with one green, in the Apple manner:
+ * system type (SF Pro on Apple devices, Inter elsewhere), hairline
+ * separators, filled fields, capsule buttons and almost no shadow.
+ * Light and dark follow the system setting.
  */
 :root {
-  /* Inks */
-  --paper: #eef1ee;
-  --ink: #0b1f3f;     /* navy text */
-  --deep: #123f6e;    /* poster navy-blue */
-  --night: #07142b;
-  --pop: #12b886;     /* emerald */
-  --sun: #f6d365;
-  --thermal: #fbfbf7;
+  /* Named inks, still used by the host and admin pages. */
+  --paper: #ffffff;
+  --ink: #1d1d1f;
+  --deep: #1d1d1f;
+  --night: #000000;
+  --pop: #34c759;
+  --sun: #ffcc00;
+  --thermal: #f5f5f7;
 
-  --background: var(--paper);
-  --foreground: var(--ink);
-  --muted: #e0e6e3;
-  --muted-foreground: #4a5a70;
-  --card: #f7f8f6;
-  --card-foreground: var(--ink);
-  --border: #cbd5d1;
-  --input: #a6b3b9;
-  --primary: var(--ink);
-  --primary-foreground: var(--paper);
-  --accent: var(--pop);
-  --accent-foreground: var(--ink);
-  --accent-soft: #c9f0e1;
-  --accent-text: #0a7a58;
+  --background: #ffffff;
+  --foreground: #1d1d1f;
+  --muted: #f5f5f7;
+  --muted-foreground: #6e6e73;
+  --card: #ffffff;
+  --card-foreground: #1d1d1f;
+  --border: #e5e5ea;
+  --input: #d2d2d7;
+  --primary: #1d1d1f;
+  --primary-hover: #000000;
+  --primary-foreground: #ffffff;
+  --accent: #0e8459;
+  --accent-foreground: #ffffff;
+  --accent-soft: #e7f5ee;
+  --accent-text: #0b7a50;
   --plate: var(--deep);
-  --destructive: #c8261b;
+  --destructive: #d70015;
   --destructive-foreground: #ffffff;
-  --warning: #a86500;
-  --ring: var(--pop);
-  --radius: 1.1rem;
+  --warning: #a05a00;
+  --ring: #0e8459;
+  --field: #f5f5f7;
+  --field-line: transparent;
+  --placeholder: #6e6e73;
+  --shadow: 0 0 0 1px rgb(0 0 0 / 0.04), 0 4px 16px rgb(0 0 0 / 0.08);
+  --radius: 0.75rem;
+
+  /* Type: the system font (SF Pro on Apple devices, never embedded), Inter elsewhere. */
+  --font-body: -apple-system, BlinkMacSystemFont, "SF Pro Text", var(--font-inter), "Segoe UI", system-ui, sans-serif;
+  --font-code: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .dark {
-  --background: var(--night);
-  --foreground: #e8eef0;
-  --muted: #10223f;
-  --muted-foreground: #9fb0c6;
-  --card: #0e2140;
-  --card-foreground: #e8eef0;
-  --border: #1f3557;
-  --input: #2e4a72;
-  --primary: #e8eef0;
-  --primary-foreground: var(--night);
-  --accent: var(--pop);
-  --accent-foreground: var(--night);
-  --accent-soft: #0d3a33;
-  --accent-text: #3ddc97;
-  --plate: var(--deep);
-  --destructive: #ff6b5e;
-  --destructive-foreground: var(--night);
-  --warning: var(--sun);
-  --ring: var(--pop);
+  --background: #000000;
+  --foreground: #f5f5f7;
+  --muted: #1c1c1e;
+  --muted-foreground: #98989d;
+  --card: #161617;
+  --card-foreground: #f5f5f7;
+  --border: #2c2c2e;
+  --input: #3a3a3c;
+  --primary: #f5f5f7;
+  --primary-hover: #ffffff;
+  --primary-foreground: #000000;
+  --accent: #30d158;
+  --accent-foreground: #000000;
+  --accent-soft: #0f2a1a;
+  --accent-text: #30d158;
+  --destructive: #ff453a;
+  --destructive-foreground: #000000;
+  --warning: #ffd60a;
+  --ring: #30d158;
+  --field: #232326;
+  --placeholder: #98989d;
+  --shadow: 0 0 0 1px rgb(255 255 255 / 0.06), 0 8px 24px rgb(0 0 0 / 0.5);
 }
 
 @theme inline {
@@ -81,6 +95,7 @@
   --color-destructive-foreground: var(--destructive-foreground);
   --color-warning: var(--warning);
   --color-ring: var(--ring);
+  --color-field: var(--field);
   --color-paper: var(--paper);
   --color-ink: var(--ink);
   --color-deep: var(--deep);
@@ -89,20 +104,34 @@
   --color-sun: var(--sun);
   --color-thermal: var(--thermal);
   --radius-lg: var(--radius);
-  --radius-md: calc(var(--radius) - 6px);
-  --radius-sm: calc(var(--radius) - 10px);
-  --font-sans: var(--font-body), ui-sans-serif, system-ui, sans-serif;
-  --font-display: var(--font-poster), ui-sans-serif, sans-serif;
-  --font-mono: var(--font-code), ui-monospace, monospace;
+  --radius-md: calc(var(--radius) - 4px);
+  --radius-sm: calc(var(--radius) - 6px);
+  --font-sans: var(--font-body);
+  --font-display: var(--font-body);
+  --font-mono: var(--font-code);
 }
 
-* {
-  border-color: var(--border);
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+  h1, h2, h3 {
+    text-wrap: balance;
+  }
+  p {
+    text-wrap: pretty;
+  }
+  :where(a[href], button, [role="button"], summary, label[for], select) {
+    cursor: pointer;
+  }
 }
 
 html {
   background: var(--background);
-  scrollbar-color: var(--foreground) var(--background);
+  color-scheme: light;
+}
+html.dark {
+  color-scheme: dark;
 }
 
 body {
@@ -110,120 +139,59 @@ body {
   color: var(--foreground);
   -webkit-tap-highlight-color: transparent;
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  font-feature-settings: "cv11" 1, "ss03" 1; /* Inter: single-storey a and rounded quotes, closer to SF */
 }
 
 ::selection {
-  background: var(--pop);
-  color: var(--ink);
+  background: color-mix(in oklab, var(--accent) 22%, transparent);
+  color: inherit;
 }
 
 :focus-visible {
-  outline: 2.5px solid var(--ring);
-  outline-offset: 3px;
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
 }
 
 .font-display {
-  font-family: var(--font-poster), ui-sans-serif, sans-serif;
-  font-feature-settings: "tnum";
-  text-transform: uppercase;
-  letter-spacing: -0.01em;
+  font-family: var(--font-body);
+  letter-spacing: -0.02em;
 }
 
-.font-mono {
-  font-stretch: 87.5%;
-}
-
-@layer base {
-  :where(a[href], button, [role="button"], summary, label[for], select) {
-    cursor: pointer;
-  }
-}
-
-/* Paper grain over everything, so flat fills read as printed. */
-.pf-grain {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.04 0 0 0 0 0.12 0 0 0 0 0.25 0 0 0 .55 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-  opacity: 0.2;
-}
-.dark .pf-grain {
-  opacity: 0.12;
-}
-
-.pf-halftone {
-  background-image: radial-gradient(circle at center, currentColor 0 1.4px, transparent 1.6px);
-  background-size: 7px 7px;
-}
-.pf-multiply {
-  mix-blend-mode: multiply;
-}
-
-/* Slipped plate: a navy copy sits under the emerald button and slides out on hover. */
+/* Host pages: the accent button is a plain green fill now. */
 .pf-plate {
-  position: relative;
-  isolation: isolate;
-  background: none !important;
-  transition: transform 0.45s cubic-bezier(0.16, 1, 0.3, 1);
+  background: var(--pop) !important;
+  transition: background-color 0.2s var(--ease-out), transform 0.2s var(--ease-out);
 }
-.pf-plate::before,
-.pf-plate::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  transition: transform 0.45s cubic-bezier(0.16, 1, 0.3, 1);
-}
-.pf-plate::after {
-  z-index: -1;
-  background: var(--pop);
-}
-.pf-plate::before {
-  z-index: -2;
-  background: var(--deep);
-}
-.pf-plate:hover::before,
-.pf-plate:focus-visible::before {
-  transform: translate(5px, 5px);
-}
-.pf-plate:hover {
-  transform: translate(-2px, -2px);
-}
-.pf-plate:active,
-.pf-plate:active::before {
-  transform: translate(1px, 1px);
-}
+.pf-plate:hover { background: color-mix(in oklab, var(--pop), black 8%) !important; }
+.pf-plate:active { transform: scale(0.98); }
 
-/* Tactile card: lifts and casts a solid navy "plate" shadow on hover, presses down on click. */
+/* Cards that respond to the pointer: a quiet shadow, no movement. */
 .pf-lift {
-  transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: box-shadow 0.25s var(--ease-out);
 }
 .pf-lift:hover,
 .pf-lift:focus-within {
-  transform: translate(-3px, -3px);
-  box-shadow: 6px 6px 0 var(--deep);
-}
-.pf-lift:active {
-  transform: translate(0, 0);
-  box-shadow: 2px 2px 0 var(--deep);
+  box-shadow: var(--shadow);
 }
 
-/* Hand-drawn underline that grows on hover. */
 .pf-underline {
-  background: linear-gradient(currentColor, currentColor) left bottom / 0 2px no-repeat;
-  transition: background-size 0.45s cubic-bezier(0.16, 1, 0.3, 1);
+  text-decoration: underline;
+  text-decoration-color: transparent;
+  text-underline-offset: 3px;
+  transition: text-decoration-color 0.2s var(--ease-out);
 }
 .pf-underline:hover,
 .pf-underline:focus-visible {
-  background-size: 100% 2px;
+  text-decoration-color: currentColor;
 }
 
-/* Torn receipt edge. */
-.pf-zigzag {
-  --z: 9px;
-  mask:
-    conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) bottom / calc(2 * var(--z)) var(--z) repeat-x,
-    linear-gradient(#000 0 0) top / 100% calc(100% - var(--z) + 1px) no-repeat;
+.pf-halftone {
+  background-image: radial-gradient(circle at center, color-mix(in oklab, currentColor 30%, transparent) 0 1px, transparent 1.4px);
+  background-size: 8px 8px;
 }
 
-/* Ticket perforation notches. */
+/* Ticket perforation notches (host pricing preview). */
 .pf-ticket {
   --notch: 12px;
   mask:
@@ -245,135 +213,75 @@ body {
 }
 
 /* ---------------------------------------------------------------------------
-   Map (Leaflet): poster-toned tiles, price pins, destination dot
+   Map (Leaflet): quiet grey tiles, black price pins, the destination dot.
    ------------------------------------------------------------------------- */
-.pf-map .leaflet-tile-pane { filter: grayscale(1) sepia(0.15) contrast(0.92) brightness(1.04); }
-.dark .pf-map .leaflet-tile-pane { filter: grayscale(1) invert(0.92) contrast(0.9) brightness(0.85) hue-rotate(180deg); }
-.pf-map .leaflet-container, .pf-map.leaflet-container { background: var(--paper); font-family: inherit; }
-.dark .pf-map.leaflet-container { background: var(--night); }
+.pf-map .leaflet-tile-pane { filter: saturate(0.2) contrast(0.94) brightness(1.04); }
+.dark .pf-map .leaflet-tile-pane { filter: grayscale(1) invert(0.92) contrast(0.88) brightness(0.82); }
+.pf-map .leaflet-container, .pf-map.leaflet-container { background: var(--muted); font-family: inherit; }
 .pf-pin-wrap { background: none; border: 0; }
 .pf-pin {
+  position: relative;
   display: inline-flex; align-items: center; white-space: nowrap; transform: translateY(-4px);
-  border: 2px solid var(--ink); border-radius: 999px; background: var(--paper); color: var(--ink);
-  padding: 3px 10px; font: 700 12px/1.2 var(--font-code), ui-monospace, monospace;
-  box-shadow: 3px 3px 0 var(--ink); cursor: pointer;
-  transition: transform .2s cubic-bezier(.16,1,.3,1), background-color .2s, color .2s, box-shadow .2s;
+  border-radius: 999px; background: var(--foreground); color: var(--background);
+  padding: 5px 10px; font: 600 13px/1.2 var(--font-body);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.2), 0 4px 12px rgb(0 0 0 / 0.16); cursor: pointer;
+  transition: transform 0.25s var(--ease-out), background-color 0.2s, color 0.2s;
 }
 .pf-pin::after {
-  content: ""; position: absolute; left: 22px; bottom: -8px; width: 10px; height: 10px; background: inherit;
-  border-right: 2px solid var(--ink); border-bottom: 2px solid var(--ink); transform: rotate(45deg); z-index: -1;
+  content: ""; position: absolute; left: calc(50% - 4px); bottom: -3px; width: 8px; height: 8px;
+  background: inherit; transform: rotate(45deg); z-index: -1; border-radius: 1px;
 }
-.pf-pin { position: relative; }
-.pf-pin:hover, .pf-pin.is-active { background: var(--pop); transform: translateY(-8px) scale(1.08); box-shadow: 4px 5px 0 var(--ink); }
-.pf-pin.is-muted { opacity: .55; }
+.pf-pin:hover, .pf-pin.is-active { background: var(--accent); color: var(--accent-foreground); transform: translateY(-6px) scale(1.06); }
+.pf-pin.is-muted, .pf-pin.is-booked { background: var(--card); color: var(--muted-foreground); }
 .pf-dest { background: none; border: 0; }
 .pf-dest-dot {
-  display: block; width: 22px; height: 22px; border-radius: 999px; background: var(--deep); border: 3px solid var(--paper);
-  box-shadow: 0 0 0 0 rgba(18,184,134,.6); animation: pf-pulse 2s infinite;
+  display: block; width: 18px; height: 18px; border-radius: 999px; background: var(--foreground);
+  border: 4px solid var(--background); box-shadow: 0 1px 6px rgb(0 0 0 / 0.3);
 }
-@keyframes pf-pulse { 70% { box-shadow: 0 0 0 16px rgba(18,184,134,0); } 100% { box-shadow: 0 0 0 0 rgba(18,184,134,0); } }
-@media (prefers-reduced-motion: reduce) { .pf-dest-dot { animation: none; } .pf-pin { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .pf-pin { transition: none; } }
 .leaflet-control-attribution { font-size: 10px; }
+.pf-map3d .maplibregl-marker .pf-pin { cursor: pointer; }
+.pf-map3d .maplibregl-ctrl-attrib { font: 11px/1.3 var(--font-body); }
 
 /* ===========================================================================
-   Driver app theme (.pf-app): off-white, charcoal text, emerald accent.
-   Scoped so the landing page keeps its poster look and host pages are unchanged.
+   Driver app and public pages (.pf-app)
    ========================================================================= */
 .pf-app {
-  --background: #f7f7f3;
-  --foreground: #1e2226;
-  --card: #ffffff;
-  --card-foreground: #1e2226;
-  --muted: #efefe9;
-  --muted-foreground: #5f666d;
-  --border: #e4e4dd;
-  --input: #d6d7cf;
-  --primary: #0f8a5f;
-  --primary-hover: #0c774f;
-  --primary-foreground: #ffffff;
-  --accent: #0f8a5f;
-  --accent-foreground: #ffffff;
-  --accent-soft: #e3f4ec;
-  --accent-text: #0b6f4c;
-  --destructive: #c4372f;
-  --destructive-foreground: #ffffff;
-  --warning: #9a5b00;
-  --ring: #0f8a5f;
-  --slot-available: #bfe6d1;
-  --slot-selected: #0b5e40;
-  --slot-booked: #ef9a94;
-  --slot-unavailable: #dcdcd5;
-  --shadow: 0 1px 2px rgb(20 24 28 / 0.05), 0 4px 16px rgb(20 24 28 / 0.06);
-  --radius: 1rem;
+  --slot-available: #d3efdf;
+  --slot-selected: #0e8459;
+  --slot-booked: #f5b5ae;
+  --slot-unavailable: #e8e8ed;
   background: var(--background);
   color: var(--foreground);
-  font-feature-settings: "tnum" 0;
 }
 .dark .pf-app {
-  --background: #101315;
-  --foreground: #eceeec;
-  --card: #181c1f;
-  --card-foreground: #eceeec;
-  --muted: #22272b;
-  --muted-foreground: #9aa2a8;
-  --border: #2a3034;
-  --input: #3a4146;
-  --primary: #2fbf8a;
-  --primary-hover: #49cf9b;
-  --primary-foreground: #04130d;
-  --accent: #2fbf8a;
-  --accent-foreground: #04130d;
-  --accent-soft: #12332a;
-  --accent-text: #63d9aa;
-  --destructive: #f07167;
-  --destructive-foreground: #1a0705;
-  --warning: #f2c46d;
-  --ring: #2fbf8a;
-  --slot-available: #1f5c45;
-  --slot-selected: #6fe0b2;
-  --slot-booked: #8a3a35;
-  --slot-unavailable: #2c3236;
-  --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 6px 20px rgb(0 0 0 / 0.25);
+  --slot-available: #174d30;
+  --slot-selected: #30d158;
+  --slot-booked: #7a2b26;
+  --slot-unavailable: #2c2c2e;
 }
-html:has(.pf-app) { background: #f7f7f3; scrollbar-color: auto; }
-html.dark:has(.pf-app) { background: #101315; }
-body:has(.pf-app) .pf-grain { display: none; }
-.pf-app ::selection { background: var(--accent-soft); color: var(--foreground); }
 .pf-app :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+/* Text fields draw their own focus ring, so no outline on top. */
+.pf-app :where(input:not([type="checkbox"], [type="radio"]), textarea, select):focus-visible { outline: none; }
 .pf-app .shadow-card { box-shadow: var(--shadow); }
-.pf-app .no-scrollbar { scrollbar-width: none; }
-.pf-app .no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.pf-scroll { scrollbar-width: thin; scrollbar-color: var(--input) transparent; }
 
-/* Map pins in the driver app. */
-/* Charcoal price pins (light text) read on any map; the one you point at, or whose row you point at, turns emerald. */
-.pf-app .pf-pin { border: 0; background: var(--foreground); color: var(--background); box-shadow: 0 2px 8px rgb(0 0 0 / .25); font: 600 12px/1.2 var(--font-body), system-ui, sans-serif; padding: 6px 10px; }
-.pf-app .pf-pin::after { border: 0; left: calc(50% - 5px); bottom: -4px; }
-.pf-app .pf-pin:hover, .pf-app .pf-pin.is-active { background: var(--primary); color: var(--primary-foreground); box-shadow: 0 4px 14px rgb(0 0 0 / .3); }
-.pf-app .pf-pin.is-muted { opacity: 1; background: var(--card); color: var(--muted-foreground); }
-.pf-app .pf-dest-dot { background: #1e2226; border-color: #fff; }
-.pf-app .pf-map .leaflet-tile-pane { filter: saturate(0.55) brightness(1.03); }
-.dark .pf-app .pf-map .leaflet-tile-pane { filter: grayscale(0.6) invert(0.9) contrast(0.9) brightness(0.9) hue-rotate(180deg); }
-.pf-app .pf-map.leaflet-container { background: var(--muted); }
+/* Screen entrance between driver screens (app/(driver)/template.tsx).
+   Fill only backwards: a filling transform would make this wrapper the containing block for the fixed action bar. */
+@keyframes pf-screen-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.pf-screen-in { animation: pf-screen-in 280ms var(--ease-out) backwards; }
 
-/* Driver screen entrance (app/(driver)/template.tsx) */
-@keyframes pf-screen-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
-.pf-screen-in { animation: pf-screen-in 220ms cubic-bezier(0.16, 1, 0.3, 1) both; }
-@media (prefers-reduced-motion: reduce) { .pf-screen-in { animation: none; } }
+/* The landing hero: headline, search and picture arrive in sequence, once. */
+@keyframes pf-rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+.pf-rise { animation: pf-rise 700ms var(--ease-out) backwards; }
+@media (prefers-reduced-motion: reduce) { .pf-screen-in, .pf-rise { animation: none; } }
 
-/* Keep focused/scrolled-to elements clear of the sticky header and action bar. */
 html:has(.pf-app) { scroll-padding-top: 5rem; scroll-padding-bottom: 7.5rem; }
 
-/* Map-first screens: the attribution stays visible above the sheet on phones. */
+/* Map-first screens: on phones the map credit sits under the search field. */
 @media (max-width: 1023.98px) {
-  .pf-mapscreen .leaflet-bottom.leaflet-right { bottom: auto; right: auto; left: 0; top: calc(6.75rem + env(safe-area-inset-top)); }
+  .pf-mapscreen .leaflet-bottom.leaflet-right { bottom: auto; right: auto; left: 0; top: calc(7.5rem + env(safe-area-inset-top)); }
   .pf-mapscreen .leaflet-control-attribution { border-radius: 0 6px 6px 0; }
 }
-/* The glass search field shows its own focus (it opens); the app's outline would box the bare input inside it. */
-.pf-app [data-glass-host] input:focus-visible { outline: none; }
-
-/* Live activity: a red dot on spaces that are booked right now. */
-.pf-app .pf-pin.is-booked::before { content: ""; position: absolute; top: -3px; right: -3px; width: 10px; height: 10px; border-radius: 9999px; background: rgb(222 74 74); box-shadow: 0 0 0 2px var(--background); }
-.pf-map3d .maplibregl-marker .pf-pin { cursor: pointer; }
-.pf-map3d .maplibregl-ctrl-attrib { font: 11px/1.3 var(--font-body), system-ui, sans-serif; }
-/* Keep the credit clear of the floating map buttons on wide screens. */
-@media (min-width: 1024px) { .pf-map3d .maplibregl-ctrl-bottom-right { margin-right: 4.5rem; } }

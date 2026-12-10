@@ -106,7 +106,7 @@ export function DestinationSearch({ value, onSelect, autoFocus, className, place
               })}
             </div>
             <ul id={listId} role="listbox" aria-label="Suggestions" className="max-h-80 overflow-y-auto py-1">
-              {!items.length && list.length > 0 && <li className="px-4 pb-1 pt-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">Recent</li>}
+              {!items.length && list.length > 0 && <li className="px-4 pb-1 pt-2 text-[13px] font-medium text-muted-foreground">Recent</li>}
               {list.map((p, i) => {
                 const Icon = items.length ? CAT_ICON[p.category] : History;
                 return (

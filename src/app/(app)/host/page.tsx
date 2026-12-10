@@ -52,7 +52,7 @@ export default async function HostDashboard() {
           {host?.payout_account_status === "active" ? "Connected" : "Not connected"}
         </Badge>
       </Card>
-      <Card className="pf-grain relative overflow-hidden bg-deep p-6 text-paper">
+      <Card className="relative overflow-hidden bg-deep p-6 text-paper">
         <p className="font-mono text-xs text-paper/70">About 10 minutes</p>
         <p className="mt-1 font-display text-4xl font-black leading-none">{listings ? "List another space" : "List your first space"}</p>
         <p className="mt-2 max-w-md text-sm text-paper/80">Pin it on the map, add a few photos, choose when it's free and what it costs. Our team checks it before it goes live.</p>

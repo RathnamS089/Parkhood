@@ -16,7 +16,6 @@ export const registerSchema = z.object({
   full_name: z.string().trim().min(2, "Enter your name.").max(80),
   email: emailSchema,
   password: z.string(),
-  accept: z.literal(true, { error: "Please accept the terms to continue." }),
 }).superRefine((v, ctx) => {
   const c = checkPassword(v.password, { email: v.email, name: v.full_name });
   if (!c.ok) ctx.addIssue({ code: "custom", path: ["password"], message: c.message ?? "Choose a stronger password." });

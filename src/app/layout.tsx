@@ -1,13 +1,12 @@
 import type { Metadata, Viewport } from "next";
-import { Big_Shoulders, Martian_Mono, Schibsted_Grotesk } from "next/font/google";
+import { Inter } from "next/font/google";
 import { Providers } from "@/components/providers";
 import { ServiceWorkerRegister } from "@/components/driver/sw-register";
 import "./globals.css";
 
-// Poster type system: condensed display caps, a friendly grotesk for reading, a narrow mono for labels.
-const display = Big_Shoulders({ variable: "--font-poster", subsets: ["latin"], weight: ["700", "800", "900"] });
-const sans = Schibsted_Grotesk({ variable: "--font-body", subsets: ["latin"], weight: ["400", "500", "600", "700"] });
-const mono = Martian_Mono({ variable: "--font-code", subsets: ["latin"], axes: ["wdth"] });
+// Type: the system font on Apple devices (SF Pro, never embedded) and Inter everywhere else,
+// with its optical-size axis so headlines get the tighter display cut, as SF Pro Display does.
+const sans = Inter({ variable: "--font-inter", subsets: ["latin"], axes: ["opsz"], display: "swap" });
 
 export const metadata: Metadata = {
   title: { default: "ParkFee — private parking, by the hour", template: "%s · ParkFee" },
@@ -20,8 +19,8 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#f7f7f3" },
-    { media: "(prefers-color-scheme: dark)", color: "#101315" },
+    { media: "(prefers-color-scheme: light)", color: "#ffffff" },
+    { media: "(prefers-color-scheme: dark)", color: "#000000" },
   ],
   width: "device-width",
   initialScale: 1,
@@ -30,12 +29,11 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en-IN" suppressHydrationWarning className={`${display.variable} ${sans.variable} ${mono.variable} h-full antialiased`}>
+    <html lang="en-IN" suppressHydrationWarning className={`${sans.variable} h-full antialiased`}>
       <body className="min-h-full flex flex-col font-sans">
-        <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2">
+        <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-full focus:bg-foreground focus:px-4 focus:py-2 focus:text-background">
           Skip to content
         </a>
-        <div aria-hidden className="pf-grain pointer-events-none fixed inset-0 z-[70]" />
         <Providers>{children}</Providers>
         <ServiceWorkerRegister />
       </body>

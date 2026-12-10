@@ -9,7 +9,7 @@ const sampleId = (prefix: number, index: number) => `${String(prefix).padStart(8
 export function createOwner(name: string, email: string, id = crypto.randomUUID()): Owner {
   return {
     id, role: "owner", name, email, phone: "", bio: "", property: "", permission: false, onboarded: false,
-    verification: "unsubmitted", preferences: { theme: "light", hourlyPaise: 8000, availability: defaultAvailability(), autoApprove: true, email: true, push: false },
+    verification: "unsubmitted", preferences: { theme: "system", hourlyPaise: 8000, availability: defaultAvailability(), autoApprove: true, email: true, push: false },
   };
 }
 

@@ -2,8 +2,8 @@
 
 ## Nightshift Astro template (visual style)
 
-ParkFee's visual style (colour inks, paper grain, halftone, slipped-plate button,
-receipt edge and type pairing) is adapted from the Nightshift Astro template.
+The host screens' ticket notches and halftone pattern are adapted from the
+Nightshift Astro template.
 Its name, logo and copy are not used.
 
 MIT License
@@ -27,6 +27,19 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## Fonts
+
+Text uses the device's system font (on Apple devices, San Francisco, which is
+never embedded or shipped). Elsewhere it falls back to Inter by Rasmus
+Andersson, under the SIL Open Font License 1.1 (https://openfontlicense.org),
+served through `next/font/google`.
+
+## Landing page pictures
+
+The landing page shows two of the 3D map views from `public/demo/places/`
+(see "3D map view and neighbourhood pictures" below for their credit, which is also printed in each
+picture's corner).
 
 ## Map data and Leaflet
 
