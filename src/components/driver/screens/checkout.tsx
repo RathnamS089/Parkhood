@@ -21,6 +21,7 @@ import { ParkingPhoto } from "../parking-photo";
 import { AppHeader } from "../shell";
 import { usePay } from "../use-pay";
 import { AnimatedINR, Button, Card, ErrorState, MockBadge, Notice, Skeleton, StickyBar } from "../ui";
+import { HoldTimer } from "../rush";
 import { CarThumb } from "../car3d";
 import { maskPlate } from "@/lib/plates";
 
@@ -57,6 +58,22 @@ export function CheckoutScreen() {
     router.replace(`/bookings/${b.id}?confirmed=1`);
   }, [router]);
   const pay = usePay(onPaid);
+  const [releasing, setReleasing] = useState(false);
+
+  /** Back to the timeline with the same trip, giving a held time straight back to other drivers. */
+  async function changeTime() {
+    if (!pid) return;
+    const b = booking;
+    const params = tripToParams(
+      { ...trip, ...(b ? { start: b.starts_at, end: b.ends_at, vehicleId: b.vehicle.id, vehicleType: b.vehicle.type } : {}) },
+      b?.terms_version ? { terms: b.terms_version } : {},
+    );
+    if (b?.status === "payment_pending") {
+      setReleasing(true);
+      try { await bookingService.cancel(b.id, "Changed the time before paying"); } catch { /* the hold runs out on its own */ }
+    }
+    router.push(`/parking/${pid}/availability?${params}`);
+  }
 
   async function proceed() {
     if (!pid || !vehicle) return;
@@ -99,10 +116,14 @@ export function CheckoutScreen() {
       <div className="mx-auto max-w-3xl space-y-4 px-4 pt-4 md:px-6">
         <BookingSteps step={3} />
         {isMockMode && <Notice tone="mock" title="Mock mode">Payment uses a simulated provider. No money moves and nothing is booked for real.</Notice>}
-        {booking?.status === "payment_pending" && hold && !expired && (
-          <p className="flex items-center gap-2 rounded-xl bg-accent-soft px-3 py-2 text-sm text-accent-text"><Clock className="size-4" />We're holding this space for {hold.m}:{String(hold.s).padStart(2, "0")}. Pay before the timer ends.</p>
+        {booking?.status === "payment_pending" && booking.hold_expires_at && hold && !expired && (
+          <HoldTimer expiresAt={booking.hold_expires_at} startedAt={booking.created_at} startsAt={booking.starts_at} endsAt={booking.ends_at} now={hold.now} />
         )}
-        {expired && <Notice tone="warning" title="Your hold expired">Pick the time again; someone else may have booked it.</Notice>}
+        {expired && (
+          <Notice tone="warning" title="Your hold ran out">
+            The time went back to other drivers. <button type="button" className="font-medium underline" onClick={() => void changeTime()}>Pick a time again</button>
+          </Notice>
+        )}
 
         <Card className="flex gap-3 p-3">
           <div className="size-24 shrink-0 overflow-hidden rounded-xl bg-muted">{p ? <ParkingPhoto photo={p.cover_photo} /> : <Skeleton className="size-full" />}</div>
@@ -121,6 +142,9 @@ export function CheckoutScreen() {
           <Row label="Duration" value={formatMinutes(minutes)} />
           <Row label="Vehicle" value={vehicle ? <span className="inline-flex items-center gap-1.5"><CarThumb vehicle={vehicle} className="-my-1 h-6 w-9" />{vehicle.make ? `${vehicle.make} ${vehicle.model ?? ""}` : VEHICLE_LABEL[vehicle.type]} · {maskPlate(vehicle.registration_number)}</span> : vehicles.loading ? "…" : "Add a vehicle"} />
           {!booking && <button type="button" onClick={() => router.push(`/parking/${pid}/availability?${tripToParams(trip)}`)} className="text-sm font-medium text-accent-text">Change time or vehicle</button>}
+          {booking?.status === "payment_pending" && !expired && (
+            <button type="button" disabled={releasing} onClick={() => void changeTime()} className="text-sm font-medium text-accent-text disabled:opacity-50">{releasing ? "Releasing your hold…" : "Change time (releases your hold)"}</button>
+          )}
         </Card>
 
         {p && vehicle && (

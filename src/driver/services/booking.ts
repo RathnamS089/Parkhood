@@ -20,6 +20,7 @@ import { siteFor } from "./mock/fixtures";
 import { checkFit } from "@/driver/lib/fit";
 import { publicDetails } from "@/driver/lib/identity";
 import { requireUserId } from "./mock/session";
+import { rushEnabled, rushService } from "./rush";
 import { latency, load, mutate, otp, reference, sweep, uuid, type MockBooking, type MockState } from "./mock/store";
 
 export interface CreateBookingInput {
@@ -29,6 +30,8 @@ export interface CreateBookingInput {
   ends_at: string;
   /** The owner's terms version the driver agreed to (SiteInfo.terms_version). */
   terms_version: string;
+  /** The driver's waiting-room ticket for this space and day, when the space has a line (see rushService). */
+  rush_ticket_id?: string | null;
 }
 export interface CheckInInput { method: "otp" | "qr" | "self"; arrival_photo?: string | null }
 
@@ -49,7 +52,7 @@ export interface BookingService {
  * backend's rules: own vehicle that fits, licence/ID on file, current terms,
  * valid window, no overlap. Instant-book spaces start as a 10-minute hold.
  */
-export function insertMockBooking(s: MockState, uid: string, input: CreateBookingInput, idempotencyKey: string, opts: { forceInstant?: boolean } = {}) {
+export function insertMockBooking(s: MockState, uid: string, input: CreateBookingInput, idempotencyKey: string, opts: { forceInstant?: boolean; holdMs?: number; rushHoldId?: string } = {}) {
   const l = findListing(input.parking_id);
   if (!l) throw new ServiceError("This parking space isn't available any more.", "not_found", 404);
   const v = s.vehicles.find((x) => x.id === input.vehicle_id && x.owner_id === uid);
@@ -75,11 +78,11 @@ export function insertMockBooking(s: MockState, uid: string, input: CreateBookin
     vehicle: { id: v.id, type: v.type, registration_number: v.registration_number, make: v.make, model: v.model, colour: v.colour },
     starts_at: input.starts_at, ends_at: input.ends_at,
     status: instant ? "payment_pending" : "pending_approval",
-    payment_status: "not_started", hold_expires_at: instant ? holdExpiry(now) : null,
+    payment_status: "not_started", hold_expires_at: instant ? (opts.holdMs != null ? new Date(now + opts.holdMs).toISOString() : holdExpiry(now)) : null,
     parking_fee_paise: q.parking_fee_paise, platform_fee_paise: q.platform_fee_paise, tax_paise: q.tax_paise, total_paise: q.total_paise,
     additional_charges: [], refund_paise: 0, checked_in_at: null, checked_out_at: null, extensions: [],
     otp: otp(), qr_payload: `parkfee:mock:${id}`, reviewed: false, created_at: new Date(now).toISOString(), idempotency_key: idempotencyKey,
-    terms_version: input.terms_version, driver_details: publicDetails(details),
+    terms_version: input.terms_version, driver_details: publicDetails(details), rush_hold_id: opts.rushHoldId ?? null,
   };
   s.bookings.push(b);
   if (!instant) notify(s, uid, { kind: "booking", title: "Request sent", body: `${l.owner.first_name} will confirm your request for ${l.title}.`, href: `/bookings/${id}` });
@@ -99,12 +102,23 @@ export const mockBooking: BookingService & { simulateOwnerApproval(id: string): 
   async create(input, idempotencyKey) {
     await latency(500);
     const uid = requireUserId();
-    return mutate((s) => {
+    const dup = mutate((s) => {
       sweep(s);
-      const dup = s.bookings.find((b) => b.idempotency_key === idempotencyKey && b.driver_id === uid);
-      if (dup) return toBooking(dup);
-      return toBooking(insertMockBooking(s, uid, input, idempotencyKey));
+      return s.bookings.find((b) => b.idempotency_key === idempotencyKey && b.driver_id === uid);
     });
+    if (dup) return toBooking(dup);
+    // Instant-book time is first come, first served across every driver: the
+    // rush server holds it (or refuses with 409) before the booking exists here.
+    const l = findListing(input.parking_id);
+    const rush = l?.instant_book && rushEnabled()
+      ? (await rushService.hold({ ticketId: input.rush_ticket_id, parkingId: input.parking_id, starts_at: input.starts_at, ends_at: input.ends_at })).hold
+      : null;
+    try {
+      return mutate((s) => toBooking(insertMockBooking(s, uid, input, idempotencyKey, rush ? { holdMs: rush.ms_left, rushHoldId: rush.id } : {})));
+    } catch (e) {
+      if (rush) void rushService.release(rush.id).catch(() => {});
+      throw e;
+    }
   },
   async list() {
     await latency(320);
@@ -130,6 +144,9 @@ export const mockBooking: BookingService & { simulateOwnerApproval(id: string): 
   },
   async cancel(id, reason) {
     await latency(400);
+    const held = mutate(() => own(id));
+    // Hand the time straight back to other drivers instead of waiting for the hold to run out.
+    if (held.rush_hold_id && held.status === "payment_pending" && rushEnabled()) await rushService.release(held.rush_hold_id).catch(() => {});
     return mutate((s) => {
       const b = own(id);
       const now = Date.now();

@@ -10,15 +10,18 @@ const COLOR: Record<SlotView, string> = {
   available: "bg-[var(--slot-available)] hover:brightness-95",
   unavailable: "bg-[var(--slot-unavailable)] bg-[repeating-linear-gradient(135deg,transparent_0_4px,rgb(0_0_0/0.06)_4px_6px)] cursor-not-allowed",
   booked: "bg-[var(--slot-booked)] cursor-not-allowed",
+  held: "bg-[var(--slot-held)] cursor-not-allowed",
   selected: "bg-[var(--slot-selected)]",
 };
-const LABEL: Record<SlotView, string> = { available: "Available", unavailable: "Unavailable", booked: "Already booked", selected: "Selected" };
+const LABEL: Record<SlotView, string> = { available: "Available", unavailable: "Unavailable", booked: "Already booked", held: "On hold, someone is paying", selected: "Selected" };
+const LEGEND: Partial<Record<SlotView, string>> = { held: "On hold" };
 
-export function TimelineLegend({ className }: { className?: string }) {
+export function TimelineLegend({ className, live }: { className?: string; live?: boolean }) {
+  const keys: SlotView[] = live ? ["available", "selected", "held", "booked", "unavailable"] : ["available", "selected", "booked", "unavailable"];
   return (
     <ul className={cn("flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground", className)} aria-label="Legend">
-      {(["available", "selected", "booked", "unavailable"] as const).map((k) => (
-        <li key={k} className="inline-flex items-center gap-1.5"><span className={cn("size-3 rounded-sm", COLOR[k])} />{LABEL[k]}</li>
+      {keys.map((k) => (
+        <li key={k} className="inline-flex items-center gap-1.5"><span className={cn("size-3 rounded-sm", COLOR[k])} />{LEGEND[k] ?? LABEL[k]}</li>
       ))}
     </ul>
   );
@@ -53,11 +56,11 @@ export function Timeline({ slots, selection, onTap, compact, scrollToIndex }: {
                 aria-pressed={v === "selected"}
                 aria-label={`${fmtTime(s.starts_at)} to ${fmtTime(s.ends_at)}, ${LABEL[v]}`}
                 data-state={v}
-                className={cn("h-14 shrink-0 rounded-md transition-colors", COLOR[v], edge && "ring-2 ring-[var(--slot-selected)] ring-offset-2 ring-offset-card")}
+                className={cn("h-14 shrink-0 rounded-md transition-colors", COLOR[v], v === "held" && "pf-held", edge && "ring-2 ring-[var(--slot-selected)] ring-offset-2 ring-offset-card")}
                 style={{ width: cell }}
               />
             ) : (
-              <span key={s.starts_at} data-state={v} className={cn("h-6 shrink-0 rounded-[3px]", COLOR[v])} style={{ width: cell }} />
+              <span key={s.starts_at} data-state={v} className={cn("h-6 shrink-0 rounded-[3px] transition-colors duration-300", COLOR[v], v === "held" && "pf-held")} style={{ width: cell }} />
             );
           })}
         </div>
@@ -89,12 +92,13 @@ export function DayCalendar({ slots, selection, onTap, eventTitle, eventDetail }
   useEffect(() => {
     scroller.current?.scrollTo({ top: Math.max(0, focus * ROW - ROW * 2), behavior: "smooth" });
   }, [focus]);
-  // Runs of booked slots, drawn as one block each.
-  const runs: { start: number; end: number }[] = [];
+  // Runs of booked (and live held) slots, drawn as one block each.
+  const runs: { start: number; end: number; held: boolean }[] = [];
   slots.forEach((s, i) => {
-    if (s.state !== "booked") return;
+    if (s.state !== "booked" && s.state !== "held") return;
+    const held = s.state === "held";
     const last = runs.at(-1);
-    if (last && last.end === i - 1) last.end = i; else runs.push({ start: i, end: i });
+    if (last && last.end === i - 1 && last.held === held) last.end = i; else runs.push({ start: i, end: i, held });
   });
   return (
     <div ref={scroller} className="relative h-[26rem] overflow-y-auto rounded-xl border border-border bg-card" role="group" aria-label="Day calendar, tap a start and an end">
@@ -117,8 +121,8 @@ export function DayCalendar({ slots, selection, onTap, eventTitle, eventDetail }
           );
         })}
         {runs.map((r) => (
-          <div key={r.start} aria-hidden className="pointer-events-none absolute left-16 right-2 rounded-md border-l-4 border-[var(--slot-booked)] bg-[color-mix(in_oklab,var(--slot-booked)_30%,transparent)] px-2 py-1 text-xs font-medium" style={{ top: r.start * ROW + 1, height: (r.end - r.start + 1) * ROW - 2 }}>
-            Booked · {fmtTime(slots[r.start].starts_at)}–{fmtTime(slots[r.end].ends_at)}
+          <div key={`${r.start}-${r.held}`} aria-hidden className={cn("pointer-events-none absolute left-16 right-2 rounded-md border-l-4 px-2 py-1 text-xs font-medium", r.held ? "pf-held border-[var(--slot-held)] bg-[color-mix(in_oklab,var(--slot-held)_45%,transparent)]" : "border-[var(--slot-booked)] bg-[color-mix(in_oklab,var(--slot-booked)_30%,transparent)]")} style={{ top: r.start * ROW + 1, height: (r.end - r.start + 1) * ROW - 2 }}>
+            {r.held ? "On hold" : "Booked"} · {fmtTime(slots[r.start].starts_at)}–{fmtTime(slots[r.end].ends_at)}
           </div>
         ))}
         {selection && (

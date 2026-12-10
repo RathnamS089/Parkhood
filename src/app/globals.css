@@ -250,6 +250,7 @@ body {
   --slot-available: #d3efdf;
   --slot-selected: #0e8459;
   --slot-booked: #f5b5ae;
+  --slot-held: #ffd89c;
   --slot-unavailable: #e8e8ed;
   background: var(--background);
   color: var(--foreground);
@@ -258,6 +259,7 @@ body {
   --slot-available: #174d30;
   --slot-selected: #30d158;
   --slot-booked: #7a2b26;
+  --slot-held: #6b4a12;
   --slot-unavailable: #2c2c2e;
 }
 .pf-app :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
@@ -277,6 +279,12 @@ body {
 @keyframes pf-rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
 .pf-rise { animation: pf-rise 700ms var(--ease-out) backwards; }
 @media (prefers-reduced-motion: reduce) { .pf-screen-in, .pf-rise { animation: none; } }
+/* Live rush status: held slots breathe gently (someone is paying right now); the live dot pulses. */
+@keyframes pf-held { 0%, 100% { opacity: 1; } 50% { opacity: 0.62; } }
+.pf-held { animation: pf-held 1.6s ease-in-out infinite; }
+@keyframes pf-live { 0% { box-shadow: 0 0 0 0 color-mix(in oklab, currentColor 45%, transparent); } 100% { box-shadow: 0 0 0 6px transparent; } }
+.pf-live-dot { animation: pf-live 1.4s ease-out infinite; }
+@media (prefers-reduced-motion: reduce) { .pf-held, .pf-live-dot { animation: none; } }
 
 html:has(.pf-app) { scroll-padding-top: 5rem; scroll-padding-bottom: 7.5rem; }
 

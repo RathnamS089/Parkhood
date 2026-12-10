@@ -13,7 +13,8 @@ import { request } from "./http";
 import { notify, toBooking } from "./mock/bookings";
 import { findListing } from "./mock/engine";
 import { requireUserId } from "./mock/session";
-import { latency, mutate, sweep, uuid } from "./mock/store";
+import { latency, load, mutate, sweep, uuid } from "./mock/store";
+import { rushDetails, rushEnabled, rushService } from "./rush";
 
 /** What the provider hands back after the checkout UI closes. */
 export interface ProviderResponse {
@@ -59,6 +60,22 @@ export const mockPayment: PaymentService = {
   async confirm(order, response) {
     await latency(700);
     const uid = requireUserId();
+    // The rush server turns the hold into a booking first. If the hold ran out
+    // mid-payment, the time may already be someone else's: not booked, not charged.
+    const held = load().bookings.find((x) => x.id === order.booking_id && x.driver_id === uid);
+    if (response.mock_outcome === "success" && order.purpose === "booking" && held?.rush_hold_id && held.status === "payment_pending" && rushEnabled()) {
+      try {
+        await rushService.confirm(held.rush_hold_id);
+      } catch (e) {
+        const code = rushDetails(e).code;
+        if (code !== "expired" && code !== "released") throw e;
+        mutate((s) => {
+          const b = s.bookings.find((x) => x.id === held.id);
+          if (b && b.status === "payment_pending") { b.status = "expired"; b.payment_status = "failed"; b.hold_expires_at = new Date().toISOString(); }
+        });
+        throw new ServiceError("Your hold ran out before payment finished, so the time went back to other drivers. You weren't charged.", "conflict", 409);
+      }
+    }
     return mutate((s) => {
       const o = s.orders.find((x) => x.id === order.id);
       const b = s.bookings.find((x) => x.id === order.booking_id && x.driver_id === uid);

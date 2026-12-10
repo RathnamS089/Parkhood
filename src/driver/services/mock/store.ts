@@ -39,6 +39,8 @@ export interface MockBooking {
   idempotency_key?: string;
   terms_version?: string | null;
   driver_details?: DriverDetailsPublic | null;
+  /** The rush server's hold behind this booking's payment hold (instant-book spaces). */
+  rush_hold_id?: string | null;
 }
 
 export interface MockWaitlist {
