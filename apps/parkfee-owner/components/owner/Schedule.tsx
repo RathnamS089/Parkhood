@@ -1,0 +1,304 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { AlertTriangle, CalendarDays, ChevronLeft, ChevronRight, Clock3, KeyRound, MapPin, MessageSquare, Phone, ScanLine, ShieldCheck, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import {
+  atLocal, cancellationReasons, canAct, checkInWindow, dateLabel, dateOffset, displayPlate, durationLabel, elapsedMinutes, formatDate, formatTime,
+  localDate, money, monthOffset, overlaps, weekStart, weekdays, type Booking, type BookingAction, type Workspace,
+} from "../../lib/owner/domain";
+import { readCheckInQr } from "../../lib/owner/checkIn";
+import { demoOtp } from "../../lib/owner/mock";
+import { bookingService, isMock, ownerService } from "../../lib/owner/services";
+import type { Run } from "./Dashboard";
+import { Avatar, Badge, BookingBadge, BookingRow, Button, ButtonLink, EmptyState, Field, IconButton, InlineMessage, PageTitle, SectionTitle, VehicleLine } from "./ui";
+
+const views = ["Today", "Week", "Month", "Timeline", "List"] as const;
+const tabs = ["Upcoming", "Active", "Completed", "Cancelled"] as const;
+const statuses: Record<(typeof tabs)[number], Booking["status"][]> = {
+  Upcoming: ["pending_approval", "payment_pending", "confirmed"], Active: ["active", "disputed"],
+  Completed: ["completed"], Cancelled: ["cancelled", "expired", "no_show"],
+};
+
+function matchesDay(booking: Booking, day: string) {
+  return overlaps(booking.startsAt, booking.endsAt, atLocal(day), atLocal(dateOffset(day, 1)));
+}
+
+export function Schedule({ data }: { data: Workspace }) {
+  const params = useSearchParams();
+  const [view, setView] = useState<(typeof views)[number]>(() => views.find(item => item === params.get("view")) ?? "Week");
+  const [tab, setTab] = useState<(typeof tabs)[number]>(() => tabs.find(item => item === params.get("tab")) ?? "Upcoming");
+  const today = localDate();
+  const [date, setDate] = useState(today);
+  const [focus, setFocus] = useState<string>();
+  const [listing, setListing] = useState("");
+  const first = view === "Week" ? weekStart(date) : view === "Month" ? monthOffset(date, 0) : date;
+  const last = view === "Week" ? dateOffset(first, 6) : view === "Month" ? dateOffset(monthOffset(date, 1), -1) : date;
+  const all = data.bookings.filter(booking => !listing || booking.listingId === listing);
+  const monthStart = weekStart(first);
+  const monthCount = (Date.parse(dateOffset(weekStart(last), 7)) - Date.parse(monthStart)) / 86_400_000;
+  const dayCells = view === "Week" ? Array.from({ length: 7 }, (_, index) => dateOffset(first, index))
+    : view === "Month" ? Array.from({ length: monthCount }, (_, index) => dateOffset(monthStart, index)) : [];
+  const timeFiltered = all.filter(booking => {
+    if (view === "List" || (view === "Timeline" && !focus)) return true;
+    if (focus) return matchesDay(booking, focus);
+    return overlaps(booking.startsAt, booking.endsAt, atLocal(first), atLocal(dateOffset(last, 1)));
+  });
+  const filtered = timeFiltered.filter(booking => statuses[tab].includes(booking.status)).sort((a, b) =>
+    tab === "Upcoming" || tab === "Active" ? a.startsAt.localeCompare(b.startsAt) : b.startsAt.localeCompare(a.startsAt));
+  const intervalLabel = view === "Month" ? dateLabel(first, { month: "long", year: "numeric" })
+    : view === "Week" ? dateLabel(first) + " – " + dateLabel(last, { day: "numeric", month: "short", year: "numeric" })
+      : dateLabel(date, { weekday: "long", day: "numeric", month: "short" });
+
+  function shift(direction: number) {
+    setFocus(undefined);
+    setDate(view === "Month" ? monthOffset(date, direction) : dateOffset(date, direction * (view === "Week" ? 7 : 1)));
+  }
+  return <>
+    <PageTitle title="Schedule" subtitle="See what’s booked and manage arrivals and departures.">
+      <label className="parking-selector"><MapPin size={16} /><select aria-label="Filter schedule by parking" value={listing} onChange={event => setListing(event.target.value)}>
+        <option value="">All parking spaces</option>{data.listings.map(item => <option key={item.id} value={item.id}>{item.title || "Untitled space"}</option>)}
+      </select></label>
+    </PageTitle>
+    <div className="segmented schedule-views" aria-label="Schedule view">{views.map(item => <button key={item} className={view === item ? "selected" : ""} aria-pressed={view === item} onClick={() => { setView(item); setFocus(undefined); if (item === "Today") setDate(today); }}>{item}</button>)}</div>
+    {["Today", "Week", "Month"].includes(view) && <section className="card calendar-card">
+      <div className="calendar-header"><div><CalendarDays size={19} /><h2>{intervalLabel}</h2></div>
+        <div><IconButton label="Previous period" onClick={() => shift(-1)}><ChevronLeft size={18} /></IconButton>
+          <Button variant="secondary" onClick={() => { setDate(today); setFocus(undefined); }}>Today</Button>
+          <IconButton label="Next period" onClick={() => shift(1)}><ChevronRight size={18} /></IconButton></div></div>
+      {dayCells.length > 0 && <div className={"calendar-grid calendar-" + view.toLowerCase()}>
+        {weekdays.map(day => <span className="weekday-label" key={day}>{day}</span>)}
+        {dayCells.map(cell => {
+          const events = all.filter(booking => matchesDay(booking, cell));
+          return <button className={"calendar-day " + (cell === today ? "is-today " : "") + (cell === focus ? "is-focused " : "") + (cell < first || cell > last ? "is-outside" : "")}
+            aria-label={dateLabel(cell, { day: "numeric", month: "long" }) + ", " + events.length + " bookings"} aria-pressed={cell === focus}
+            onClick={() => setFocus(cell === focus ? undefined : cell)} key={cell}>
+            <strong>{Number(cell.slice(8))}</strong>{events.slice(0, view === "Week" ? 2 : 1).map(booking => <span className={"calendar-event event-" + booking.status} key={booking.id}>{booking.customer.name.split(" ")[0]}</span>)}
+            {events.length > (view === "Week" ? 2 : 1) && <small>+{events.length - (view === "Week" ? 2 : 1)} more</small>}
+          </button>;
+        })}
+      </div>}
+      {view === "Today" && <div className="today-summary">{timeFiltered.length ? timeFiltered.map(booking => <Link key={booking.id} href={"/bookings/" + booking.id}>
+        <span><Clock3 size={15} /> {formatTime(booking.startsAt)} – {formatTime(booking.endsAt)}</span><strong>{booking.customer.name}</strong><BookingBadge status={booking.status} />
+      </Link>) : <EmptyState title="No bookings for this day" />}</div>}
+      {focus && <div className="calendar-focus">Showing {dateLabel(focus)} <button type="button" className="text-link" onClick={() => setFocus(undefined)}><X size={14} /> Clear date</button></div>}
+    </section>}
+    <section className="card schedule-card">
+      <SectionTitle title={view === "Timeline" ? "Booking timeline" : "Bookings"} subtitle="Times shown in Asia/Kolkata" />
+      <div className="tabs" role="group" aria-label="Booking status">{tabs.map(item => <button key={item} aria-pressed={tab === item} className={tab === item ? "selected" : ""} onClick={() => setTab(item)}>
+        {item}<span>{timeFiltered.filter(booking => statuses[item].includes(booking.status)).length}</span>
+      </button>)}</div>
+      {filtered.length > 0 ? <div className={view === "Timeline" ? "timeline" : "booking-list"}>{filtered.map((booking, index) => {
+        const name = data.listings.find(item => item.id === booking.listingId)?.title;
+        return <div key={booking.id}>{view === "Timeline" && (index === 0 || localDate(booking.startsAt) !== localDate(filtered[index - 1].startsAt)) &&
+          <h3 className="timeline-date">{formatDate(booking.startsAt, { weekday: "long", day: "numeric", month: "long" })}</h3>}
+          <BookingRow booking={booking} location={name} /></div>;
+      })}</div> : <EmptyState title={"No " + tab.toLowerCase() + " bookings"} icon={<CalendarDays size={21} />}>Bookings in this category and date range will appear here.</EmptyState>}
+    </section>
+  </>;
+}
+
+const paymentLabels: Record<Booking["paymentStatus"], string> = {
+  unpaid: "Awaiting payment", paid: "Paid", refund_pending: "Refund pending", refunded: "Refunded",
+};
+
+function useCheckInClock(booking: Booking) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (booking.status !== "confirmed") return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [booking.status]);
+  return now;
+}
+
+function CheckInNotice({ booking, now }: { booking: Booking; now: number }) {
+  const { opensAt } = checkInWindow(booking);
+  const label = booking.status === "confirmed" && booking.paymentStatus === "paid" && now < opensAt
+    ? `Check-in opens ${formatDate(opensAt)} at ${formatTime(opensAt)} IST, 30 minutes before arrival.`
+    : booking.status === "confirmed" && booking.paymentStatus === "paid"
+      ? "The check-in window has closed."
+      : "This booking is currently unavailable for check-in.";
+  return <InlineMessage>{label}</InlineMessage>;
+}
+
+export function BookingDetails({ booking, data, run, busy }: { booking: Booking; data: Workspace; run: Run; busy: boolean }) {
+  const [action, setAction] = useState<BookingAction>();
+  const [issue, setIssue] = useState(false);
+  const [contact, setContact] = useState(false);
+  const [message, setMessage] = useState("");
+  const status = booking.status;
+  const now = useCheckInClock(booking);
+  const listing = data.listings.find(item => item.id === booking.listingId);
+  const path = "/bookings/" + booking.id;
+  const actions: { name: BookingAction; label: string; success: string; confirm?: string }[] = [
+    { name: "approve", label: "Approve booking", success: "Booking approved. Awaiting driver payment." },
+    { name: "reject", label: "Reject booking", success: "Booking request rejected.", confirm: "Decline this booking request?" },
+    { name: "depart", label: "Confirm departure", success: "Vehicle departure confirmed.", confirm: "Confirm the vehicle has left the property?" },
+  ];
+  return <>
+    <PageTitle title="Booking details" subtitle={booking.reference} back={{ href: "/schedule", label: "Schedule" }}><BookingBadge status={status} /></PageTitle>
+    <div className="detail-grid">
+      <section className="card detail-card">
+        <div className="booking-profile"><Avatar size={58} initials={booking.customer.initials} src={booking.customer.avatar} /><div><h2>{booking.customer.name}</h2><VehicleLine booking={booking} /></div></div>
+        <dl className="definition-grid">
+          <div><dt>Booking reference</dt><dd>{booking.reference}</dd></div><div><dt>Parking space</dt><dd>{listing ? <Link className="text-link" href={"/parking/" + listing.id}>{listing.title}</Link> : "Parking listing"}</dd></div>
+          <div><dt>Vehicle type</dt><dd>{booking.vehicle.type}</dd></div><div><dt>Vehicle model</dt><dd>{booking.vehicle.model}</dd></div>
+          <div><dt>Registration number</dt><dd>{displayPlate(booking.vehicle.plate_masked)}</dd></div><div><dt>Parking bay</dt><dd>Bay {booking.bay}</dd></div>
+          <div><dt>Booking date</dt><dd>{formatDate(booking.startsAt, { weekday: "long", day: "numeric", month: "long", year: "numeric" })}</dd></div>
+          <div><dt>Total duration</dt><dd>{durationLabel(elapsedMinutes(booking.startsAt, booking.endsAt))}</dd></div>
+          <div><dt>Arrival</dt><dd>{formatDate(booking.startsAt)} · {formatTime(booking.startsAt)}</dd></div>
+          <div><dt>Departure</dt><dd>{formatDate(booking.endsAt)} · {formatTime(booking.endsAt)}</dd></div>
+          <div><dt>Payment status</dt><dd>{paymentLabels[booking.paymentStatus]}</dd></div><div><dt>Expected earnings</dt><dd>{money(booking.expectedPaise)}</dd></div>
+        </dl>
+        {booking.cancellation && <InlineMessage>Cancellation reason · {booking.cancellation.reason}{booking.cancellation.details ? " · " + booking.cancellation.details : ""}</InlineMessage>}
+        {booking.extension && canAct(booking, "approve_extension") && <div className="suggestion-box"><h3>Extension request</h3>
+          <p>{booking.customer.name} requested to stay until {formatDate(booking.extension.endsAt)} at {formatTime(booking.extension.endsAt)}.</p>
+          <div className="button-row"><Button disabled={busy} onClick={() => void run(() => bookingService.action(booking.id, "approve_extension"), "Extension approved.")}>Approve extension</Button>
+            <Button disabled={busy} variant="secondary" onClick={() => void run(() => bookingService.action(booking.id, "reject_extension"), "Extension declined.")}>Decline extension</Button></div>
+        </div>}
+      </section>
+      <aside className="card detail-card action-card">
+        <SectionTitle title="Booking actions" />
+        {actions.filter(item => canAct(booking, item.name)).map(item => action === item.name ?
+          <div key={item.name} className="suggestion-box"><p>{item.confirm}</p><div className="button-row">
+            <Button disabled={busy} onClick={async () => { if (await run(() => bookingService.action(booking.id, item.name), item.success)) setAction(undefined); }}>Confirm</Button>
+            <Button variant="ghost" onClick={() => setAction(undefined)}>Back</Button></div></div>
+          : <Button key={item.name} disabled={busy} variant={item.name === "reject" ? "secondary" : "primary"} onClick={() =>
+            item.confirm ? setAction(item.name) : void run(() => bookingService.action(booking.id, item.name), item.success)}>{item.label}</Button>)}
+        {canAct(booking, "check_in", now)
+          ? <ButtonLink href={path + "/check-in"}><KeyRound size={17} /> Verify check-in</ButtonLink>
+          : status === "confirmed" && booking.paymentStatus === "paid" && <CheckInNotice booking={booking} now={now} />}
+        {booking.customer.phone && (isMock ? <>
+          <Button variant="secondary" aria-expanded={contact} onClick={() => setContact(!contact)}><Phone size={16} /> Contact customer</Button>
+          {contact && <InlineMessage>Demo customer phone · {booking.customer.phone}</InlineMessage>}
+        </> : <Button asChild variant="secondary"><a href={"tel:" + booking.customer.phone}><Phone size={16} /> Contact customer</a></Button>)}
+        <Button variant="secondary" onClick={() => setIssue(!issue)}><MessageSquare size={16} /> Report an issue</Button>
+        {issue && <form className="issue-form" onSubmit={async event => {
+          event.preventDefault();
+          if (await run(() => ownerService.support(message, booking.id), isMock ? "Issue saved in this demo." : "Issue reported.")) { setMessage(""); setIssue(false); }
+        }}><Field label="Describe the issue"><textarea rows={3} required minLength={8} maxLength={1000} value={message} onChange={event => setMessage(event.target.value)} /></Field><Button disabled={busy} type="submit">Submit issue</Button></form>}
+        {canAct(booking, "cancel") && <ButtonLink href={path + "/cancel"} className="danger-text" variant="ghost">Cancel booking</ButtonLink>}
+      </aside>
+    </div>
+  </>;
+}
+
+type Scanner = { detect(source: HTMLVideoElement): Promise<{ rawValue: string }[]> };
+type ScannerConstructor = new (options: { formats: string[] }) => Scanner;
+
+export function CheckIn({ booking, run, busy }: { booking: Booking; run: Run; busy: boolean }) {
+  const [otp, setOtp] = useState("");
+  const [qrPayload, setQrPayload] = useState<string>();
+  const now = useCheckInClock(booking);
+  const eligible = canAct(booking, "check_in", now);
+  const [scanning, setScanning] = useState(false);
+  const [scannerError, setScannerError] = useState("");
+  const video = useRef<HTMLVideoElement>(null);
+  const router = useRouter();
+  const path = "/bookings/" + booking.id;
+
+  useEffect(() => {
+    if (!scanning || !eligible) return;
+    const Detector = (window as Window & { BarcodeDetector?: ScannerConstructor }).BarcodeDetector;
+    if (!Detector || !navigator.mediaDevices) return;
+    let alive = true;
+    let stream: MediaStream | undefined;
+    let timer: number | undefined;
+    const element = video.current;
+    async function start() {
+      try {
+        const scanner = new Detector!({ formats: ["qr_code"] });
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false });
+        if (!alive || !element) { stream.getTracks().forEach(track => track.stop()); return; }
+        element.srcObject = stream;
+        await element.play();
+        async function tick() {
+          if (!alive || !element) return;
+          try {
+            const codes = await scanner.detect(element);
+            if (!alive) return;
+            for (const code of codes) {
+              const payload = readCheckInQr(code.rawValue, booking, isMock);
+              if (payload) {
+                setQrPayload(payload);
+                setScanning(false);
+                return;
+              }
+            }
+            if (codes.length) setScannerError("This QR code does not match the booking format. Try the driver’s check-in QR or enter the OTP.");
+            timer = window.setTimeout(() => void tick(), 200);
+          } catch { if (alive) { setScannerError("The camera could not read the code. Enter the OTP instead."); setScanning(false); } }
+        }
+        void tick();
+      } catch { if (alive) { setScannerError("The camera could not start. Enter the OTP instead."); setScanning(false); } }
+    }
+    void start();
+    return () => { alive = false; if (timer !== undefined) window.clearTimeout(timer); stream?.getTracks().forEach(track => track.stop()); };
+  }, [scanning, eligible, booking]);
+
+  return <>
+    <PageTitle title="Verify check-in" subtitle={booking.reference} back={{ href: path, label: "Booking details" }} />
+    <form className="card form-card narrow-card" onSubmit={async event => {
+      event.preventDefault();
+      const credential = qrPayload
+        ? { method: "qr" as const, qr_payload: qrPayload }
+        : { method: "otp" as const, otp };
+      if (await run(() => bookingService.action(booking.id, "check_in", { credential }), "Vehicle arrival confirmed.")) router.push(path);
+    }}>
+      <SectionTitle title="Confirm the vehicle’s arrival" />
+      <div className="booking-profile"><Avatar initials={booking.customer.initials} src={booking.customer.avatar} size={44} /><div><strong>{booking.customer.name}</strong><VehicleLine booking={booking} /></div><BookingBadge status={booking.status} /></div>
+      {eligible ? <>
+        {qrPayload ? <InlineMessage>QR scanned. Confirm arrival to verify the credential.</InlineMessage> : <>
+          <Field label="Customer’s six-digit OTP" help="Ask the driver for the check-in code in their booking."><input className="otp-input" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" required value={otp} maxLength={6} onChange={event => setOtp(event.target.value.replace(/\D/g, ""))} /></Field>
+          {isMock && <InlineMessage>Demo check-in code · {demoOtp}</InlineMessage>}
+        </>}
+        {!qrPayload && scannerError && <InlineMessage type="error">{scannerError}</InlineMessage>}
+        {scanning && <video className="qr-video" ref={video} muted playsInline />}
+        <div className="button-row">
+          <Button type="submit" disabled={busy || (!qrPayload && otp.length !== 6)}><ShieldCheck size={17} /> Verify and confirm arrival</Button>
+          {qrPayload ? <Button variant="secondary" onClick={() => { setQrPayload(undefined); setScannerError(""); }}>Use OTP instead</Button>
+            : <Button variant="secondary" onClick={() => {
+              if (scanning) { setScanning(false); return; }
+              if (!("BarcodeDetector" in window) || !navigator.mediaDevices) { setScannerError("QR scanning is unavailable in this browser. Enter the OTP above."); return; }
+              setScannerError(""); setScanning(true);
+            }}><ScanLine size={17} /> {scanning ? "Close camera" : "Scan QR"}</Button>}
+        </div>
+      </> : <CheckInNotice booking={booking} now={now} />}
+    </form>
+  </>;
+}
+
+export function CancelBooking({ booking, run, busy }: { booking: Booking; run: Run; busy: boolean }) {
+  const [reason, setReason] = useState("");
+  const [details, setDetails] = useState("");
+  const router = useRouter();
+  const path = "/bookings/" + booking.id;
+  return <>
+    <PageTitle title="Cancel booking" subtitle={booking.reference} back={{ href: path, label: "Booking details" }} />
+    <div className="detail-grid">
+      <form className="card form-card" onSubmit={async event => {
+        event.preventDefault();
+        if (await run(() => bookingService.action(booking.id, "cancel", { reason, details }), "Booking cancelled.")) router.push(path);
+      }}>
+        <SectionTitle title="Why are you cancelling this booking?" />
+        {canAct(booking, "cancel") ? <>
+          <fieldset className="choice-field"><legend>Cancellation reason</legend><div className="choice-grid">
+            {cancellationReasons.map(item => <label className="check-line choice-item" key={item}><input type="radio" name="reason" value={item} required checked={reason === item} onChange={() => setReason(item)} /> {item}</label>)}
+          </div></fieldset>
+          <Field label="Additional details (optional)"><textarea value={details} maxLength={1000} rows={4} onChange={event => setDetails(event.target.value)} /></Field>
+          <InlineMessage type="warning"><AlertTriangle size={17} /> Owner cancellations can affect your listing. ParkFee applies the applicable cancellation policy.</InlineMessage>
+          <div className="button-row"><Button variant="danger" disabled={busy || !reason} type="submit">Confirm cancellation</Button><ButtonLink href={path} variant="secondary">Keep booking</ButtonLink></div>
+        </> : <InlineMessage>This booking is no longer eligible for cancellation.</InlineMessage>}
+      </form>
+      <aside className="card detail-card action-card">
+        <SectionTitle title="Booking summary" />
+        <div className="booking-profile"><Avatar initials={booking.customer.initials} src={booking.customer.avatar} /><div><strong>{booking.customer.name}</strong><VehicleLine booking={booking} /></div></div>
+        <dl className="definition-grid"><div><dt>Arrival</dt><dd>{formatDate(booking.startsAt)} · {formatTime(booking.startsAt)}</dd></div>
+          <div><dt>Expected earnings</dt><dd>{money(booking.expectedPaise)}</dd></div><div><dt>Payment</dt><dd>{paymentLabels[booking.paymentStatus]}</dd></div></dl>
+        <InlineMessage>{booking.paymentStatus === "paid" ? (isMock ? "The demo records a pending refund. No money moves." : "The shared payment service will calculate and process any refund due to the driver.") : "This booking has no paid amount to refund."}</InlineMessage>
+      </aside>
+    </div>
+  </>;
+}

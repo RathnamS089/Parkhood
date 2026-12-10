@@ -103,3 +103,7 @@ SOFTWARE.
 
 Their keyboard, focus and ARIA behaviour comes from UI SDK (`@ui-sdk/core`,
 `@ui-sdk/react` 0.1.0-beta.13, Apache License 2.0), installed from npm.
+
+## ParkFee Owner demo parking images
+
+`apps/parkfee-owner/public/parking-{1,2,3,4}.webp` are crops from the generated parking illustration supplied with the ParkFee prototype (`generated_images/exec-74b045d8-9f0b-4484-9faa-9496647a3893.png`). They depict fictional parking spaces and are used as demo imagery.

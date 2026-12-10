@@ -101,7 +101,7 @@ Sign in, sign up, Google OAuth, password reset and sign out go straight to Supab
 | `GET /driver/bookings/active` | | The caller's `active` booking, else the next `confirmed` one, else `null` |
 | `GET /driver/bookings/:id` | | `Booking` (caller's only, 404 otherwise) |
 | `POST /driver/bookings/:id/cancel` | `{ reason }` | `Booking` with `refund_paise`. Allowed for `pending_approval`, `payment_pending`, `confirmed` before the start. Refund per the space's policy: full (including fees) before `full_refund_hours`; `late_refund_percent` of the parking fee after that until the start; nothing after. |
-| `POST /driver/bookings/:id/check-in` | `{ method: "otp" \| "qr" \| "self", arrival_photo? }` | `Booking` with `status: "active"`, `checked_in_at`. Only `confirmed`, from 30 minutes before `starts_at` until `ends_at`, with the space's own method. |
+| `POST /driver/bookings/:id/check-in` | `{ method: "otp" \| "qr" \| "self", arrival_photo? }` | `Booking` with `status: "active"`, `checked_in_at`. Only `confirmed`, from 30 minutes before `starts_at` (inclusive) until the earlier of `ends_at` and `check_in_deadline` (exclusive), with the space's own method. |
 | `POST /driver/bookings/:id/extension/check` | `{ new_ends_at }` | `{ ok, reason, quote, latest_possible_end }`. Only for `active`. Must stay within max stay, opening hours and free slots. |
 | `POST /driver/bookings/:id/check-out` | | `CheckoutSummary`: `{ booking, actual_minutes, additional_charges, final_amount_paise }`. Overstay after a 10-minute grace is billed per started 30 minutes at 1.5× the hourly rate. |
 | `POST /driver/bookings/:id/issues` | `{ booking_id, category, message }`, category one of `access`, `space_taken`, `safety`, `payment`, `damage`, `other` | `{ id }` |

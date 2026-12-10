@@ -1,0 +1,477 @@
+"use client";
+
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import {
+  assertListingChange, canAct, checkInWindow, displayPlate, net, overlaps, reserved, validateAvailability, cancellationReasons,
+  type Availability, type Booking, type BookingAction, type Listing, type ListingInput,
+  type Owner, type Photo, type Preferences, type Workspace,
+} from "./domain.ts";
+import { readCheckInQr, type CheckInCredential } from "./checkIn.ts";
+import { newPasswordIssue } from "./password.ts";
+import { createOwner, demoOtp, demoOwnerId, demoWorkspace, emptyWorkspace } from "./mock.ts";
+
+export const isMock = (process.env.NEXT_PUBLIC_APP_MODE ?? "mock") === "mock";
+const storageKey = "parkfee-owner-workspace-v1";
+const sessionKey = "parkfee-owner-session-v1";
+const accountsKey = "parkfee-owner-test-accounts-v1";
+const mediaBucket = "parking-photos";
+const baseUrl = process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/$/, "");
+let supabaseClient: SupabaseClient | undefined;
+
+function supabase() {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (!url || !key) throw new Error("The shared Supabase connection is missing.");
+  return supabaseClient ??= createClient(url, key);
+}
+
+async function api<T>(path: string, body?: unknown, method?: string): Promise<T> {
+  if (!baseUrl) throw new Error("The shared ParkFee API URL is missing.");
+  const { data, error } = await supabase().auth.getSession();
+  if (error || !data.session) throw new Error("Sign in to your owner account.");
+  if (data.session.user.app_metadata?.role !== "owner") throw new Error("This account does not have owner access.");
+  const response = await fetch(baseUrl + "/owner" + path, {
+    method: method ?? (body === undefined ? "GET" : "POST"),
+    cache: "no-store",
+    headers: { Authorization: "Bearer " + data.session.access_token, ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (!response.ok) {
+    const data = await response.json().catch(() => null);
+    throw new Error(data?.message ?? "ParkFee could not complete this request.");
+  }
+  if (response.status === 204) return undefined as T;
+  return response.json();
+}
+
+function read<T>(key: string, fallback: T): T {
+  const value = localStorage.getItem(key);
+  return value ? JSON.parse(value) as T : fallback;
+}
+
+function ownerSession() {
+  const raw = localStorage.getItem(sessionKey);
+  if (raw === null) {
+    demoSignIn();
+    return demoOwnerId;
+  }
+  return raw || null;
+}
+
+function workspace(id = ownerSession()): Workspace {
+  if (!id) throw new Error("Sign in to continue.");
+  const stored = read<Workspace | null>(storageKey + id, null);
+  if (!stored) throw new Error("The owner workspace could not be loaded.");
+  const now = Date.now();
+  let changed = false;
+  const legacyPlates = new Map<string, string>();
+  for (const booking of stored.bookings) {
+    const vehicle = booking.vehicle as Booking["vehicle"] & { registration?: string };
+    if (typeof vehicle.registration === "string") {
+      const oldPlate = vehicle.registration;
+      const clean = oldPlate.toUpperCase().replace(/[^A-Z0-9]/g, "");
+      const prefix = /^\d{2}BH/.test(clean) ? "BH" : /^[A-Z]{2}/.exec(clean)?.[0];
+      const masked = clean.length > 4 ? `${prefix ? prefix + " " : ""}•••• ${clean.slice(-4)}` : null;
+      legacyPlates.set(oldPlate, displayPlate(masked));
+      vehicle.plate_masked = masked;
+      delete vehicle.registration;
+      changed = true;
+    }
+    if (booking.status === "confirmed" && now >= checkInWindow(booking).noShowAt) {
+      booking.status = "no_show";
+      changed = true;
+    }
+  }
+  for (const [raw, masked] of legacyPlates) {
+    for (const notice of stored.notifications) {
+      if (!raw) continue;
+      notice.title = notice.title.replaceAll(raw, masked);
+      notice.description = notice.description.replaceAll(raw, masked);
+    }
+  }
+  return changed ? persist(stored) : stored;
+}
+
+function persist(state: Workspace) {
+  localStorage.setItem(storageKey + state.owner.id, JSON.stringify(state));
+  return state;
+}
+
+function demoSignIn() {
+  if (!localStorage.getItem(storageKey + demoOwnerId)) persist(demoWorkspace());
+  localStorage.setItem(sessionKey, demoOwnerId);
+}
+
+type LocalAccount = { id: string; salt: string; digest: string };
+async function passwordDigest(password: string, salt: string) {
+  const bytes = new TextEncoder();
+  const key = await crypto.subtle.importKey("raw", bytes.encode(password), "PBKDF2", false, ["deriveBits"]);
+  const result = await crypto.subtle.deriveBits({ name: "PBKDF2", salt: bytes.encode(salt), iterations: 100_000, hash: "SHA-256" }, key, 256);
+  return Array.from(new Uint8Array(result)).map(byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+export const authService = {
+  async session() {
+    if (isMock) return ownerSession();
+    const { data, error } = await supabase().auth.getUser();
+    if (error && error.name !== "AuthSessionMissingError") throw error;
+    if (data.user && data.user.app_metadata?.role !== "owner") throw new Error("This account is waiting for owner access. Contact ParkFee support.");
+    return data.user?.id ?? null;
+  },
+  async login(email: string, password: string) {
+    if (!isMock) {
+      const { error } = await supabase().auth.signInWithPassword({ email, password });
+      if (error) throw error;
+      return;
+    }
+    const account = read<Record<string, LocalAccount>>(accountsKey, {})[email.toLowerCase()];
+    if (!account || await passwordDigest(password, account.salt) !== account.digest) throw new Error("Check your email and password, or open the demo workspace.");
+    localStorage.setItem(sessionKey, account.id);
+  },
+  async register(name: string, email: string, password: string) {
+    const issue = newPasswordIssue(password);
+    if (issue) throw new Error(issue);
+    email = email.toLowerCase();
+    if (!isMock) {
+      const { data, error } = await supabase().auth.signUp({ email, password, options: {
+        data: { full_name: name, requested_role: "owner" }, emailRedirectTo: location.origin + "/onboarding",
+      } });
+      if (error) throw error;
+      return Boolean(data.session);
+    }
+    const accounts = read<Record<string, LocalAccount>>(accountsKey, {});
+    if (accounts[email]) throw new Error("An owner account with this email already exists.");
+    const owner = createOwner(name, email);
+    const salt = crypto.randomUUID();
+    const digest = await passwordDigest(password, salt);
+    const currentAccounts = read<Record<string, LocalAccount>>(accountsKey, {});
+    if (currentAccounts[email]) throw new Error("An owner account with this email already exists.");
+    persist(emptyWorkspace(owner));
+    localStorage.setItem(accountsKey, JSON.stringify({ ...currentAccounts, [email]: { id: owner.id, salt, digest } }));
+    localStorage.setItem(sessionKey, owner.id);
+    return true;
+  },
+  async logout() {
+    if (isMock) localStorage.setItem(sessionKey, "");
+    else {
+      const { error } = await supabase().auth.signOut();
+      if (error) throw error;
+    }
+  },
+  async reset(email: string) {
+    if (isMock) return false;
+    const { error } = await supabase().auth.resetPasswordForEmail(email, { redirectTo: location.origin + "/reset-password" });
+    if (error) throw error;
+    return true;
+  },
+  async updatePassword(password: string) {
+    const issue = newPasswordIssue(password);
+    if (issue) throw new Error(issue);
+    if (isMock) throw new Error("Password recovery requires the shared authentication service.");
+    const { error } = await supabase().auth.updateUser({ password });
+    if (error) throw error;
+  },
+  async google() {
+    if (isMock) throw new Error("Google Sign-In requires the shared Supabase connection.");
+    const { error } = await supabase().auth.signInWithOAuth({ provider: "google", options: { redirectTo: location.origin + "/onboarding" } });
+    if (error) throw error;
+  },
+  demo() { if (isMock) demoSignIn(); },
+};
+
+type OwnerInput = Pick<Owner, "name" | "phone" | "bio" | "property" | "permission">;
+export const ownerService = {
+  async load() { return isMock ? workspace() : api<Workspace>("/workspace"); },
+  async update(input: OwnerInput, submit = false) {
+    if (!isMock) return api<Owner>("/profile", { ...input, submit }, "PATCH");
+    const state = workspace();
+    if (submit && (!input.permission || !input.name.trim() || !input.property.trim() || !/^[+\d][\d\s-]{8,17}$/.test(input.phone))) throw new Error("Add your name, phone and property, then confirm your permission.");
+    state.owner = { ...state.owner, ...input, onboarded: state.owner.onboarded || submit,
+      verification: submit && state.owner.verification !== "approved" ? "pending" : state.owner.verification };
+    return persist(state).owner;
+  },
+  async settings(input: Preferences) {
+    validateAvailability(input.availability);
+    if (!Number.isSafeInteger(input.hourlyPaise) || input.hourlyPaise < 100) throw new Error("Enter an hourly rate of at least ₹1.");
+    if (!isMock) return api<Preferences>("/settings", input, "PATCH");
+    const state = workspace();
+    state.owner.preferences = input;
+    return persist(state).owner.preferences;
+  },
+  async support(message: string, bookingId?: string) {
+    if (!isMock) return api<void>("/support", { message, bookingId });
+    const state = workspace();
+    if (bookingId) getBooking(state, bookingId);
+    const key = storageKey + state.owner.id + "-support";
+    const tickets = read<object[]>(key, []);
+    localStorage.setItem(key, JSON.stringify([...tickets, { id: crypto.randomUUID(), message, bookingId, at: new Date().toISOString() }]));
+  },
+};
+
+function getListing(state: Workspace, id: string) {
+  const listing = state.listings.find(value => value.id === id && value.ownerId === state.owner.id);
+  if (!listing) throw new Error("This parking space could not be found.");
+  return listing;
+}
+
+function getBooking(state: Workspace, id: string) {
+  const booking = state.bookings.find(value => value.id === id);
+  if (!booking) throw new Error("This booking could not be found.");
+  getListing(state, booking.listingId);
+  return booking;
+}
+
+type Suggestion = { title: string; description: string; facilities: string[]; obstacles: string[]; missingPhotos: string[] };
+export const parkingService = {
+  async save(input: ListingInput, intent: "draft" | "submit" | "edit", id?: string) {
+    if (!isMock) return api<Listing>(id ? "/parking/" + id : "/parking", { input, intent }, id ? "PATCH" : "POST");
+    const state = workspace();
+    const previous = id ? getListing(state, id) : undefined;
+    if (previous?.status === "archived") throw new Error("Archived spaces cannot be edited.");
+    if (intent !== "draft") validateAvailability(input.availability);
+    if (intent === "submit" && !input.permission) throw new Error("Confirm that you are allowed to list this property.");
+    if (previous) assertListingChange(previous, input, state.bookings);
+    const listing: Listing = {
+      ...input, id: previous?.id ?? crypto.randomUUID(), ownerId: state.owner.id,
+      status: intent === "submit" ? "pending" : previous?.status ?? "draft",
+      verification: intent === "submit" ? "pending" : previous?.verification ?? "unsubmitted",
+      updatedAt: new Date().toISOString(),
+    };
+    state.listings = previous ? state.listings.map(value => value.id === listing.id ? listing : value) : [...state.listings, listing];
+    persist(state);
+    return listing;
+  },
+  async status(id: string, status: "live" | "paused" | "archived") {
+    if (!isMock) return api<Listing>("/parking/" + id + "/status", { status });
+    const state = workspace();
+    const listing = getListing(state, id);
+    if (listing.status === "archived") throw new Error("This space is already archived.");
+    if (status === "live" && listing.verification !== "approved") throw new Error("This space must be approved before it can go live.");
+    if (status === "paused" && listing.status !== "live") throw new Error("Only live listings can be paused.");
+    if (status === "archived" && state.bookings.some(booking => booking.listingId === id && reserved(booking))) {
+      throw new Error("Complete existing confirmed bookings before archiving this space.");
+    }
+    listing.status = status;
+    listing.updatedAt = new Date().toISOString();
+    persist(state);
+    return listing;
+  },
+  async suggest(photos: Photo[]) {
+    if (!photos.length) throw new Error("Add a photo to use the listing assistant.");
+    if (!isMock) return api<Suggestion>("/parking/assistant", { photos: photos.map(photo => ({ category: photo.category, storagePath: photo.storagePath })) });
+    return {
+      title: "Private parking with driveway access",
+      description: "Private parking with direct driveway access. Check the confirmed bay dimensions before booking.",
+      facilities: [], obstacles: ["Check gate clearance and any low overhangs in person."],
+      missingPhotos: !photos.some(photo => photo.category === "Entrance") ? ["A photo of the property entrance"] : [],
+    };
+  },
+};
+
+export const availabilityService = {
+  async save(id: string, availability: Availability) {
+    validateAvailability(availability);
+    if (!isMock) return api<Listing>("/parking/" + id + "/availability", availability, "PUT");
+    const state = workspace();
+    const listing = getListing(state, id);
+    if (listing.status === "archived") throw new Error("Archived spaces cannot be edited.");
+    assertListingChange(listing, { ...listing, availability }, state.bookings);
+    listing.availability = availability;
+    persist(state);
+    return listing;
+  },
+};
+
+type BookingActionInput = { credential?: CheckInCredential; reason?: string; details?: string };
+
+export function transitionMockBooking(state: Workspace, id: string, action: BookingAction, input: BookingActionInput = {}, now = Date.now()) {
+  const booking = getBooking(state, id);
+  if (!canAct(booking, action, now)) throw new Error("This action is unavailable for the current booking status.");
+  if (action === "approve") booking.status = "payment_pending";
+  if (action === "reject") {
+    booking.status = "cancelled";
+    booking.cancellation = { reason: "Owner declined the booking request", details: "" };
+  }
+  if (action === "check_in") {
+    const credential = input.credential;
+    const verified = credential?.method === "qr"
+      ? readCheckInQr(credential.qr_payload, booking, true)
+      : credential?.otp === demoOtp;
+    if (!verified) throw new Error("That demo code does not match this booking. Check the code and try again.");
+    booking.status = "active";
+    state.notifications.unshift({ id: crypto.randomUUID(), kind: "arrival", title: booking.customer.name + " has arrived",
+      description: booking.vehicle.model + " · " + displayPlate(booking.vehicle.plate_masked), at: new Date().toISOString(), read: false, href: "/bookings/" + id });
+  }
+  if (action === "depart") {
+    booking.status = "completed";
+    if (!state.entries.some(entry => entry.bookingId === booking.id)) {
+      const grossPaise = Math.round(booking.expectedPaise / 0.9);
+      const entry = { id: crypto.randomUUID(), bookingId: booking.id, reference: booking.reference, listingId: booking.listingId,
+        description: "Parking booking", at: new Date().toISOString(), grossPaise, commissionPaise: grossPaise - booking.expectedPaise,
+        refundPaise: 0, status: "pending" as const };
+      state.entries.unshift(entry);
+      state.payout.pendingPaise += net(entry);
+    }
+  }
+  if (action === "approve_extension" && booking.extension) {
+    const listing = getListing(state, booking.listingId);
+    const end = booking.extension.endsAt;
+    if (Date.parse(end) <= Date.parse(booking.endsAt)) throw new Error("The requested departure must be later than the current departure.");
+    const conflict = state.bookings.some(other => other.id !== id && other.listingId === listing.id && other.bay === booking.bay && reserved(other) && overlaps(booking.endsAt, end, other.startsAt, other.endsAt));
+    const blocked = listing.availability.blocks.some(block => overlaps(booking.endsAt, end, block.startsAt, block.endsAt));
+    if (conflict || blocked) throw new Error("The requested extension overlaps another reservation or a blocked period.");
+    booking.endsAt = end;
+    delete booking.extension;
+  }
+  if (action === "reject_extension") delete booking.extension;
+  if (action === "cancel") {
+    if (!cancellationReasons.some(reason => reason === input.reason)) throw new Error("Choose a cancellation reason.");
+    booking.status = "cancelled";
+    booking.cancellation = { reason: input.reason!, details: input.details?.trim() ?? "" };
+    if (booking.paymentStatus === "paid") booking.paymentStatus = "refund_pending";
+    state.notifications.unshift({ id: crypto.randomUUID(), kind: "cancellation", title: "Booking " + booking.reference + " cancelled",
+      description: booking.customer.name + " · " + booking.cancellation.reason, at: new Date().toISOString(), read: false, href: "/bookings/" + id });
+  }
+  return booking;
+}
+
+export const bookingService = {
+  async action(id: string, action: BookingAction, input: BookingActionInput = {}) {
+    if (!isMock) return api<Booking>("/bookings/" + id + "/actions", { action, ...input });
+    const state = workspace();
+    const booking = transitionMockBooking(state, id, action, input);
+    persist(state);
+    return booking;
+  },
+};
+
+export const earningsService = {
+  async entries() { return isMock ? workspace().entries : api<Workspace["entries"]>("/transactions"); },
+};
+
+export const payoutService = {
+  async request() {
+    if (isMock) throw new Error("Payout requests require an authorised payment provider.");
+    return api<void>("/payouts/requests", {});
+  },
+};
+
+export const notificationService = {
+  async markRead(id?: string) {
+    if (!isMock) return api<void>("/notifications/read", { id });
+    const state = workspace();
+    state.notifications = state.notifications.map(item => !id || item.id === id ? { ...item, read: true } : item);
+    persist(state);
+  },
+  subscribe(ownerId: string, callback: () => void) {
+    if (isMock) {
+      const listener = (event: StorageEvent) => { if (event.key === storageKey + ownerId) callback(); };
+      window.addEventListener("storage", listener);
+      return () => window.removeEventListener("storage", listener);
+    }
+    const client = supabase();
+    const channel = client.channel("owner-notifications-" + ownerId).on("postgres_changes", {
+      event: "*", schema: "public", table: "owner_notifications", filter: "owner_id=eq." + ownerId,
+    }, callback).subscribe();
+    return () => { void client.removeChannel(channel); };
+  },
+  async enablePush() {
+    if (isMock) throw new Error("Web push requires the shared ParkFee backend.");
+    if (!("serviceWorker" in navigator) || !("PushManager" in window)) throw new Error("This browser does not support web push.");
+    const { publicKey } = await api<{ publicKey: string }>("/notifications/push-key");
+    const bytes = Uint8Array.from(atob(publicKey.replace(/-/g, "+").replace(/_/g, "/")), char => char.charCodeAt(0));
+    const registration = await navigator.serviceWorker.register("/owner-sw.js");
+    const subscription = await registration.pushManager.getSubscription() ?? await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes });
+    await api<void>("/notifications/subscriptions", subscription.toJSON());
+  },
+  async disablePush() {
+    if (isMock || !("serviceWorker" in navigator)) return;
+    const registration = await navigator.serviceWorker.getRegistration("/");
+    const subscription = await registration?.pushManager.getSubscription();
+    if (subscription) {
+      await api<void>("/notifications/subscriptions", { endpoint: subscription.endpoint }, "DELETE");
+      await subscription.unsubscribe();
+    }
+  },
+};
+
+function compress(file: File): Promise<Blob> {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    const source = URL.createObjectURL(file);
+    image.onerror = () => { URL.revokeObjectURL(source); reject(new Error("Choose a supported JPG, PNG or WebP image.")); };
+    image.onload = () => {
+      URL.revokeObjectURL(source);
+      const scale = Math.min(1, 1440 / Math.max(image.naturalWidth, image.naturalHeight));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+      const context = canvas.getContext("2d");
+      if (!context) { reject(new Error("This browser could not process the photograph.")); return; }
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error("The photo could not be compressed.")), "image/webp", 0.75);
+    };
+    image.src = source;
+  });
+}
+
+function photoDb() {
+  return new Promise<IDBDatabase>((resolve, reject) => {
+    const request = indexedDB.open("parkfee-owner-photos", 1);
+    request.onupgradeneeded = () => request.result.createObjectStore("photos");
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+export const photoService = {
+  async upload(file: File, category: Photo["category"], progress: (value: number) => void): Promise<Photo> {
+    if (!file.type.startsWith("image/") || file.size > 15_000_000) throw new Error("Choose an image under 15 MB.");
+    progress(10);
+    const blob = await compress(file);
+    progress(55);
+    const id = crypto.randomUUID();
+    if (!isMock) {
+      const ownerId = await authService.session();
+      if (!ownerId) throw new Error("Sign in to upload a photo.");
+      const storagePath = ownerId + "/" + id + (blob.type === "image/webp" ? ".webp" : ".png");
+      const { error } = await supabase().storage.from(mediaBucket).upload(storagePath, blob, { contentType: blob.type });
+      if (error) throw error;
+      progress(100);
+      return { id, category, url: "", storagePath };
+    }
+    const ownerId = ownerSession();
+    if (!ownerId) throw new Error("Sign in to upload a photo.");
+    const db = await photoDb();
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const transaction = db.transaction("photos", "readwrite");
+        transaction.objectStore("photos").put(blob, ownerId + "/" + id);
+        transaction.oncomplete = () => resolve();
+        transaction.onerror = () => reject(transaction.error);
+        transaction.onabort = () => reject(transaction.error);
+      });
+    } finally { db.close(); }
+    progress(100);
+    return { id, category, url: "mock:" + id };
+  },
+  async source(photo: Photo) {
+    if (photo.storagePath) {
+      const { data, error } = await supabase().storage.from(mediaBucket).createSignedUrl(photo.storagePath, 3600);
+      if (error) throw error;
+      return data.signedUrl;
+    }
+    if (!photo.url.startsWith("mock:")) return photo.url;
+    const ownerId = ownerSession();
+    if (!ownerId) return "";
+    const db = await photoDb();
+    try {
+      const blob = await new Promise<Blob | undefined>((resolve, reject) => {
+        const request = db.transaction("photos").objectStore("photos").get(ownerId + "/" + photo.id);
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      return blob ? URL.createObjectURL(blob) : "";
+    } finally { db.close(); }
+  },
+};
