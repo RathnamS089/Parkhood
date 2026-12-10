@@ -34,8 +34,8 @@ function Or({ children = "or" }: { children?: string }) {
 function AuthHeading({ title, children }: { title: string; children?: React.ReactNode }) {
   return (
     <div>
-      <h1 className="text-[28px] font-semibold leading-tight tracking-[-0.025em]">{title}</h1>
-      {children && <p className="mt-2 text-[15px] leading-relaxed text-muted-foreground">{children}</p>}
+      <h1 className="text-[32px] font-bold leading-tight tracking-[-0.025em]">{title}</h1>
+      {children && <p className="mt-2 text-[17px] leading-snug text-muted-foreground">{children}</p>}
     </div>
   );
 }
@@ -61,7 +61,7 @@ function PasswordRules({ password, email, name }: { password: string; email?: st
     <ul className="grid gap-1.5 text-[13px] sm:grid-cols-2" aria-label="Password rules">
       {c.rules.map((r) => (
         <li key={r.id} className={cn("flex items-start gap-2 transition-colors", r.met ? "text-accent-text" : "text-muted-foreground")}>
-          <span aria-hidden className={cn("mt-px grid size-4 shrink-0 place-items-center rounded-full transition-colors", r.met ? "bg-primary text-primary-foreground" : "shadow-[inset_0_0_0_1.5px_var(--input)]")}>{r.met && <Check className="size-2.5" strokeWidth={3.5} />}</span>
+          <span aria-hidden className={cn("mt-px grid size-4 shrink-0 place-items-center rounded-full transition-colors", r.met ? "bg-accent text-accent-foreground" : "shadow-[inset_0_0_0_1.5px_var(--input)]")}>{r.met && <Check className="size-2.5" strokeWidth={3.5} />}</span>
           <span>{r.label}<span className="sr-only">{r.met ? ", done" : ", not yet"}</span></span>
         </li>
       ))}
@@ -91,14 +91,14 @@ export function LoginScreen() {
   const e = form.formState.errors;
   return (
     <div className="space-y-7">
-      <AuthHeading title="Welcome back">Sign in to book parking near where you're going.</AuthHeading>
+      <AuthHeading title="Sign in" />
       {isMockMode && (
         <Notice tone="mock" title="Demo mode">
           Accounts live in this browser only. Try <button type="button" className="font-medium text-foreground underline underline-offset-2" onClick={() => { form.setValue("email", "driver@parkfee.dev"); form.setValue("password", "ParkFee2026"); }}>driver@parkfee.dev / ParkFee2026</button>
         </Notice>
       )}
       <GoogleButton next={next} />
-      <Or>or with email</Or>
+      <Or />
       <form onSubmit={submit} className="space-y-5" noValidate>
         <Field label="Email" htmlFor="email" error={e.email?.message}><Input id="email" type="email" autoComplete="email" inputMode="email" placeholder="you@example.com" aria-invalid={!!e.email} {...form.register("email")} /></Field>
         <div className="space-y-2">
@@ -145,9 +145,9 @@ export function RegisterScreen() {
   );
   return (
     <div className="space-y-7">
-      <AuthHeading title="Create your account">It takes a minute. You'll add your vehicle next, so we only show spaces it fits.</AuthHeading>
+      <AuthHeading title="Create your account" />
       <GoogleButton next={`/onboarding?next=${encodeURIComponent(next)}`} label="Sign up with Google" />
-      <Or>or with email</Or>
+      <Or />
       <form onSubmit={submit} className="space-y-5" noValidate>
         <Field label="Full name" htmlFor="name" error={e.full_name?.message}>
           <Input id="name" autoComplete="name" placeholder="As on your licence" aria-invalid={!!e.full_name} {...form.register("full_name")} />
@@ -190,7 +190,7 @@ export function ForgotPasswordScreen() {
   );
   return (
     <form onSubmit={submit} className="space-y-7" noValidate>
-      <AuthHeading title="Reset your password">We'll email you a link to choose a new one.</AuthHeading>
+      <AuthHeading title="Reset your password">We&rsquo;ll email you a link.</AuthHeading>
       <Field label="Email" htmlFor="email" error={form.formState.errors.email?.message ?? form.formState.errors.root?.message}><Input id="email" type="email" autoComplete="email" inputMode="email" placeholder="you@example.com" {...form.register("email")} /></Field>
       <Button type="submit" block size="lg" loading={form.formState.isSubmitting}>Send reset link</Button>
       <p className="text-center text-sm"><Link href="/login" className="font-medium text-accent-text hover:underline">Back to sign in</Link></p>
@@ -276,7 +276,7 @@ export function OnboardingScreen() {
   return (
     <form onSubmit={submit} className="space-y-7" noValidate>
       <SetupSteps step={1} />
-      <AuthHeading title={first ? `Welcome, ${first}` : "Welcome to ParkFee"}>Owners see your first name and reach you through the app, never directly.</AuthHeading>
+      <AuthHeading title={first ? `Welcome, ${first}` : "Welcome to ParkFee"} />
       <div className="space-y-5">
         <Field label="Full name" htmlFor="ob-name" error={e.full_name?.message}><Input id="ob-name" autoComplete="name" aria-invalid={!!e.full_name} {...form.register("full_name")} /></Field>
         <Field label="Mobile number" htmlFor="ob-phone" error={e.phone?.message} hint="For booking updates by SMS. Owners only ever see it masked.">

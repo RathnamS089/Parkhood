@@ -2,8 +2,8 @@
 
 ## Nightshift Astro template (visual style)
 
-The host screens' visual style (colour inks, paper grain, halftone and
-slipped-plate button) is adapted from the Nightshift Astro template.
+The host screens' ticket notches and halftone pattern are adapted from the
+Nightshift Astro template.
 Its name, logo and copy are not used.
 
 MIT License
@@ -32,15 +32,14 @@ SOFTWARE.
 
 Text uses the device's system font (on Apple devices, San Francisco, which is
 never embedded or shipped). Elsewhere it falls back to Inter by Rasmus
-Andersson, and landing headlines use Instrument Serif italic by Jordan Egstad
-and Rodrigo Fuenzalida. Both are under the SIL Open Font License 1.1
-(https://openfontlicense.org) and are served through `next/font/google`.
+Andersson, under the SIL Open Font License 1.1 (https://openfontlicense.org),
+served through `next/font/google`.
 
-## Landing page screens
+## Landing page pictures
 
-`public/landing/` holds screenshots of the ParkFee app with its example (mock)
-spaces. Their map is drawn from OpenStreetMap data: Map data © OpenStreetMap
-contributors, Open Database License. The credit is shown under each picture.
+The landing page shows two of the 3D map views from `public/demo/places/`
+(see "3D map view and neighbourhood pictures" below for their credit, which is also printed in each
+picture's corner).
 
 ## Map data and Leaflet
 

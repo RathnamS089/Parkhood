@@ -71,7 +71,7 @@ export function NotificationsScreen() {
           <Card className="divide-y divide-border">
             {q.data.map((n) => (
               <button key={n.id} type="button" onClick={() => open(n.id, n.href)} className="flex w-full items-start gap-3 p-4 text-left hover:bg-muted/50">
-                <span className={cn("mt-1.5 size-2 shrink-0 rounded-full", n.read_at ? "bg-transparent" : "bg-primary")} aria-label={n.read_at ? undefined : "Unread"} />
+                <span className={cn("mt-1.5 size-2 shrink-0 rounded-full", n.read_at ? "bg-transparent" : "bg-accent")} aria-label={n.read_at ? undefined : "Unread"} />
                 <span className="min-w-0 flex-1">
                   <span className={cn("block text-sm", !n.read_at && "font-semibold")}>{n.title}</span>
                   <span className="block text-sm text-muted-foreground">{n.body}</span>

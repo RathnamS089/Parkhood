@@ -5,30 +5,14 @@
  */
 import * as React from "react";
 import { Dialog as RDialog, Slot, Tabs as RTabs } from "radix-ui";
-import { cva, type VariantProps } from "class-variance-authority";
+import type { VariantProps } from "class-variance-authority";
 import { AnimatePresence, motion } from "framer-motion";
-import { AlertTriangle, Check, CircleAlert, FlaskConical, Loader2, RefreshCw, Star, X } from "lucide-react";
+import { AlertTriangle, Check, CircleAlert, Loader2, RefreshCw, Star, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 /* Button ------------------------------------------------------------------ */
-export const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-xl text-sm font-semibold transition-[background-color,color,box-shadow,transform] active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0 cursor-pointer",
-  {
-    variants: {
-      variant: {
-        primary: "bg-primary text-primary-foreground hover:bg-[var(--primary-hover)]",
-        secondary: "bg-muted text-foreground hover:bg-[color-mix(in_oklab,var(--muted),var(--foreground)_6%)]",
-        outline: "border border-input bg-card text-foreground hover:bg-muted",
-        ghost: "text-foreground hover:bg-muted",
-        danger: "bg-destructive text-destructive-foreground hover:opacity-90",
-        link: "text-accent-text underline-offset-4 hover:underline px-0 h-auto",
-      },
-      size: { sm: "h-9 px-3", md: "h-11 px-4", lg: "h-12 px-5 text-base", icon: "size-10 rounded-full" },
-      block: { true: "w-full" },
-    },
-    defaultVariants: { variant: "primary", size: "md" },
-  },
-);
+export { buttonVariants } from "./button-variants";
+import { buttonVariants } from "./button-variants";
 export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement>, VariantProps<typeof buttonVariants> {
   asChild?: boolean;
   loading?: boolean;
@@ -44,13 +28,13 @@ export function Button({ className, variant, size, block, asChild, loading, chil
 
 /* Surfaces ----------------------------------------------------------------- */
 export function Card({ className, ...p }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn("rounded-2xl border border-border bg-card text-card-foreground shadow-card", className)} {...p} />;
+  return <div className={cn("rounded-2xl border border-border bg-card text-card-foreground", className)} {...p} />;
 }
 export function Section({ title, action, children, className }: { title: string; action?: React.ReactNode; children: React.ReactNode; className?: string }) {
   return (
     <section className={cn("space-y-3", className)}>
       <div className="flex items-center justify-between gap-3">
-        <h2 className="text-base font-semibold tracking-tight">{title}</h2>
+        <h2 className="text-[20px] font-semibold tracking-[-0.015em]">{title}</h2>
         {action}
       </div>
       {children}
@@ -63,22 +47,22 @@ export function Divider({ className }: { className?: string }) {
 
 /* Badges & chips ------------------------------------------------------------ */
 const tones = {
-  neutral: "bg-muted text-foreground/80",
+  neutral: "bg-field text-muted-foreground",
   success: "bg-accent-soft text-accent-text",
-  warning: "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200",
-  danger: "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-200",
-  info: "bg-sky-100 text-sky-900 dark:bg-sky-950 dark:text-sky-200",
+  warning: "bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-200",
+  danger: "bg-red-50 text-red-700 dark:bg-red-950/60 dark:text-red-300",
+  info: "bg-field text-foreground",
 } as const;
 export type Tone = keyof typeof tones;
 export function Badge({ tone = "neutral", className, ...p }: React.HTMLAttributes<HTMLSpanElement> & { tone?: Tone }) {
-  return <span className={cn("inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium [&_svg]:size-3", tones[tone], className)} {...p} />;
+  return <span className={cn("inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium [&_svg]:size-3.5", tones[tone], className)} {...p} />;
 }
 
-/** Marks anything simulated: mock data, mock payments, dev maps. */
-export function MockBadge({ children = "Mock", className }: { children?: React.ReactNode; className?: string }) {
+/** Marks anything simulated: mock data, mock payments, dev maps. Quiet, but always there. */
+export function MockBadge({ children = "Demo", className }: { children?: React.ReactNode; className?: string }) {
   return (
-    <span className={cn("inline-flex items-center gap-1 rounded-full border border-dashed border-amber-500/60 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-amber-800 dark:bg-amber-950/50 dark:text-amber-200", className)}>
-      <FlaskConical className="size-3" aria-hidden />{children}
+    <span className={cn("inline-flex items-center gap-1.5 rounded-full bg-field/95 px-2 py-0.5 text-[11px] font-medium text-muted-foreground", className)}>
+      <span aria-hidden className="size-1.5 rounded-full bg-amber-500" />{children}
     </span>
   );
 }
@@ -89,8 +73,8 @@ export function Chip({ active, className, children, ...p }: React.ButtonHTMLAttr
       type="button"
       aria-pressed={active}
       className={cn(
-        "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-sm font-medium transition-colors [&_svg]:size-4",
-        active ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card text-foreground hover:bg-muted",
+        "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full px-4 text-sm font-medium transition-[background-color,color,transform] duration-200 ease-[var(--ease-out)] active:scale-[0.97] [&_svg]:size-4",
+        active ? "bg-primary text-primary-foreground" : "bg-field text-foreground hover:bg-[color-mix(in_oklab,var(--field),var(--foreground)_6%)]",
         className,
       )}
       {...p}
@@ -101,11 +85,11 @@ export function Chip({ active, className, children, ...p }: React.ButtonHTMLAttr
 }
 
 /* Form controls -------------------------------------------------------------
-   Filled fields in the Apple style: a soft fill at rest, a white field with an
-   accent ring while typing, a red ring and a sentence that says how to fix it on
-   error. 16px text so phones don't zoom, 48px tall so they're easy to hit. */
+   Filled fields: a grey fill at rest, a clean field with a 2px line while
+   typing, a red line and a sentence that says how to fix it on error.
+   17px text (Apple body), 48px tall. */
 export const inputClass =
-  "h-12 w-full rounded-xl border-0 bg-[var(--field)] px-4 text-base text-foreground shadow-[inset_0_0_0_1px_var(--field-line)] outline-none placeholder:text-[var(--placeholder)] transition-[background-color,box-shadow] duration-150 hover:shadow-[inset_0_0_0_1px_var(--input)] focus:bg-card focus:shadow-[inset_0_0_0_1.5px_var(--primary),0_0_0_4px_color-mix(in_oklab,var(--primary)_16%,transparent)] focus-visible:outline-none disabled:opacity-60 aria-[invalid=true]:shadow-[inset_0_0_0_1.5px_var(--destructive)] aria-[invalid=true]:focus:shadow-[inset_0_0_0_1.5px_var(--destructive),0_0_0_4px_color-mix(in_oklab,var(--destructive)_14%,transparent)]";
+  "h-12 w-full rounded-xl border-0 bg-field px-4 text-[17px] text-foreground outline-none placeholder:text-[var(--placeholder)] transition-[background-color,box-shadow] duration-200 ease-[var(--ease-out)] hover:bg-[color-mix(in_oklab,var(--field),var(--foreground)_4%)] focus:bg-card focus:shadow-[inset_0_0_0_2px_var(--foreground)] focus-visible:outline-none disabled:opacity-50 aria-[invalid=true]:shadow-[inset_0_0_0_2px_var(--destructive)]";
 export const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLInputElement>>(function Input({ className, ...p }, ref) {
   return <input ref={ref} className={cn(inputClass, className)} {...p} />;
 });
@@ -119,7 +103,7 @@ export const Select = React.forwardRef<HTMLSelectElement, React.SelectHTMLAttrib
 export const AffixInput = React.forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLInputElement> & { prefix: React.ReactNode }>(function AffixInput({ prefix, className, ...p }, ref) {
   return (
     <div className="relative">
-      <span aria-hidden className="pointer-events-none absolute inset-y-0 left-0 flex items-center border-r border-[var(--field-line)] pl-4 pr-3 text-base text-muted-foreground">{prefix}</span>
+      <span aria-hidden className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-4 pr-3 text-[17px] text-muted-foreground">{prefix}</span>
       <input ref={ref} className={cn(inputClass, "pl-[4.25rem]", className)} {...p} />
     </div>
   );
@@ -129,14 +113,17 @@ export function Field({ label, htmlFor, error, hint, optional, valid, children, 
 }) {
   return (
     <div className={cn("space-y-2", className)}>
-      <div className="flex items-baseline justify-between gap-3">
-        <label htmlFor={htmlFor} className="text-sm font-medium text-foreground">{label}</label>
-        {valid ? <span className="inline-flex items-center gap-1 text-xs font-medium text-accent-text"><Check className="size-3.5" aria-hidden />Looks good</span>
-          : optional ? <span className="text-xs text-muted-foreground">Optional</span> : null}
+      <div className="flex items-center justify-between gap-3">
+        <label htmlFor={htmlFor} className="text-[15px] font-medium text-foreground">{label}</label>
+        {valid ? <Check className="size-4 text-accent-text" strokeWidth={2.5} aria-label="Done" />
+          : optional ? <span className="text-[13px] text-muted-foreground">Optional</span> : null}
       </div>
       {children}
-      {error ? <p role="alert" className="flex items-start gap-1.5 text-sm text-destructive"><CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />{error}</p>
-        : hint ? <p className="text-[13px] leading-snug text-muted-foreground">{hint}</p> : null}
+      <AnimatePresence initial={false} mode="wait">
+        {error ? (
+          <motion.p key="e" role="alert" initial={{ opacity: 0, y: -2 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }} className="flex items-start gap-1.5 text-[13px] text-destructive"><CircleAlert className="mt-px size-4 shrink-0" aria-hidden />{error}</motion.p>
+        ) : hint ? <p className="text-[13px] leading-snug text-muted-foreground">{hint}</p> : null}
+      </AnimatePresence>
     </div>
   );
 }
@@ -145,7 +132,7 @@ export function Field({ label, htmlFor, error, hint, optional, valid, children, 
 export const Checkbox = React.forwardRef<HTMLInputElement, Omit<React.InputHTMLAttributes<HTMLInputElement>, "type">>(function Checkbox({ className, ...p }, ref) {
   return (
     <span className={cn("relative inline-grid size-5 shrink-0 place-items-center", className)}>
-      <input ref={ref} type="checkbox" className="peer size-5 cursor-pointer appearance-none rounded-[6px] bg-card shadow-[inset_0_0_0_1.5px_var(--input)] transition-colors checked:bg-primary checked:shadow-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)] aria-[invalid=true]:shadow-[inset_0_0_0_1.5px_var(--destructive)]" {...p} />
+      <input ref={ref} type="checkbox" className="peer size-5 cursor-pointer appearance-none rounded-[6px] bg-card shadow-[inset_0_0_0_1.5px_var(--input)] transition-colors duration-150 checked:bg-primary checked:shadow-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)] aria-[invalid=true]:shadow-[inset_0_0_0_1.5px_var(--destructive)]" {...p} />
       <Check aria-hidden strokeWidth={3} className="pointer-events-none absolute size-3.5 text-primary-foreground opacity-0 transition-opacity peer-checked:opacity-100" />
     </span>
   );
@@ -154,7 +141,7 @@ export const Checkbox = React.forwardRef<HTMLInputElement, Omit<React.InputHTMLA
 export function CheckRow({ children, error, className, ...p }: Omit<React.InputHTMLAttributes<HTMLInputElement>, "type"> & { error?: string; children: React.ReactNode }) {
   return (
     <div className={className}>
-      <label className={cn("flex cursor-pointer items-start gap-3 rounded-xl p-3 text-sm leading-relaxed transition-colors hover:bg-[var(--field)]", error ? "bg-destructive/5" : "")}>
+      <label className={cn("flex cursor-pointer items-start gap-3 rounded-xl p-3 text-[15px] leading-snug transition-colors hover:bg-field", error ? "bg-destructive/5" : "")}>
         <Checkbox aria-invalid={!!error || undefined} className="mt-0.5" {...p} />
         <span>{children}</span>
       </label>
@@ -182,14 +169,14 @@ export function Segmented<T extends string>({ value, onChange, options, label, c
     refs.current[n]?.focus();
   }
   return (
-    <div role="radiogroup" aria-label={label} className={cn("grid auto-cols-fr grid-flow-col gap-1 rounded-xl bg-[var(--field)] p-1 shadow-[inset_0_0_0_1px_var(--field-line)]", className)}>
+    <div role="radiogroup" aria-label={label} className={cn("grid auto-cols-fr grid-flow-col gap-0.5 rounded-[10px] bg-field p-0.5", className)}>
       {options.map((o, i) => {
         const on = o.value === value;
         return (
           <button key={o.value} ref={(el) => { refs.current[i] = el; }} type="button" role="radio" aria-checked={on} tabIndex={on || (idx < 0 && i === 0) ? 0 : -1}
             onClick={() => onChange(o.value)} onKeyDown={(e) => onKey(e, i)}
-            className={cn("relative whitespace-nowrap rounded-[9px] px-3 font-medium transition-colors", size === "sm" ? "h-8 text-[13px]" : "h-10 text-sm", on ? "text-foreground" : "text-muted-foreground hover:text-foreground")}>
-            {on && <motion.span layoutId={`seg-${id}`} className="absolute inset-0 rounded-[9px] bg-card shadow-[0_1px_2px_rgb(0_0_0/0.08),0_2px_8px_rgb(0_0_0/0.06)] dark:bg-white/15" transition={{ type: "spring", damping: 32, stiffness: 420 }} />}
+            className={cn("relative whitespace-nowrap rounded-[8px] px-3 font-medium transition-colors", size === "sm" ? "h-8 text-[13px]" : "h-9 text-sm", on ? "text-foreground" : "text-muted-foreground hover:text-foreground")}>
+            {on && <motion.span layoutId={`seg-${id}`} className="absolute inset-0 rounded-[8px] bg-card shadow-[0_0_0_0.5px_rgb(0_0_0/0.04),0_3px_8px_rgb(0_0_0/0.12)] dark:bg-[#636366]" transition={{ type: "spring", damping: 34, stiffness: 460 }} />}
             <span className="relative">{o.label}</span>
           </button>
         );
@@ -198,17 +185,17 @@ export function Segmented<T extends string>({ value, onChange, options, label, c
   );
 }
 
-/** A form section: a title and a short line about why we ask, then its fields. */
+/** A form section: a title (and, rarely, one short line), then its fields. Sections are divided by a hairline. */
 export function FormSection({ title, description, icon, action, children, className, id, ...rest }: Omit<React.HTMLAttributes<HTMLElement>, "title"> & { title: React.ReactNode; description?: React.ReactNode; icon?: React.ReactNode; action?: React.ReactNode; children: React.ReactNode; className?: string; id?: string }) {
   const auto = React.useId();
   const hid = id ?? auto;
+  void icon; // sections no longer draw an icon tile
   return (
-    <section aria-labelledby={hid} className={cn("rounded-2xl border border-border bg-card p-5 shadow-card sm:p-6", className)} {...rest}>
+    <section aria-labelledby={hid} className={cn("border-t border-border pt-8 first:border-t-0 first:pt-0", className)} {...rest}>
       <div className="mb-5 flex items-start gap-3">
-        {icon && <span aria-hidden className="mt-0.5 grid size-9 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent-text [&_svg]:size-[18px]">{icon}</span>}
         <div className="min-w-0 flex-1">
-          <h2 id={hid} className="text-[17px] font-semibold leading-tight">{title}</h2>
-          {description && <p className="mt-1 text-sm text-muted-foreground">{description}</p>}
+          <h2 id={hid} className="text-[22px] font-semibold leading-tight tracking-[-0.015em]">{title}</h2>
+          {description && <p className="mt-1 text-[15px] text-muted-foreground">{description}</p>}
         </div>
         {action && <div className="shrink-0">{action}</div>}
       </div>
@@ -221,8 +208,8 @@ export function Toggle({ checked, onChange, label, description, id }: { checked:
   return (
     <label htmlFor={id} className="flex cursor-pointer items-center justify-between gap-4 py-3">
       <span>
-        <span className="block text-sm font-medium">{label}</span>
-        {description && <span className="block text-xs text-muted-foreground">{description}</span>}
+        <span className="block text-[15px] font-medium">{label}</span>
+        {description && <span className="block text-[13px] text-muted-foreground">{description}</span>}
       </span>
       <button
         id={id}
@@ -230,9 +217,9 @@ export function Toggle({ checked, onChange, label, description, id }: { checked:
         role="switch"
         aria-checked={checked}
         onClick={() => onChange(!checked)}
-        className={cn("relative h-7 w-12 shrink-0 rounded-full transition-colors", checked ? "bg-primary" : "bg-input")}
+        className={cn("relative h-[31px] w-[51px] shrink-0 rounded-full transition-colors duration-200", checked ? "bg-[#34c759]" : "bg-[#e9e9eb] dark:bg-[#39393d]")}
       >
-        <span className={cn("absolute top-0.5 left-0.5 size-6 rounded-full bg-white shadow transition-transform", checked && "translate-x-5")} />
+        <span className={cn("absolute left-0.5 top-0.5 size-[27px] rounded-full bg-white shadow-[0_3px_8px_rgb(0_0_0/0.15),0_3px_1px_rgb(0_0_0/0.06)] transition-transform duration-300 ease-[var(--ease-out)]", checked && "translate-x-5")} />
       </button>
     </label>
   );
@@ -267,17 +254,17 @@ export function Skeleton({ className }: { className?: string }) {
 }
 export function EmptyState({ icon, title, description, action }: { icon?: React.ReactNode; title: string; description?: string; action?: React.ReactNode }) {
   return (
-    <div className="flex flex-col items-center rounded-2xl border border-dashed border-border px-6 py-12 text-center">
-      {icon && <div className="mb-3 flex size-12 items-center justify-center rounded-full bg-muted text-muted-foreground [&_svg]:size-6">{icon}</div>}
-      <h3 className="text-base font-semibold">{title}</h3>
-      {description && <p className="mt-1 max-w-sm text-sm text-muted-foreground">{description}</p>}
+    <div className="flex flex-col items-center px-6 py-12 text-center">
+      {icon && <div className="mb-4 flex size-12 items-center justify-center rounded-full bg-field text-muted-foreground [&_svg]:size-6">{icon}</div>}
+      <h3 className="text-[17px] font-semibold">{title}</h3>
+      {description && <p className="mt-1 max-w-sm text-[15px] text-muted-foreground">{description}</p>}
       {action && <div className="mt-5">{action}</div>}
     </div>
   );
 }
 export function ErrorState({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return (
-    <div role="alert" className="flex flex-col items-center rounded-2xl border border-destructive/30 bg-destructive/5 px-6 py-10 text-center">
+    <div role="alert" className="flex flex-col items-center rounded-2xl bg-field px-6 py-10 text-center">
       <AlertTriangle className="mb-2 size-6 text-destructive" aria-hidden />
       <p className="text-sm font-medium">{message}</p>
       {onRetry && <Button variant="outline" size="sm" className="mt-4" onClick={onRetry}><RefreshCw />Try again</Button>}
@@ -285,9 +272,9 @@ export function ErrorState({ message, onRetry }: { message: string; onRetry?: ()
   );
 }
 export function Notice({ tone = "info", title, children, className }: { tone?: "info" | "warning" | "mock"; title: string; children?: React.ReactNode; className?: string }) {
-  const t = { info: "border-border bg-muted/60", warning: "border-amber-300 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/40", mock: "border-dashed border-amber-400/70 bg-amber-50/70 dark:bg-amber-950/30" }[tone];
+  const t = { info: "bg-field", warning: "bg-amber-50 dark:bg-amber-950/40", mock: "bg-amber-50/80 dark:bg-amber-950/30" }[tone];
   return (
-    <div className={cn("rounded-xl border p-3.5 text-sm", t, className)}>
+    <div className={cn("rounded-xl p-3.5 text-sm", t, className)}>
       <p className="font-medium">{title}</p>
       {children && <div className="mt-0.5 text-muted-foreground">{children}</div>}
     </div>
@@ -304,23 +291,23 @@ export function Sheet({ open, onOpenChange, title, description, children, footer
         {open && (
           <RDialog.Portal forceMount>
             <RDialog.Overlay asChild forceMount>
-              <motion.div className="fixed inset-0 z-[80] bg-black/40" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} />
+              <motion.div className="fixed inset-0 z-[80] bg-black/35" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.25 }} />
             </RDialog.Overlay>
             <RDialog.Content asChild forceMount aria-describedby={description ? undefined : undefined}>
               <motion.div
-                className="pf-app fixed inset-x-0 bottom-0 z-[90] flex max-h-[90dvh] flex-col rounded-t-3xl border border-border bg-card text-card-foreground shadow-2xl sm:inset-x-auto sm:bottom-auto sm:left-1/2 sm:top-1/2 sm:w-full sm:max-w-md sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-3xl"
-                initial={{ y: 40, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 40, opacity: 0 }} transition={{ type: "spring", damping: 30, stiffness: 320 }}
+                className="pf-app fixed inset-x-0 bottom-0 z-[90] flex max-h-[90dvh] flex-col rounded-t-[28px] bg-card text-card-foreground shadow-[0_-10px_40px_rgb(0_0_0/0.18)] sm:inset-x-auto sm:bottom-auto sm:left-1/2 sm:top-1/2 sm:w-full sm:max-w-md sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-[24px] sm:shadow-[0_24px_80px_rgb(0_0_0/0.25)]"
+                initial={{ y: 32, opacity: 0, scale: 0.98 }} animate={{ y: 0, opacity: 1, scale: 1 }} exit={{ y: 24, opacity: 0, scale: 0.98 }} transition={{ type: "spring", damping: 34, stiffness: 380 }}
               >
-                <div className="mx-auto mt-2 h-1.5 w-10 rounded-full bg-input sm:hidden" aria-hidden />
-                <div className="flex items-start justify-between gap-4 px-5 pt-4">
+                <div className="mx-auto mt-2 h-[5px] w-9 rounded-full bg-input sm:hidden" aria-hidden />
+                <div className="flex items-start justify-between gap-4 px-6 pt-5">
                   <div>
-                    <RDialog.Title className="text-lg font-semibold">{title}</RDialog.Title>
-                    {description ? <RDialog.Description className="mt-0.5 text-sm text-muted-foreground">{description}</RDialog.Description> : <RDialog.Description className="sr-only">{title}</RDialog.Description>}
+                    <RDialog.Title className="text-[20px] font-semibold tracking-[-0.015em]">{title}</RDialog.Title>
+                    {description ? <RDialog.Description className="mt-1 text-[15px] text-muted-foreground">{description}</RDialog.Description> : <RDialog.Description className="sr-only">{title}</RDialog.Description>}
                   </div>
-                  <RDialog.Close className="rounded-full p-2 hover:bg-muted" aria-label="Close"><X className="size-5" /></RDialog.Close>
+                  <RDialog.Close className="grid size-8 shrink-0 place-items-center rounded-full bg-field text-muted-foreground transition-colors hover:text-foreground" aria-label="Close"><X className="size-4" strokeWidth={2.5} /></RDialog.Close>
                 </div>
-                <div className="overflow-y-auto px-5 py-4">{children}</div>
-                {footer && <div className="border-t border-border px-5 py-4 pb-safe">{footer}</div>}
+                <div className="overflow-y-auto px-6 py-5">{children}</div>
+                {footer && <div className="border-t border-border px-6 py-4 pb-safe">{footer}</div>}
               </motion.div>
             </RDialog.Content>
           </RDialog.Portal>
@@ -334,11 +321,11 @@ export function Sheet({ open, onOpenChange, title, description, children, footer
 export function Tabs<T extends string>({ value, onValueChange, items, className }: { value: T; onValueChange: (v: T) => void; items: { value: T; label: string; count?: number }[]; className?: string }) {
   return (
     <RTabs.Root value={value} onValueChange={(v) => onValueChange(v as T)} className={className}>
-      <RTabs.List className="no-scrollbar flex gap-1 overflow-x-auto rounded-xl bg-muted p-1" aria-label="Booking tabs">
+      <RTabs.List className="no-scrollbar flex gap-0.5 overflow-x-auto rounded-[10px] bg-field p-0.5" aria-label="Booking tabs">
         {items.map((it) => (
-          <RTabs.Trigger key={it.value} value={it.value} className="relative flex-1 whitespace-nowrap rounded-lg px-3 py-2 text-sm font-medium text-muted-foreground transition-colors data-[state=active]:text-foreground">
-            {value === it.value && <motion.span layoutId="pf-tab" className="absolute inset-0 rounded-lg bg-card shadow-card" transition={{ type: "spring", damping: 30, stiffness: 400 }} />}
-            <span className="relative">{it.label}{it.count ? <span className="ml-1.5 rounded-full bg-primary/15 px-1.5 text-xs text-accent-text">{it.count}</span> : null}</span>
+          <RTabs.Trigger key={it.value} value={it.value} className="relative flex-1 whitespace-nowrap rounded-[8px] px-3 py-1.5 text-sm font-medium text-muted-foreground transition-colors data-[state=active]:text-foreground">
+            {value === it.value && <motion.span layoutId="pf-tab" className="absolute inset-0 rounded-[8px] bg-card shadow-[0_0_0_0.5px_rgb(0_0_0/0.04),0_3px_8px_rgb(0_0_0/0.12)] dark:bg-[#636366]" transition={{ type: "spring", damping: 34, stiffness: 460 }} />}
+            <span className="relative">{it.label}{it.count ? <span className="ml-1.5 rounded-full bg-foreground/10 px-1.5 text-xs tabular-nums text-foreground">{it.count}</span> : null}</span>
           </RTabs.Trigger>
         ))}
       </RTabs.List>
@@ -349,7 +336,7 @@ export function Tabs<T extends string>({ value, onValueChange, items, className 
 /* Sticky action bar ---------------------------------------------------------- */
 export function StickyBar({ children, className }: { children: React.ReactNode; className?: string }) {
   return (
-    <div className={cn("fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card/95 pb-safe backdrop-blur", className)}>
+    <div className={cn("fixed inset-x-0 bottom-0 z-40 border-t border-border bg-background/95 pb-safe backdrop-blur-xl", className)}>
       <div className="mx-auto flex max-w-3xl items-center gap-3 px-4 py-3">{children}</div>
     </div>
   );
