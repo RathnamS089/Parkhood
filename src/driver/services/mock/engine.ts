@@ -39,7 +39,8 @@ function othersFor(l: MockListing, date: string) {
 
 /** State of one slot. `ignoreBookingId` lets an extension look past its own booking. */
 export function slotState(l: MockListing, slotStart: number, now: number, s: MockState = load(), ignoreBookingId?: string): SlotState {
-  if (slotStart + slotMs <= now) return "unavailable";
+  // A slot that started longer ago than the no-show grace can't be booked: the booking would be a no-show at once.
+  if (slotStart + Math.min(slotMs, RULES.noShowGraceMinutes * 60_000) <= now) return "unavailable";
   if (slotStart > now + RULES.maxAdvanceDays * 86_400_000) return "unavailable";
   if (!isOpen(l, slotStart)) return "unavailable";
   const slotEnd = slotStart + slotMs;

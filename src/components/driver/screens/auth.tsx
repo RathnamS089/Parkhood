@@ -207,18 +207,21 @@ export function OnboardingScreen() {
   const next = safeNext(sp.get("next"));
   const { session, loading } = useSession();
   const form = useForm<z.input<typeof onboardingSchema>, unknown, z.output<typeof onboardingSchema>>({ resolver: zodResolver(onboardingSchema), defaultValues: { full_name: "", phone: "", accepted_terms: false as unknown as true } });
+  // Set once this form is submitted, so the session update it causes doesn't skip the vehicle step.
+  const [finishing, setFinishing] = useState(false);
   useEffect(() => {
-    if (loading) return;
+    if (loading || finishing) return;
     if (!session) router.replace(`/login?next=${encodeURIComponent(`/onboarding?next=${next}`)}`);
     else if (session.user.onboarded_at) router.replace(next);
     else form.reset({ full_name: session.user.full_name ?? "", phone: session.user.phone ?? "", accepted_terms: false as unknown as true });
-  }, [loading, session, next, router, form]);
+  }, [loading, finishing, session, next, router, form]);
   const submit = form.handleSubmit(async (v) => {
+    setFinishing(true);
     try {
       await authService.completeOnboarding(v);
       toast.success("You're all set");
       router.replace(`/vehicles/new?next=${encodeURIComponent(next)}`);
-    } catch (e) { form.setError("root", { message: errorMessage(e) }); }
+    } catch (e) { setFinishing(false); form.setError("root", { message: errorMessage(e) }); }
   });
   const e = form.formState.errors;
   const steps = ["Your details", "Add a vehicle", "Find parking"];
