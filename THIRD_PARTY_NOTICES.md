@@ -120,3 +120,12 @@ Their keyboard, focus and ARIA behaviour comes from UI SDK (`@ui-sdk/core`,
 ## ParkFee Owner demo parking images
 
 `apps/parkfee-owner/public/parking-{1,2,3,4}.webp` are crops from the generated parking illustration supplied with the ParkFee prototype (`generated_images/exec-74b045d8-9f0b-4484-9faa-9496647a3893.png`). They depict fictional parking spaces and are used as demo imagery.
+
+## Impeccable design skill (Claude Code)
+
+`.claude/skills/impeccable/` and `.claude/agents/impeccable-*.md` are copied
+verbatim from Impeccable by Paul Bakaus / Renaissance Geek, Inc.
+(https://github.com/pbakaus/impeccable, commit ea6c368, skill version 4.13.1),
+under the Apache License 2.0. The full licence text is in
+`.claude/skills/impeccable/LICENSE`. These files are development tooling for
+AI coding agents and are not part of the app or its build.

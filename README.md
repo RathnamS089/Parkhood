@@ -83,5 +83,14 @@ tests/                unit + database tests
 docs/PLAN.md          architecture and phase plan
 ```
 
+## Design skill (Impeccable)
+
+`.claude/skills/impeccable` is the [Impeccable](https://impeccable.style) design skill for Claude Code (Apache-2.0, copied from the upstream repo). In Claude Code, type `/impeccable` for the menu, or `/impeccable critique <page>`, `/impeccable audit`, `/impeccable polish <page>`. It reads [PRODUCT.md](PRODUCT.md) for product context, so keep that file current.
+
+- The engine binary is downloaded on first use from the project's GitHub releases and checked against `.claude/skills/impeccable/scripts/engine-checksums.txt`. Run the slop detector by hand with `.claude/skills/impeccable/scripts/impeccable detect src/`.
+- The automatic design hook (checks every UI edit) is off by default. Each developer can turn it on with `/impeccable hooks on`; it is written to the gitignored `.claude/settings.local.json`.
+- Impeccable sends anonymous usage data to impeccable.style unless you run `.claude/skills/impeccable/scripts/impeccable telemetry off`.
+- To update: copy `.claude/skills/impeccable` and `.claude/agents/impeccable-*.md` from a newer upstream release over these files.
+
 ## Honesty rules this codebase follows
 No simulated payments, notifications, verification or AI results presented as real (mock mode labels every simulated thing as mock or demo). Demo data is labelled as demo. Integrations without credentials show a "not configured" state.

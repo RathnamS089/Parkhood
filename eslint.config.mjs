@@ -19,6 +19,8 @@ const eslintConfig = defineConfig([
     "src/components/liquid-glass/**",
     // MapLibre web worker, copied from node_modules by scripts/copy-maplibre-worker.mjs.
     "public/vendor/**",
+    // Impeccable design skill (Apache-2.0, pbakaus/impeccable): copied verbatim, never edited.
+    ".claude/**",
   ]),
 ]);
 
