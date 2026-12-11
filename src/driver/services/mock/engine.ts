@@ -37,6 +37,18 @@ function othersFor(l: MockListing, date: string) {
   return set;
 }
 
+/**
+ * The space's own view of a slot, ignoring time and this browser's bookings:
+ * closed hours and the fictional other drivers' bookings. The rush server
+ * uses it so its simulated drivers and holds see the same day as the app.
+ */
+export function baseSlotState(l: MockListing, slotStart: number): "closed" | "booked" | "free" {
+  if (!isOpen(l, slotStart)) return "closed";
+  const { date } = istParts(slotStart);
+  const idx = Math.round((slotStart - fromIST(date).getTime()) / slotMs);
+  return othersFor(l, date).has(idx) ? "booked" : "free";
+}
+
 /** State of one slot. `ignoreBookingId` lets an extension look past its own booking. */
 export function slotState(l: MockListing, slotStart: number, now: number, s: MockState = load(), ignoreBookingId?: string): SlotState {
   // A slot that started longer ago than the no-show grace can't be booked: the booking would be a no-show at once.

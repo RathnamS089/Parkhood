@@ -15,6 +15,10 @@ npm run dev            # NEXT_PUBLIC_APP_MODE defaults to mock
 
 Open http://localhost:3000, tap **Sign in** and use the demo account **driver@parkfee.dev / ParkFee2026** (or create your own; mock accounts live in your browser). Search a place such as "Jayanagar Metro", pick a space, choose a time on the timeline and pay with the **simulated** provider. Everything in mock mode is labelled: no money moves, addresses are demo addresses, and Settings → "Reset mock data" starts over. The app installs as a PWA from the browser menu.
 
+### Rush hour (the booking line)
+
+Busy spaces get a waiting line, like a ticketing site's waiting room: a few drivers choose at a time (10 by default, each with a 3-minute turn), everyone else sees their place in line and an ETA, and a time someone is paying for shows as "On hold" to everyone else until it is paid or released (10-minute hold). Open the same instant-book space in two browsers and press Continue in one to see the hold appear on the other's timeline.
+
 ### Driver app modes
 
 | `NEXT_PUBLIC_APP_MODE` | Data | Auth | Payments |
@@ -56,14 +60,14 @@ Configure an SMS provider in Supabase → Authentication → Providers → Phone
 
 ```bash
 npm run test:unit        # unit + component tests (pricing, slots, search, rules, mock services lifecycle, auth screens)
-npm run test:e2e         # Playwright: full driver flow on a phone (Pixel 7) and desktop viewport, mock mode
+npm run test:e2e         # Playwright: full driver flow and a 3-browser rush-hour test, phone (Pixel 7) and desktop, mock mode
 npm test                 # everything vitest finds, including the database tests below
 npm run test:db          # database tests: needs a local Postgres 15+ with PostGIS
 ```
 
 `test:e2e` starts `next dev` on port 3100 in mock mode (or reuses one already running). It uses the Chromium that Playwright finds; run `npx playwright install chromium` once if you have none.
 
-`test:db` recreates a throwaway database `parkfee_test`, loads a small Supabase stand-in (`supabase/tests/supabase_shim.sql`: roles, `auth.uid()`, storage tables) and every migration, then checks RLS, role security, listing verification gating, address privacy, overlap prevention under concurrency, buffers, hold expiry, the booking state machine and review rules. Configure with `PSQL_ADMIN` (default `psql -U postgres -h localhost`) and `TEST_DATABASE_URL`.
+`test:db` recreates a throwaway database `parkfee_test`, loads a small Supabase stand-in (`supabase/tests/supabase_shim.sql`: roles, `auth.uid()`, storage tables) and every migration, then checks RLS, role security, listing verification gating, address privacy, overlap prevention under concurrency, buffers, hold expiry, the booking state machine, review rules and the rush-hour line (simultaneous holds and joins). Configure with `PSQL_ADMIN` (default `psql -U postgres -h localhost`) and `TEST_DATABASE_URL`.
 
 ## Deploy (Vercel)
 Import the repo in Vercel, add the variables from `.env.example`, deploy, then add the production URL to Supabase's Site URL and Redirect URLs. Cron jobs and webhooks are documented in the phase that adds them.

@@ -18,7 +18,8 @@ import { notify, toBooking } from "./mock/bookings";
 import { findListing } from "./mock/engine";
 import { cashBalance, commitCash, earnCashback, holdCash, releaseCash } from "./mock/rewards";
 import { requireUserId } from "./mock/session";
-import { latency, mutate, sweep, uuid } from "./mock/store";
+import { latency, load, mutate, sweep, uuid } from "./mock/store";
+import { rushDetails, rushEnabled, rushService } from "./rush";
 
 /** What the provider hands back after the checkout UI closes. */
 export interface ProviderResponse {
@@ -144,6 +145,28 @@ export const mockPayment: PaymentService = {
     }
     const succeeded = verified ? verified.status === "captured" : response.mock_outcome === "success";
     const provider = verified ? ("razorpay" as const) : ("mock" as const);
+    // The rush server turns the hold into a booking first. If the hold ran out
+    // mid-payment, the time may already be someone else's: not booked, and a
+    // Razorpay test payment is refunded in full.
+    const held = load().bookings.find((x) => x.id === order.booking_id && x.driver_id === uid);
+    if (succeeded && order.purpose === "booking" && held?.rush_hold_id && held.status === "payment_pending" && rushEnabled()) {
+      try {
+        await rushService.confirm(held.rush_hold_id);
+      } catch (e) {
+        const code = rushDetails(e).code;
+        if (code !== "expired" && code !== "released") throw e;
+        mutate((s) => {
+          const b = s.bookings.find((x) => x.id === held.id);
+          if (b && b.status === "payment_pending") { b.status = "expired"; b.payment_status = "failed"; b.hold_expires_at = new Date().toISOString(); }
+          releaseCash(s, held.id);
+        });
+        if (verified) {
+          await demoApi("/api/payments/demo/refunds", { payment_id: verified.payment_id, amount_paise: verified.amount_paise, reason: "late_payment" }).catch(() => {});
+          throw new ServiceError("Your hold ran out before payment finished, so the time went back to other drivers and the payment is being refunded in full.", "conflict", 409);
+        }
+        throw new ServiceError("Your hold ran out before payment finished, so the time went back to other drivers. You weren't charged.", "conflict", 409);
+      }
+    }
     const out = mutate((s) => {
       sweep(s);
       const o = s.orders.find((x) => x.id === order.id);
