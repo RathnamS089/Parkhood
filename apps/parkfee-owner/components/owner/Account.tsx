@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { ArrowRight, Bell, CalendarDays, ChevronDown, ChevronRight, CircleHelp, CreditCard, Eye, EyeOff, LogOut, Settings2, ShieldCheck, UserRound } from "lucide-react";
+import { ArrowRight, Bell, CalendarDays, ChevronDown, ChevronRight, CircleHelp, CreditCard, Eye, EyeOff, LogOut, MessageSquare, Settings2, ShieldCheck, Star, UserRound } from "lucide-react";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
@@ -172,7 +172,8 @@ export function Notifications({ data, run, busy }: { data: Workspace; run: Run; 
     </PageTitle>
     <section className="card notifications-card">
       {data.notifications.length ? data.notifications.slice().sort((a, b) => b.at.localeCompare(a.at)).map(item => <article className={"notice-row " + (item.read ? "" : "unread")} key={item.id}>
-        <span className="notice-icon">{!item.read && <><i aria-hidden="true" /><span className="sr-only">Unread. </span></>}{["payment", "payout"].includes(item.kind) ? <CreditCard size={18} /> : item.kind === "verification" ? <ShieldCheck size={18} /> : <Bell size={18} />}</span>
+        <span className="notice-icon">{!item.read && <><i aria-hidden="true" /><span className="sr-only">Unread. </span></>}{["payment", "payout"].includes(item.kind) ? <CreditCard size={18} /> : item.kind === "verification" ? <ShieldCheck size={18} />
+          : item.kind === "review" ? <Star size={18} /> : item.kind === "message" ? <MessageSquare size={18} /> : <Bell size={18} />}</span>
         <div>{item.href ? <Link href={item.href} onClick={() => { if (!item.read) void run(() => notificationService.markRead(item.id)); }}>{item.title}</Link> : <strong>{item.title}</strong>}
           <p>{item.description}</p><small>{localDate(item.at) === localDate() ? "Today" : formatDate(item.at)} · {formatTime(item.at)}</small></div>
         {!item.read && <Button variant="ghost" disabled={busy} onClick={() => void run(() => notificationService.markRead(item.id))}>Mark read</Button>}

@@ -36,6 +36,31 @@ export interface MockListing {
   /** Fraction of open slots taken by other (fictional) drivers. */
   busyness: number;
   reviews: Omit<Review, "id">[];
+  /** Set on spaces listed in the owner app (apps/parkfee-owner) and passed on by the owner link (src/lib/owner-link). */
+  linked?: LinkedExtras;
+}
+
+/**
+ * What an owner-app listing brings that the demo listings don't: its own
+ * photos, several bays, blocked dates and the time other drivers (and the
+ * owner's own bookings) already hold. Times are ISO instants.
+ */
+export interface LinkedExtras {
+  /** Live and approved in the owner app: shown in search. Paused or archived spaces stay only for bookings already made. */
+  bookable: boolean;
+  owner_listing_status: string;
+  capacity: number;
+  /** Shown on the listing. The entrance photo is only handed out with a confirmed booking. */
+  photos: Photo[];
+  entrance_photo: Photo | null;
+  site: SiteInfo;
+  blocks: { start: string; end: string }[];
+  /** How long before arrival a booking has to be made. */
+  notice_minutes: number;
+  daily_paise: number | null;
+  /** Bays already taken: the owner's own bookings and every driver's bookings, by booking id. */
+  busy: { id: string; start: string; end: string }[];
+  updated_at: string;
 }
 
 const every = (start: string, end: string, days = [0, 1, 2, 3, 4, 5, 6]): WeeklyWindow[] => days.map((weekday) => ({ weekday, start, end }));
@@ -210,6 +235,7 @@ const MAP_CREDIT = { author: "© OpenStreetMap contributors, OpenMapTiles, OpenF
 const n = (l: MockListing) => Number(l.id.slice(-2));
 
 export function photosFor(l: MockListing): Photo[] {
+  if (l.linked) return l.linked.photos;
   const base = `/demo/places/l${n(l)}`;
   return [
     { id: `${l.id}-1`, url: `${base}-area.jpg`, alt: `3D view of ${l.approx_area}. The shaded circle is the area the space is in; the exact spot is shared after booking.`, kind: "space", credit: MAP_CREDIT },
@@ -218,7 +244,8 @@ export function photosFor(l: MockListing): Photo[] {
 }
 
 /** The exact spot, with a pin on the bay. Only for confirmed bookings. */
-export function entrancePhotoFor(l: MockListing): Photo {
+export function entrancePhotoFor(l: MockListing): Photo | null {
+  if (l.linked) return l.linked.entrance_photo;
   return {
     id: `${l.id}-entrance`, url: `/demo/places/l${n(l)}-entrance.jpg`, kind: "entrance", credit: MAP_CREDIT,
     alt: `3D view of the exact spot. The pin marks ${BAY_NAME[l.scene].toLowerCase()} at ${l.exact.address.replace(/ \(demo address\)$/, "").split(",").slice(0, 2).join(",")}.`,
@@ -250,6 +277,7 @@ const BAY_NAME: Record<MockListing["scene"], string> = { driveway: "Driveway bay
 
 /** MOCK site plan and owner terms, derived from the listing. */
 export function siteFor(l: MockListing): SiteInfo {
+  if (l.linked) return l.linked.site;
   return {
     spaces: [{
       id: `${l.id}-bay-1`, label: BAY_NAME[l.scene], length_cm: l.dimensions.length_cm, width_cm: l.dimensions.width_cm,

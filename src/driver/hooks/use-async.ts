@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { errorMessage } from "@/driver/services";
+import { errorMessage, LINK_EVENT } from "@/driver/services";
 
 /** Load data from a service with loading, error and reload. Cancels stale results. */
 export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]) {
@@ -20,6 +20,12 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]) {
   }, [run]);
   useEffect(() => {
     void load();
+  }, [load]);
+  // Mock mode: the owner app changed something (a new price, an accepted request), so reload quietly.
+  useEffect(() => {
+    const onLink = () => void load(true);
+    window.addEventListener(LINK_EVENT, onLink);
+    return () => window.removeEventListener(LINK_EVENT, onLink);
   }, [load]);
   const setData = useCallback((d: T) => setState({ data: d, error: null, loading: false }), []);
   return { ...state, reload: load, setData };

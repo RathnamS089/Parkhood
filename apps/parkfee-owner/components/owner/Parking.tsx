@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Archive, ArrowLeft, ArrowRight, CalendarDays, Camera, CarFront, Check, ChevronDown, CircleParking, Crosshair, ImagePlus, MapPin, Pencil, Plus, ShieldCheck, Sparkles, Trash2 } from "lucide-react";
+import { Archive, ArrowLeft, ArrowRight, CalendarDays, Camera, CarFront, Check, ChevronDown, CircleParking, Crosshair, ImagePlus, MapPin, Navigation, Pencil, Plus, ShieldCheck, Smartphone, Sparkles, Trash2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
@@ -11,7 +11,8 @@ import {
   formatTime, localDate, money, overlaps, photoCategories, reserved, validateAvailability, vehicles,
   type Availability, type Listing, type ListingInput, type Photo, type Workspace,
 } from "../../lib/owner/domain";
-import { availabilityService, isMock, parkingService, photoService } from "../../lib/owner/services";
+import { availabilityService, isMock, linked, parkingService, photoService } from "../../lib/owner/services";
+import { mapsDirectionsUrl, mapsPinUrl } from "../../lib/owner/link";
 import type { Run } from "./Dashboard";
 import { PinMap } from "./PinMap";
 import { Badge, Button, ButtonLink, EmptyState, Field, IconButton, InlineMessage, ListingBadge, PageTitle, PhotoView, SectionTitle, Toggle, VerificationBadge } from "./ui";
@@ -44,8 +45,11 @@ export function ParkingIndex({ data }: { data: Workspace }) {
   </>;
 }
 
-export function ListingDetails({ listing, run, busy }: { listing: Listing; run: Run; busy: boolean }) {
+export function ListingDetails({ data, listing, run, busy }: { data: Workspace; listing: Listing; run: Run; busy: boolean }) {
   const [preview, setPreview] = useState(false);
+  const reviews = data.bookings.filter(booking => booking.linked && booking.listingId === listing.id && booking.review)
+    .sort((a, b) => (b.review!.at).localeCompare(a.review!.at));
+  const pinned = listing.latitude !== null && listing.longitude !== null;
   const [archive, setArchive] = useState(false);
   const path = "/parking/" + listing.id;
   const editable = listing.status !== "archived";
@@ -74,6 +78,15 @@ export function ListingDetails({ listing, run, busy }: { listing: Listing; run: 
           <div><dt>Restrictions</dt><dd>{listing.restrictions || "None"}</dd></div><div><dt>Booking length</dt><dd>{durationLabel(listing.minMinutes)} to {durationLabel(listing.maxMinutes)}</dd></div>
           <div><dt>Open hours</dt><dd>{hoursSummary(listing.availability.week)}</dd></div>
         </dl>
+        {pinned && <div className="button-row">
+          {/* Google Maps by URL: no API key. The owner checks the pin; drivers get the same directions once booked. */}
+          <Button asChild variant="secondary"><a href={mapsDirectionsUrl(listing.latitude!, listing.longitude!)} target="_blank" rel="noreferrer"><Navigation size={16} /> Directions in Google Maps</a></Button>
+          <a className="text-link" href={mapsPinUrl(listing.latitude!, listing.longitude!)} target="_blank" rel="noreferrer"><MapPin size={14} /> Check the pin</a>
+        </div>}
+        {reviews.length > 0 && <><SectionTitle title="Reviews from drivers" />
+          {reviews.map(booking => <div className="link-review" key={booking.id}><strong>{booking.customer.name.split(" ")[0]} · {formatDate(booking.review!.at)}</strong>
+            <span className="stars" aria-label={booking.review!.parkingRating + " out of 5 stars"}>{"★".repeat(booking.review!.parkingRating)}{"☆".repeat(5 - booking.review!.parkingRating)}</span>
+            {booking.review!.comment && <p className="body-copy">{booking.review!.comment}</p>}</div>)}</>}
       </section>
       <aside className="card detail-card action-card">
         <SectionTitle title={preview ? "Pricing" : "Status and pricing"} />
@@ -81,6 +94,11 @@ export function ListingDetails({ listing, run, busy }: { listing: Listing; run: 
           <Toggle title={"Accept bookings for " + listing.title} checked={accepting} disabled={busy} change={checked => void run(() => parkingService.status(listing.id, checked ? "live" : "paused"),
             checked ? "Accepting bookings again." : "Paused. Confirmed bookings still go ahead.")} /></div>
           : <div className="tag-list"><ListingBadge listing={listing} />{listing.verification !== "approved" && <VerificationBadge value={listing.verification} />}</div>)}
+        {linked && !preview && <InlineMessage>{data.link?.state !== "connected"
+          ? <><Smartphone size={16} /> The ParkFee app isn&rsquo;t reachable, so drivers&rsquo; bookings can&rsquo;t reach you right now.</>
+          : data.link.visible[listing.id]
+            ? <><Smartphone size={16} /> Drivers can find and book this space in the ParkFee app. Changes here show there within seconds.</>
+            : <><Smartphone size={16} /> Drivers can&rsquo;t see this space in the ParkFee app until it is approved and accepting bookings.</>}</InlineMessage>}
         <dl className="definition-grid"><div><dt>Hourly rate</dt><dd>{money(listing.hourlyPaise)}</dd></div>
           {listing.dailyPaise !== null && <div><dt>Daily rate</dt><dd>{money(listing.dailyPaise)}</dd></div>}
           {listing.monthlyPaise !== null && <div><dt>Monthly rate</dt><dd>{money(listing.monthlyPaise)}</dd></div>}

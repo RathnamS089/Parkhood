@@ -11,6 +11,7 @@ import { ServiceError } from "./errors";
 import { request } from "./http";
 import { dayAvailability, findListing, intervalFree, isOpen } from "./mock/engine";
 import { latency, load, slotMs, sweep } from "./mock/store";
+import { linkReady } from "./owner-link";
 
 export interface ExtensionCheck { ok: boolean; reason: string | null; quote: Quote | null; latest_possible_end: string | null }
 
@@ -33,7 +34,7 @@ export function validateWindow(l: { min_minutes: number; max_minutes: number }, 
 
 export const mockAvailability: AvailabilityService = {
   async day(parkingId, date) {
-    await latency(260);
+    await Promise.all([latency(260), linkReady()]);
     const l = findListing(parkingId);
     if (!l) throw new ServiceError("Parking not found.", "not_found", 404);
     const s = load();
@@ -41,7 +42,7 @@ export const mockAvailability: AvailabilityService = {
     return dayAvailability(l, date, Date.now(), s);
   },
   async quote(parkingId, startsAt, endsAt) {
-    await latency(200);
+    await Promise.all([latency(200), linkReady()]);
     const l = findListing(parkingId);
     if (!l) throw new ServiceError("Parking not found.", "not_found", 404);
     const err = validateWindow(l, startsAt, endsAt, Date.now());

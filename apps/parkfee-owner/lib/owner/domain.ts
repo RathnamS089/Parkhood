@@ -13,7 +13,7 @@ export const facilities = ["Covered parking", "Open parking", "CCTV", "Lighting"
 export const vehicles = ["Hatchback", "Sedan", "SUV", "Motorcycle", "EV"] as const;
 export const photoCategories = ["Parking space", "Entrance", "Access route", "Additional"] as const;
 export const cancellationReasons = ["Parking unavailable", "Emergency", "Maintenance", "Incorrect availability", "Access issue", "Other"] as const;
-export const notificationKinds = ["new_booking", "approval", "arrival", "starting", "ending", "extension", "cancellation", "overstay", "payment", "payout", "verification"] as const;
+export const notificationKinds = ["new_booking", "approval", "arrival", "starting", "ending", "extension", "cancellation", "overstay", "payment", "payout", "verification", "review", "message"] as const;
 
 export interface Weekday {
   day: (typeof weekdays)[number];
@@ -91,6 +91,13 @@ export interface Booking {
   bay: number;
   extension?: { endsAt: string };
   cancellation?: { reason: string; details: string };
+  /** Made by a driver in the ParkFee app and kept in step through the owner link (mock mode, see link.ts). */
+  linked?: boolean;
+  parkingFeePaise?: number;
+  checkedInAt?: string | null;
+  checkedOutAt?: string | null;
+  createdAt?: string;
+  review?: { parkingRating: number; ownerRating: number | null; comment: string | null; at: string } | null;
 }
 
 export interface Preferences {
@@ -162,6 +169,31 @@ export interface Workspace {
   entries: Entry[];
   notifications: Notice[];
   payout: PayoutSummary;
+  /** Mock mode: the last contact with the driver app (lib/owner/link.ts). */
+  link?: LinkState;
+}
+
+/** A message or issue report a driver sent from the ParkFee app about a booking here. */
+export interface LinkNote {
+  id: string;
+  bookingId: string;
+  listingId: string;
+  reference: string;
+  from: string;
+  kind: "message" | "issue";
+  category: string | null;
+  text: string;
+  at: string;
+}
+
+export interface LinkState {
+  state: "connected" | "offline";
+  checkedAt: string;
+  epoch: string | null;
+  version: number | null;
+  notes: LinkNote[];
+  /** Listing id -> whether drivers can find it in the ParkFee app right now. */
+  visible: Record<string, boolean>;
 }
 
 export type BookingAction = "approve" | "reject" | "check_in" | "depart" | "approve_extension" | "reject_extension" | "cancel";

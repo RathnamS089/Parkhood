@@ -3,6 +3,8 @@
  * Coordinates are approximate (rounded to ~100 m) and good enough to rank
  * nearby parking; the UI labels them as approximate.
  */
+import { googleMapsDirectionsUrl } from "@/lib/directions";
+
 export type PlaceKind = "metro" | "hospital" | "mall" | "office" | "landmark" | "area" | "station" | "college" | "restaurant";
 export interface Place { name: string; kind: PlaceKind; lat: number; lng: number; aliases?: string[] }
 
@@ -138,5 +140,5 @@ export function haversine(a: { lat: number; lng: number }, b: { lat: number; lng
 export const walkMinutes = (m: number) => Math.max(1, Math.round((m * 1.3) / 80));
 
 export function walkingDirectionsUrl(from: { lat: number; lng: number }, to: { lat: number; lng: number }) {
-  return `https://www.google.com/maps/dir/?api=1&origin=${from.lat},${from.lng}&destination=${to.lat},${to.lng}&travelmode=walking`;
+  return googleMapsDirectionsUrl(to, { origin: from, mode: "walking" });
 }

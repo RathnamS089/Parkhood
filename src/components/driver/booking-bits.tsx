@@ -12,7 +12,8 @@ import { formatINR } from "@/driver/lib/money";
 import { refundFor } from "@/driver/lib/rules";
 import { splitRefund } from "@/driver/lib/rewards";
 import { serverNow } from "@/driver/lib/time";
-import { bookingService, errorMessage } from "@/driver/services";
+import { googleMapsDirectionsUrl } from "@/lib/directions";
+import { bookingService, errorMessage, isOwnerAppSpace } from "@/driver/services";
 import type { Booking, IssueReport } from "@/driver/types";
 import { Badge, Button, Chip, Field, Select, Sheet, Textarea } from "./ui";
 
@@ -83,7 +84,7 @@ export function ContactOwnerSheet({ booking, open, onOpenChange }: { booking: Bo
       <div className="space-y-3">
         <div className="flex flex-wrap gap-2">{QUICK.map((q) => <Chip key={q} onClick={() => setMsg(q)}>{q}</Chip>)}</div>
         <Textarea aria-label="Message" value={msg} onChange={(e) => setMsg(e.target.value)} placeholder="Write a message" maxLength={500} />
-        {isMockMode && <p className="text-xs text-muted-foreground">Mock mode: owners don't receive these messages. Calling uses a masked number in the shared backend.</p>}
+        {isMockMode && <p className="text-xs text-muted-foreground">{isOwnerAppSpace(booking.parking.id) ? `${booking.owner.first_name} reads this in the owner app.` : "Mock mode: owners of demo spaces don't receive these messages."} Calling uses a masked number in the shared backend.</p>}
       </div>
     </Sheet>
   );
@@ -125,4 +126,6 @@ export function CancelSheet({ booking, open, onOpenChange, onCancelled }: { book
   );
 }
 
-export const directionsUrl = (b: Booking) => (b.access ? `https://www.google.com/maps/dir/?api=1&destination=${b.access.location.lat},${b.access.location.lng}&travelmode=driving` : null);
+/** Google Maps directions to the exact spot, once the booking reveals it (two-wheelers get Google's two-wheeler routes). */
+export const directionsUrl = (b: Booking) =>
+  b.access ? googleMapsDirectionsUrl(b.access.location, { mode: b.vehicle.type === "two_wheeler" ? "two-wheeler" : "driving" }) : null;

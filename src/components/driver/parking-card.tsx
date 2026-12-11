@@ -1,10 +1,11 @@
 "use client";
 import Link from "next/link";
 import { motion } from "framer-motion";
-import { BadgeCheck, Bike, Car, Heart } from "lucide-react";
+import { BadgeCheck, Bike, Car, Heart, Navigation } from "lucide-react";
 import { formatINR } from "@/driver/lib/money";
 import { VEHICLE_LABEL } from "@/driver/lib/labels";
 import type { Availability, ParkingSummary, VehicleType } from "@/driver/types";
+import { googleMapsDirectionsUrl } from "@/lib/directions";
 import { cn } from "@/lib/utils";
 import { ParkingPhoto } from "./parking-photo";
 import { MockBadge, Rating } from "./ui";
@@ -40,6 +41,24 @@ export function SaveButton({ saved, onToggle, className }: { saved: boolean; onT
       <motion.span key={String(saved)} initial={{ scale: 0.6 }} animate={{ scale: 1 }} transition={{ type: "spring", damping: 14, stiffness: 400 }}>
         <Heart className={cn("size-[18px]", saved ? "fill-[#ff2d55] text-[#ff2d55]" : "text-current")} />
       </motion.span>
+    </button>
+  );
+}
+
+/**
+ * Google Maps directions to the space's area (the exact spot comes with the
+ * booking). A button that opens a tab, because the row around it is a link.
+ */
+export function DirectionsButton({ p, className }: { p: ParkingSummary; className?: string }) {
+  return (
+    <button
+      type="button"
+      title="Directions to the area in Google Maps"
+      aria-label={`Directions to the area of ${p.title} in Google Maps`}
+      onClick={(e) => { e.preventDefault(); e.stopPropagation(); window.open(googleMapsDirectionsUrl(p.approx_location), "_blank", "noopener,noreferrer"); }}
+      className={cn("grid size-8 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-field hover:text-foreground [&_svg]:size-[17px]", className)}
+    >
+      <Navigation aria-hidden />
     </button>
   );
 }
@@ -121,7 +140,8 @@ export function ParkingRow({ p, href, saved, onToggleSave, active, onHover, head
         <div className="mt-1.5 flex items-center gap-3">
           <AvailabilityBadge value={p.availability} />
           <Rating value={p.rating} count={p.review_count} className="text-[13px]" />
-          {onToggleSave && <SaveButton saved={!!saved} onToggle={onToggleSave} className="-my-2 ml-auto size-8 bg-transparent text-muted-foreground shadow-none hover:text-foreground" />}
+          <DirectionsButton p={p} className="-my-2 ml-auto" />
+          {onToggleSave && <SaveButton saved={!!saved} onToggle={onToggleSave} className="-my-2 size-8 bg-transparent text-muted-foreground shadow-none hover:text-foreground" />}
         </div>
       </div>
     </Link>

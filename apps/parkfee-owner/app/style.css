@@ -107,6 +107,13 @@ svg { flex-shrink: 0; }
 .topbar-actions, .date-stamp { display: flex; align-items: center; }
 .topbar-actions { gap: 8px; margin-left: auto; }
 .demo-indicator { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); background: var(--soft); border-radius: 999px; padding: 6px 11px; margin-right: 4px; white-space: nowrap; font-size: 12px; font-weight: 500; }
+.link-indicator { position: relative; color: var(--green-text); background: var(--green-soft); text-decoration: none; }
+.link-indicator.link-off { color: var(--muted); background: var(--soft); }
+.link-review { display: grid; gap: 4px; padding: 12px 14px; border-radius: 14px; background: var(--soft); }
+.link-review .stars { color: #b7791f; letter-spacing: 1px; }
+.link-notes { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.link-notes li { display: grid; gap: 2px; padding: 10px 12px; border-radius: 12px; background: var(--soft); }
+.link-notes small { color: var(--muted); }
 .icon-button { display: inline-grid; place-items: center; min-width: 38px; width: 38px; height: 38px; padding: 0; border-radius: 999px; border: 0; background: var(--soft); color: var(--ink); transition: background-color .2s var(--ease-out), transform .2s var(--ease-out); }
 .icon-button:hover { color: var(--ink); background: color-mix(in oklab, var(--soft), var(--ink) 7%); }
 .notification-button { position: relative; }
@@ -477,6 +484,7 @@ progress { width: 100%; accent-color: var(--primary); }
   .account-menu-button > svg { display: none; }
   .demo-indicator { margin-right: 0; padding: 5px 9px; font-size: 12px; gap: 4px; }
   .demo-indicator > svg { width: 11px; height: 11px; }
+  .link-indicator > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .main-content { padding: 20px 16px calc(92px + env(safe-area-inset-bottom)); }
   .mobile-nav { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); position: fixed; z-index: 3; bottom: 0; left: 0; right: 0; padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); border-top: 1px solid var(--border); background: var(--background); }
   .mobile-nav a { min-height: 50px; display: grid; place-items: center; align-content: center; gap: 3px; color: var(--subtle); font-size: 12px; text-align: center; font-weight: 500; transition: color .2s var(--ease-out); }

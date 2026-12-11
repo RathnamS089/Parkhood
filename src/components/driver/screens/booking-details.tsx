@@ -13,7 +13,7 @@ import { VEHICLE_LABEL } from "@/driver/lib/labels";
 import { formatINR } from "@/driver/lib/money";
 import { bookingActions, checkInOpensAt } from "@/driver/lib/rules";
 import { fmtDateTime, fmtLongDay, fmtTime, formatMinutes, serverNow } from "@/driver/lib/time";
-import { bookingService, errorMessage, mockBooking, paymentService } from "@/driver/services";
+import { bookingService, errorMessage, isOwnerAppSpace, mockBooking, paymentService } from "@/driver/services";
 import type { Booking } from "@/driver/types";
 import { CancelSheet, ContactOwnerSheet, PaymentBadge, ReportIssueSheet, StatusBadge, directionsUrl } from "../booking-bits";
 import { MockPaymentSheet } from "../payment-sheet";
@@ -101,7 +101,10 @@ export function BookingDetailsScreen({ id }: { id: string }) {
         {b.status === "pending_approval" && (
           <Notice title={`Waiting for ${b.owner.first_name} to accept`}>
             You'll pay once they accept. Requests not answered before your arrival time expire.
-            {isMockMode && <div className="mt-3"><Button size="sm" variant="outline" loading={busy} onClick={approve}>Simulate owner accepting (mock)</Button></div>}
+            {/* Owner-app spaces wait for the real owner app; the demo spaces have no owner, so mock mode can pretend. */}
+            {isMockMode && (isOwnerAppSpace(b.parking.id)
+              ? <p className="mt-2 text-muted-foreground">{b.owner.first_name} sees this request in the owner app. This page updates when they answer.</p>
+              : <div className="mt-3"><Button size="sm" variant="outline" loading={busy} onClick={approve}>Simulate owner accepting (mock)</Button></div>)}
           </Notice>
         )}
 

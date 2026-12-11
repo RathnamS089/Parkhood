@@ -13,7 +13,8 @@ export default defineConfig({
   },
   webServer: {
     command: "npm run dev -- --port " + port,
-    env: { NEXT_PUBLIC_APP_MODE: "mock" },
+    // The owner suite runs alone: no driver app to link with (see docs/owner-link.md).
+    env: { NEXT_PUBLIC_APP_MODE: "mock", NEXT_PUBLIC_DRIVER_APP_URL: "off" },
     url: "http://localhost:" + port + "/dashboard",
     timeout: 90_000,
     reuseExistingServer: false,
