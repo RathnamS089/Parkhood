@@ -4,11 +4,14 @@
  * - With NEXT_PUBLIC_GOOGLE_MAPS_API_KEY: Google Places API (New) autocomplete
  *   + place details, biased to Bengaluru. Restrict the key to this site's
  *   HTTP referrers in Google Cloud.
- * - Without it: the offline Bengaluru place list (DEV FALLBACK, labelled in the UI).
+ * - Without it: Photon, a free OpenStreetMap search (no key), with the
+ *   curated offline Bengaluru list first and as the fallback when Photon
+ *   can't be reached. Set NEXT_PUBLIC_PLACES_SEARCH=offline to stay offline.
  */
 import { DEFAULT_CENTER, GOOGLE_MAPS_API_KEY, hasGoogleMaps } from "@/driver/config";
 import type { LatLng, Place, PlaceCategory } from "@/driver/types";
 import { PLACES, haversine, searchPlaces, type PlaceKind } from "@/content/places";
+import { dedupePlaces, photonReverse, photonSearch } from "@/lib/photon";
 import { ServiceError } from "./errors";
 import { readJSON, writeJSON } from "./storage";
 
@@ -18,7 +21,7 @@ const KIND_TO_CATEGORY: Record<PlaceKind, PlaceCategory> = {
 };
 
 export interface PlacesService {
-  readonly source: "google" | "offline";
+  readonly source: "google" | "osm" | "offline";
   autocomplete(q: string, near?: LatLng): Promise<Place[]>;
   /** Resolve a suggestion to coordinates (Google needs a details call). */
   resolve(place: Place): Promise<Place>;
@@ -101,7 +104,27 @@ export const googlePlaces: PlacesService = {
   popular: offlinePlaces.popular,
 };
 
-export const placesService: PlacesService = hasGoogleMaps ? googlePlaces : offlinePlaces;
+/** Curated offline matches first (they know nicknames like "bsk"), then OpenStreetMap results. */
+export const osmPlaces: PlacesService = {
+  source: "osm",
+  async autocomplete(q, near = DEFAULT_CENTER) {
+    const local = await offlinePlaces.autocomplete(q);
+    const remote = await photonSearch(q, { near, limit: 8 }).catch(() => null);
+    if (!remote) return local;
+    return dedupePlaces([...local.slice(0, 3), ...remote]).slice(0, 8);
+  },
+  async resolve(p) {
+    return p;
+  },
+  async reverse(loc) {
+    const name = await photonReverse(loc).catch(() => null);
+    return name ?? offlinePlaces.reverse(loc);
+  },
+  popular: offlinePlaces.popular,
+};
+
+const OFFLINE_ONLY = process.env.NEXT_PUBLIC_PLACES_SEARCH === "offline";
+export const placesService: PlacesService = hasGoogleMaps ? googlePlaces : OFFLINE_ONLY ? offlinePlaces : osmPlaces;
 
 /* Recent searches stay on this device (no account data). */
 export interface RecentSearch { place: Place; at: string }

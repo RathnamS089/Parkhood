@@ -16,6 +16,8 @@ const serverSchema = z.object({
   VAPID_PRIVATE_KEY: z.string().optional(),
   CRON_SECRET: z.string().optional(),
   ACCESS_TOKEN_SECRET: z.string().optional(),
+  // Mapillary client token (free, mapillary.com/dashboard/developers): street photos of public lots.
+  MAPILLARY_ACCESS_TOKEN: z.string().optional(),
 });
 
 export const serverEnv = serverSchema.parse(

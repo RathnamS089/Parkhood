@@ -1,63 +1,11 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
-import { Box, Map as MapIcon } from "lucide-react";
-import { hasGoogleMaps } from "@/driver/config";
+import { useState } from "react";
 import { metres } from "@/driver/lib/fit";
-import type { LatLng, ParkingDetails } from "@/driver/types";
-import { cn } from "@/lib/utils";
-import { loadGoogle } from "./map-view";
+import type { ParkingDetails } from "@/driver/types";
 
-/**
- * "How the place looks": Google's photorealistic 3D map (Map3DElement, Maps
- * JavaScript API `maps3d` library) when a key is set, centred on the
- * approximate location only, never the gate. Without a key, a labelled
- * site sketch drawn from the owner's measurements, with a tilt toggle.
- */
+/** "How the place looks": a labelled site sketch drawn from the owner's measurements. */
 export function SiteView({ p }: { p: ParkingDetails }) {
-  const [view, setView] = useState<"3d" | "plan">(hasGoogleMaps ? "3d" : "plan");
-  return (
-    <div className="space-y-2">
-      {hasGoogleMaps && (
-        <div className="flex items-center gap-1 rounded-full bg-muted p-1 text-sm" role="tablist" aria-label="Site view">
-          <Tab active={view === "3d"} onClick={() => setView("3d")}><Box className="size-4" />3D map</Tab>
-          <Tab active={view === "plan"} onClick={() => setView("plan")}><MapIcon className="size-4" />Site plan</Tab>
-        </div>
-      )}
-      {view === "3d" && hasGoogleMaps ? <Google3D at={p.approx_location} /> : <SitePlan p={p} />}
-    </div>
-  );
-}
-
-function Tab({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
-  return <button type="button" role="tab" aria-selected={active} onClick={onClick} className={cn("flex flex-1 items-center justify-center gap-1.5 rounded-full px-3 py-1.5 font-medium transition-colors", active ? "bg-card shadow-sm" : "text-muted-foreground")}>{children}</button>;
-}
-
-type Maps3D = { Map3DElement: new (o: object) => HTMLElement };
-function Google3D({ at }: { at: LatLng }) {
-  const el = useRef<HTMLDivElement>(null);
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    let node: HTMLElement | null = null;
-    let cancelled = false;
-    loadGoogle()
-      .then(async (g) => {
-        const lib = (await (g.maps as unknown as { importLibrary(n: string): Promise<unknown> }).importLibrary("maps3d")) as Maps3D;
-        if (cancelled || !el.current) return;
-        node = new lib.Map3DElement({ center: { lat: at.lat, lng: at.lng, altitude: 0 }, range: 320, tilt: 62, heading: 25, mode: "HYBRID" });
-        node.style.width = "100%";
-        node.style.height = "100%";
-        el.current.append(node);
-      })
-      .catch(() => !cancelled && setFailed(true));
-    return () => { cancelled = true; node?.remove(); };
-  }, [at.lat, at.lng]);
-  if (failed) return <p className="rounded-2xl border border-border p-4 text-sm text-muted-foreground">The 3D map couldn't load. Check that the Map Tiles API is enabled for your Google Maps key.</p>;
-  return (
-    <div className="space-y-1">
-      <div ref={el} className="h-72 overflow-hidden rounded-2xl border border-border bg-muted" aria-label="3D map of the area" />
-      <p className="text-xs text-muted-foreground">Approximate area. The exact spot is shown after booking.</p>
-    </div>
-  );
+  return <SitePlan p={p} />;
 }
 
 /** Top-down sketch to scale: street, gate, bay with its measurements. Tilt for a 3D feel. */

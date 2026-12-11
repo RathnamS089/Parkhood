@@ -41,31 +41,34 @@ The landing page shows two of the 3D map views from `public/demo/places/`
 (see "3D map view and neighbourhood pictures" below for their credit, which is also printed in each
 picture's corner).
 
-## Map data and Leaflet
+## Map data
 
-Maps use Leaflet (BSD 2-Clause, installed from npm; its licence ships in
-`node_modules/leaflet/LICENSE`) and map tiles from OpenStreetMap.
-Map data © OpenStreetMap contributors, available under the Open Database
-License (https://www.openstreetmap.org/copyright). The attribution is shown on
-every map.
+The driver app has no interactive map any more. Public parking lots come from
+OpenStreetMap: data © OpenStreetMap contributors, available under the Open
+Database License (https://www.openstreetmap.org/copyright). The attribution is
+shown under every list of lots and on each lot's page.
 
-## 3D map view and neighbourhood pictures
+## Street photos of public lots
 
-The 3D map toggle uses MapLibre GL JS (BSD 3-Clause, licence in
-`node_modules/maplibre-gl/LICENSE.txt`) with deck.gl (MIT, licences in
-`node_modules/@deck.gl/*/LICENSE`) for the columns over each space. Its tiles
-and style come from OpenFreeMap (https://openfreemap.org), which needs no key,
-using OpenMapTiles schema data built from OpenStreetMap. The demo pictures in
-`public/demo/places/` are renders of that same map around each demo listing.
-Map data © OpenStreetMap contributors, Open Database License
-(https://www.openstreetmap.org/copyright); © OpenMapTiles
-(https://openmaptiles.org). The credit is shown on the 3D map and under the
-pictures. `scripts/copy-maplibre-worker.mjs` copies MapLibre's unmodified web
-worker into `public/vendor/maplibre/` so the browser can load it.
+Photos of public parking lots come from Mapillary (https://www.mapillary.com)
+and are licensed CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/).
+`scripts/seed-public-lots.mjs` copies up to three per lot, unchanged, into the
+`public-lot-photos` Supabase Storage bucket. Each lot's page credits the
+photographer, links to the original photo on Mapillary and names the licence;
+lists of lots carry the general credit.
 
-The owner app's listing pin picker (`apps/parkfee-owner`) uses the same
-MapLibre GL JS and OpenFreeMap street style, with the same credit on the map.
-Its `scripts/copy-maplibre-worker.mjs` copies the worker into
+## Neighbourhood pictures
+
+The demo pictures in `public/demo/places/` are renders of the OpenFreeMap
+street map (https://openfreemap.org) around each demo listing, using
+OpenMapTiles schema data built from OpenStreetMap. Map data © OpenStreetMap
+contributors, Open Database License (https://www.openstreetmap.org/copyright);
+© OpenMapTiles (https://openmaptiles.org). The credit is shown under the
+pictures.
+
+The owner app's listing pin picker (`apps/parkfee-owner`) uses MapLibre GL JS
+(BSD 3-Clause) and the OpenFreeMap street style, with the same credit on the
+map. Its `scripts/copy-maplibre-worker.mjs` copies the worker into
 `apps/parkfee-owner/public/vendor/maplibre/`.
 
 ## Vehicle models
@@ -134,3 +137,16 @@ verbatim from Impeccable by Paul Bakaus / Renaissance Geek, Inc.
 under the Apache License 2.0. The full licence text is in
 `.claude/skills/impeccable/LICENSE`. These files are development tooling for
 AI coding agents and are not part of the app or its build.
+
+## OpenStreetMap data (public parking lots and place search)
+
+Public parking lots shown on the driver map (`src/content/osm-parking.json`,
+filled by `npm run data:osm-parking`, and the live fallback in
+`/api/public-parking`) come from OpenStreetMap through the Overpass API.
+© OpenStreetMap contributors, available under the Open Database License
+(ODbL) 1.0: https://www.openstreetmap.org/copyright. The app credits
+OpenStreetMap wherever these lots are listed.
+
+Place and address search without a Google Maps key uses Photon
+(https://photon.komoot.io) by komoot, which serves OpenStreetMap data under
+the same licence.

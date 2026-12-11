@@ -14,5 +14,6 @@ export { identityService } from "./identity";
 export { waitlistService, mockWaitlist } from "./waitlist";
 export { rewardsService } from "./rewards";
 export { placesService, recentSearches } from "./places";
+export { publicParkingService, type PublicLot, type PublicLotResponse, type PublicLotsResponse } from "./public-parking";
 export { ServiceError, errorMessage, isServiceError } from "./errors";
 export { resetMockStore } from "./mock/store";

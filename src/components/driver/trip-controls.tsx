@@ -39,15 +39,20 @@ export function DestinationSearch({ value, onSelect, autoFocus, className, place
     const term = q.trim();
     if (!term || term === value) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- syncs local state from loaded data / props
-      setItems(category ? placesService.popular(category) : []);
+      setItems(category ? placesService.popular(category) : []); setLoading(false);
       return;
     }
     setLoading(true);
     setError(null);
+    // Network search can answer out of order: only the latest term may update the list.
+    let alive = true;
     const t = setTimeout(() => {
-      placesService.autocomplete(term).then((r) => { setItems(r); setActive(0); }).catch(() => setError("Search is unavailable. Try again.")).finally(() => setLoading(false));
-    }, 180);
-    return () => clearTimeout(t);
+      placesService.autocomplete(term)
+        .then((r) => { if (alive) { setItems(r); setActive(0); } })
+        .catch(() => { if (alive) setError("Search is unavailable. Try again."); })
+        .finally(() => { if (alive) setLoading(false); });
+    }, 250);
+    return () => { alive = false; clearTimeout(t); };
   }, [q, open, category, value]);
   useEffect(() => {
     const close = (e: MouseEvent) => { if (!boxRef.current?.contains(e.target as Node)) setOpen(false); };

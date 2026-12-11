@@ -1,21 +1,17 @@
 "use client";
 /**
- * Map-first layout shared by the home and search-results screens, after the
- * ride-booking pattern: on desktop a request card (where, when, which vehicle,
- * filters), the list of spaces beside it and the map on the right. On phones
- * the map fills the screen, the search field and pills float over it, and the
- * list is a sheet you drag up.
+ * The search screen shared by home and the results: destination search, trip
+ * pills and a list. Maps were removed: lots show as photos of the real place.
  */
-import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { AnimatePresence, animate, motion, useDragControls, useMotionValue, useReducedMotion } from "framer-motion";
-import { Building2, Car, Clock, History, Hospital, LocateFixed, MapPin, Minus, Plus, Search, ShoppingBag, TrainFront, UtensilsCrossed, X } from "lucide-react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { AnimatePresence, motion } from "framer-motion";
+import { Building2, Car, Clock, History, Hospital, MapPin, Search, ShoppingBag, TrainFront, UtensilsCrossed, X } from "lucide-react";
 import { hasGoogleMaps } from "@/driver/config";
 import { PLACE_CATEGORY_LABEL, VEHICLE_LABEL } from "@/driver/lib/labels";
 import { fmtTime, formatMinutes, istParts, relativeDay } from "@/driver/lib/time";
 import { placesService, recentSearches } from "@/driver/services";
-import type { LatLng, Place, PlaceCategory, Vehicle, VehicleType } from "@/driver/types";
+import type { Place, PlaceCategory, Vehicle, VehicleType } from "@/driver/types";
 import { cn } from "@/lib/utils";
-import { MapView, type MapController, type Pin } from "./map-view";
 import { VehicleChips } from "./trip-controls";
 import { ClientOnly, Sheet, inputClass } from "./ui";
 
@@ -25,7 +21,7 @@ function subscribeDesktop(cb: () => void) {
   mq.addEventListener("change", cb);
   return () => mq.removeEventListener("change", cb);
 }
-/** Desktop layout (columns) from 1024 px; below that the map and a sheet. */
+/** Desktop layout (columns) from 1024 px; below that one column. */
 export function useDesktop() {
   return useSyncExternalStore(subscribeDesktop, () => window.matchMedia(desktopQuery).matches, () => false);
 }
@@ -74,7 +70,7 @@ export function PlaceSearch({ onSelect, onQueryChange, placeholder = "Where to?"
       setItems(next.slice(0, 7));
       setActive(-1);
       setSearched(typed);
-    }, typed ? 120 : 0);
+    }, typed ? 250 : 0);
     return () => { alive = false; window.clearTimeout(t); };
   }, [q, open, typed]);
 
@@ -162,7 +158,7 @@ export function PlaceSearch({ onSelect, onQueryChange, placeholder = "Where to?"
 
 /* ------------------------------ Pills ------------------------------ */
 
-/** A capsule control. Grey in the desktop card; white and raised where it floats over the map on phones. */
+/** A capsule control: grey in the desktop card, white and raised on phones. */
 export function Pill({ on, icon, children, className, ...rest }: { on?: boolean; icon?: React.ReactNode } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
   return (
     <button
@@ -225,104 +221,16 @@ export function FilterButton({ on, children, icon, ...rest }: { on: boolean; ico
   return <Pill on={on} icon={icon} aria-pressed={on} {...rest}>{children}</Pill>;
 }
 
-/* ------------------------------ Map controls ------------------------------ */
-
-function MapControls({ controller, onLocate, compact, is3d, onToggle3d }: { controller: React.RefObject<MapController | null>; onLocate?: () => void; compact?: boolean; is3d: boolean; onToggle3d: () => void }) {
-  const locate = () => (onLocate ? onLocate() : controller.current?.recenter());
-  const btn = "grid size-10 place-items-center text-foreground transition-colors hover:bg-field [&_svg]:size-[18px]";
-  const group = "flex flex-col overflow-hidden rounded-full bg-card shadow-[0_0_0_1px_rgb(0_0_0/0.04),0_2px_10px_rgb(0_0_0/0.14)]";
-  return (
-    <div role="group" aria-label="Map" className="flex flex-col gap-2">
-      {!compact && (
-        <div className={group}>
-          <button type="button" className={btn} aria-label="Zoom in" onClick={() => controller.current?.zoomIn()}><Plus /></button>
-          <span aria-hidden className="mx-2.5 h-px bg-border" />
-          <button type="button" className={btn} aria-label="Zoom out" onClick={() => controller.current?.zoomOut()}><Minus /></button>
-        </div>
-      )}
-      <div className={group}>
-        <button type="button" className={btn} aria-label={onLocate ? "Use my location" : "Back to the results"} onClick={locate}><LocateFixed /></button>
-      </div>
-      <div className={group}>
-        <button type="button" className={cn(btn, "text-[13px] font-semibold")} aria-label={is3d ? "Show flat map" : "Show 3D map"} aria-pressed={is3d} onClick={onToggle3d}>{is3d ? "2D" : "3D"}</button>
-      </div>
-    </div>
-  );
-}
-
-/* ------------------------------ Bottom sheet ------------------------------ */
-
-type Snap = "peek" | "half" | "full";
-
-/**
- * The phone and tablet panel: a sheet over the map, dragged by its handle
- * between a peek, half the screen and nearly all of it. Its list scrolls inside.
- */
-function BottomSheet({ header, children, initial = "half", peek = 156, top = 128 }: { header: React.ReactNode; children: React.ReactNode; initial?: Snap; peek?: number; top?: number }) {
-  const box = useRef<HTMLDivElement>(null);
-  const [h, setH] = useState(0);
-  const [snap, setSnap] = useState<Snap>(initial);
-  const y = useMotionValue(0);
-  const drag = useDragControls();
-  const reduce = useReducedMotion();
-  useEffect(() => {
-    const el = box.current?.parentElement;
-    if (!el) return;
-    const ro = new ResizeObserver(() => setH(el.clientHeight));
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-  const at = useMemo(() => ({ full: top, half: Math.max(top, Math.round(h * 0.48)), peek: Math.max(top, h - peek) }), [h, peek, top]);
-  const spring = { type: "spring" as const, damping: 36, stiffness: 340 };
-  useEffect(() => {
-    if (!h) return;
-    const c = animate(y, at[snap], reduce ? { duration: 0 } : spring);
-    return () => c.stop();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- spring is constant
-  }, [snap, at, h, y, reduce]);
-
-  function settle(velocity: number) {
-    const now = y.get() + velocity * 0.15;
-    const order: Snap[] = ["full", "half", "peek"];
-    const best = order.reduce((a, b) => (Math.abs(at[b] - now) < Math.abs(at[a] - now) ? b : a));
-    setSnap(best);
-    animate(y, at[best], reduce ? { duration: 0 } : { ...spring, velocity });
-  }
-
-  return (
-    <motion.div
-      ref={box}
-      drag="y"
-      dragListener={false}
-      dragControls={drag}
-      dragConstraints={{ top: at.full, bottom: at.peek }}
-      dragElastic={0.06}
-      dragMomentum={false}
-      onDragEnd={(_, i) => settle(i.velocity.y)}
-      style={{ y, height: h ? h - at.full : "60%" }}
-      className={cn("absolute inset-x-0 top-0 z-20 flex flex-col rounded-t-[28px] bg-background shadow-[0_-1px_0_rgb(0_0_0/0.04),0_-8px_32px_rgb(0_0_0/0.12)] lg:hidden", !h && "invisible")}
-    >
-      <div onPointerDown={(e) => drag.start(e)} className="shrink-0 cursor-grab touch-none select-none active:cursor-grabbing">
-        <button
-          type="button"
-          aria-label={snap === "full" ? "Show the map" : "Show the list"}
-          onClick={() => setSnap(snap === "full" ? "peek" : snap === "peek" ? "half" : "full")}
-          className="flex w-full justify-center pb-1.5 pt-2"
-        >
-          <span className="h-[5px] w-9 rounded-full bg-input" />
-        </button>
-        {header}
-      </div>
-      <div className="pf-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain">{children}</div>
-    </motion.div>
-  );
-}
-
 /* ------------------------------ The screen ------------------------------ */
 
-export function MapScreen({ map, formTitle, search, trip, filters, action, title, children, onLocate, initialSheet }: {
-  map: { center: LatLng & { label?: string }; pins: Pin[]; activeId?: string | null; onPinClick?: (id: string) => void; radiusM?: number; zoom?: number };
-  /** Heading of the request card (desktop only). */
+/**
+ * Search layout shared by the home and results screens. No map: on desktop a
+ * request card (where, when, which vehicle, filters) stays on the left while
+ * the list of spaces and photo cards of public lots scroll beside it. On
+ * phones the search sits on top and the list follows.
+ */
+export function SearchScreen({ formTitle, search, trip, filters, action, title, children }: {
+  /** Heading of the request card. */
   formTitle?: React.ReactNode;
   /** The destination search field. */
   search: React.ReactNode;
@@ -330,82 +238,29 @@ export function MapScreen({ map, formTitle, search, trip, filters, action, title
   trip?: React.ReactNode;
   /** Filter pills. */
   filters?: React.ReactNode;
-  /** The card's main button (desktop only). */
+  /** The card's main button. */
   action?: React.ReactNode;
-  /** Heading row of the list: stays put while the list scrolls. */
+  /** Heading row of the list. */
   title?: React.ReactNode;
   children: React.ReactNode;
-  onLocate?: () => void;
-  initialSheet?: Snap;
 }) {
-  const desktop = useDesktop();
-  const controller = useRef<MapController | null>(null);
-  const [is3d, setIs3d] = useState(false);
-  const [vh, setVh] = useState(800);
-  useEffect(() => {
-    const on = () => setVh(window.innerHeight);
-    on();
-    window.addEventListener("resize", on);
-    return () => window.removeEventListener("resize", on);
-  }, []);
-  // Keep the pins clear of the controls (desktop) or of the half-open sheet (phones).
-  const padding = desktop ? { top: 56, left: 56, right: 88, bottom: 56 } : { top: 150, left: 24, right: 64, bottom: Math.round(vh * 0.52) };
-
-  const mapEl = (
-    <MapView {...map} mode={is3d ? "3d" : "2d"} controllerRef={controller} padding={padding} zoomControl={false} className="absolute inset-0"
-      labelClassName="hidden lg:block lg:top-auto lg:bottom-3" />
-  );
-
-  if (desktop) {
-    return (
-      <div className="pf-mapscreen grid h-[calc(100dvh-65px)] grid-cols-[400px_minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] gap-x-4 p-4 xl:grid-cols-[360px_400px_minmax(0,1fr)] xl:grid-rows-[minmax(0,1fr)]">
-        {/* Request card */}
-        <section aria-label="Search" className="col-start-1 row-start-1 self-start rounded-[20px] border border-border bg-card p-5 xl:p-6">
-          {formTitle && <div className="mb-5">{formTitle}</div>}
-          {search}
-          {trip && <div className="mt-3 flex flex-wrap gap-2"><ClientOnly>{trip}</ClientOnly></div>}
-          {filters && (
-            <div className="mt-5 border-t border-border pt-5">
-              <div role="group" aria-label="Filters" className="flex flex-wrap gap-2">{filters}</div>
-            </div>
-          )}
-          {action && <div className="mt-5">{action}</div>}
-        </section>
-
-        {/* The list */}
-        <section aria-label="Parking spaces" className="col-start-1 row-start-2 mt-4 flex min-h-0 flex-col xl:col-start-2 xl:row-start-1 xl:mt-0">
-          {title && <div className="shrink-0 px-1 pb-3 xl:pt-1">{title}</div>}
-          <div className="pf-scroll -mx-1 min-h-0 flex-1 overflow-y-auto overscroll-contain px-1">{children}</div>
-        </section>
-
-        {/* The map */}
-        <div className="relative col-start-2 row-span-2 row-start-1 overflow-hidden rounded-[20px] bg-muted xl:col-start-3 xl:row-span-1">
-          {mapEl}
-          <div className="absolute bottom-6 right-4 z-30">
-            <MapControls controller={controller} onLocate={onLocate} is3d={is3d} onToggle3d={() => setIs3d((v) => !v)} />
-          </div>
-        </div>
-      </div>
-    );
-  }
-
   return (
-    <div className="pf-mapscreen relative h-[calc(100dvh-52px-max(env(safe-area-inset-bottom),0.5rem))] overflow-hidden md:h-[calc(100dvh-65px)]">
-      {mapEl}
-      {/* Search and pills over the map. Trip times read the clock, so they render after hydration. */}
-      <div className="pointer-events-none absolute inset-x-0 top-0 z-30 space-y-2.5 p-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
-        <div className="pointer-events-auto rounded-xl shadow-[0_0_0_1px_rgb(0_0_0/0.04),0_4px_16px_rgb(0_0_0/0.14)] [&_input]:bg-card">{search}</div>
-        {(trip || filters) && (
-          <div role="group" aria-label="Filters" className="no-scrollbar pointer-events-auto -mx-3 flex gap-2 overflow-x-auto px-3 pb-2">
-            {trip && <ClientOnly>{trip}</ClientOnly>}
-            {filters}
+    <div className="mx-auto grid max-w-6xl gap-x-8 gap-y-5 px-4 pb-10 pt-4 lg:grid-cols-[360px_minmax(0,1fr)] lg:px-6 lg:pt-6">
+      <section aria-label="Search" className="lg:sticky lg:top-[89px] lg:self-start lg:rounded-[20px] lg:border lg:border-border lg:bg-card lg:p-6">
+        {formTitle && <div className="mb-4 lg:mb-5">{formTitle}</div>}
+        {search}
+        {trip && <div className="mt-3 flex flex-wrap gap-2"><ClientOnly>{trip}</ClientOnly></div>}
+        {filters && (
+          <div className="mt-3 lg:mt-5 lg:border-t lg:border-border lg:pt-5">
+            <div role="group" aria-label="Filters" className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 lg:mx-0 lg:flex-wrap lg:overflow-visible lg:px-0">{filters}</div>
           </div>
         )}
-      </div>
-      <div className="absolute right-3 top-[calc(8.25rem+env(safe-area-inset-top))] z-10">
-        <MapControls controller={controller} onLocate={onLocate} compact is3d={is3d} onToggle3d={() => setIs3d((v) => !v)} />
-      </div>
-      <BottomSheet header={title ? <div className="px-5 pb-3">{title}</div> : null} initial={initialSheet}>{children}</BottomSheet>
+        {action && <div className="mt-4 lg:mt-5">{action}</div>}
+      </section>
+      <section aria-label="Parking" className="min-w-0">
+        {title && <div className="pb-3">{title}</div>}
+        {children}
+      </section>
     </div>
   );
 }

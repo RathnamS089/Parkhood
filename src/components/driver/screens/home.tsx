@@ -11,12 +11,12 @@ import { useCountdown } from "@/driver/hooks/use-countdown";
 import { BOOKING_STATUS } from "@/driver/lib/labels";
 import { defaultTrip, tripToParams, type Trip } from "@/driver/lib/trip";
 import { fmtTime, relativeDay, istParts } from "@/driver/lib/time";
-import { bookingService, parkingService, placesService, vehicleService } from "@/driver/services";
+import { bookingService, parkingService, placesService, publicParkingService, vehicleService } from "@/driver/services";
 import type { Booking, LatLng } from "@/driver/types";
-import { MapScreen, PlaceSearch, TripButtons, useDesktop } from "../map-screen";
 import { ParkingRow, ParkingRowSkeleton } from "../parking-card";
+import { PublicLotsSection } from "../public-lots";
+import { PlaceSearch, SearchScreen, TripButtons } from "../search-screen";
 import { TimeRangeSheet } from "../trip-controls";
-import { cn } from "@/lib/utils";
 import { Button, ErrorState, Section } from "../ui";
 
 function useCurrentLocation() {
@@ -46,9 +46,10 @@ export function HomeScreen() {
   const [trip, setTrip] = useState<Trip>(() => defaultTrip());
   const [timeOpen, setTimeOpen] = useState(false);
   const [hover, setHover] = useState<string | null>(null);
-  const desktop = useDesktop();
   const vehicles = useAsync(() => (session ? vehicleService.list() : Promise.resolve([])), [session?.user.id]);
   const nearby = useAsync(() => parkingService.nearby(loc, 8), [loc.lat, loc.lng]);
+  // Real public lots around you, as photos of the place. Never blocks the page.
+  const lots = useAsync(() => publicParkingService.near(loc, 2000, 6).catch(() => null), [loc.lat, loc.lng]);
   const current = useAsync(() => (session ? bookingService.active() : Promise.resolve(null)), [session?.user.id]);
 
   useEffect(() => {
@@ -58,7 +59,6 @@ export function HomeScreen() {
   }, [vehicles.data, trip.vehicleId]);
 
   const go = (dest: { name: string; lat: number; lng: number }) => router.push(`/explore?${tripToParams({ ...trip, dest })}`);
-  const pins = (nearby.data ?? []).map((p) => ({ id: p.id, lat: p.approx_location.lat, lng: p.approx_location.lng, label: `₹${p.hourly_paise / 100}`, status: p.availability === "unavailable" ? ("booked" as const) : ("free" as const) }));
   const here = { name: loc.precise ? loc.label : DEFAULT_CENTER.name, lat: loc.lat, lng: loc.lng };
   const detail = (id: string) => `/parking/${id}?${tripToParams(trip)}`;
 
@@ -76,17 +76,13 @@ export function HomeScreen() {
 
   return (
     <>
-      <MapScreen
-        map={{ center: { ...loc, label: loc.label }, pins, activeId: hover, onPinClick: (id) => router.push(detail(id)), zoom: 14 }}
-        onLocate={locate}
+      <SearchScreen
         formTitle={heading}
         search={<PlaceSearch placeholder="Metro, office, hospital, mall" onSelect={(p) => go({ name: p.name, lat: p.location.lat, lng: p.location.lng })} />}
         trip={<TripButtons start={trip.start} end={trip.end} onTime={() => setTimeOpen(true)} vehicles={vehicles.data} vehicleId={trip.vehicleId} vehicleType={trip.vehicleType} onVehicle={({ id, type }) => setTrip((t) => ({ ...t, vehicleId: id, vehicleType: type }))} />}
         action={nearMe}
-        title={desktop ? undefined : heading}
       >
-        <div className={cn("space-y-8 pb-6", desktop ? "pt-1" : "px-5 pt-2")}>
-          {!desktop && nearMe}
+        <div className="space-y-8 pb-6 lg:pt-1">
           {current.data && <ActiveBookingCard booking={current.data} />}
           <Section
             title={loc.precise ? "Near you" : `Near ${DEFAULT_CENTER.name}`}
@@ -96,8 +92,10 @@ export function HomeScreen() {
               {nearby.data?.map((p) => <ParkingRow key={p.id} p={p} href={detail(p.id)} active={hover === p.id} onHover={setHover} />)}
             </Rows>
           </Section>
+          <PublicLotsSection data={lots.data ?? null} loading={lots.loading} query={tripToParams({ ...trip, dest: here })}
+            title={loc.precise ? "Public parking near you" : `Public parking near ${DEFAULT_CENTER.name.split(",")[0]}`} className="!pt-0" />
         </div>
-      </MapScreen>
+      </SearchScreen>
       <TimeRangeSheet open={timeOpen} onOpenChange={setTimeOpen} start={trip.start} end={trip.end} onApply={(s, e) => setTrip((t) => ({ ...t, start: s, end: e }))} />
     </>
   );
