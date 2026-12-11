@@ -119,7 +119,8 @@ Legend: ✅ done · 🔜 next · ⏳ later
 ### Phase 4: Booking and payments 🔜 (payments done 2026-12-10)
 - ✅ Razorpay payments ([payments.md](payments.md)): server-side orders for the stored total, Checkout signature + Razorpay record check, idempotent capture shared by verify and the webhook (de-duplicated by event id), late-payment and duplicate-payment refunds, failed attempts, paid extensions (exclusion constraint re-checked), host earnings at 15% commission, driver cancellation with the policy refund sent to Razorpay, refund retry cron. SQL in `000010_payments.sql` (service-role only, safe to re-run)
 - ✅ Demo app: with `rzp_test_` keys the mock bookings pay through real Razorpay Checkout in test mode (refused with live keys); without keys the mock sheet stays
-- ⏳ Still to do: booking creation/quote endpoints on the database (`POST /driver/bookings`), hold-expiry cron, receipts as tax invoices, payment reconciliation against Razorpay settlements
+- ✅ Driver booking endpoints (2026-12-11): quote, create (instant-book holds through the rush line, request-to-book for the owner, idempotent), list, active, check-in, check-out with overstay, extension offers charged by the payment flow, reviews, issue reports, messages. SQL in `000013_driver_bookings.sql`, logic in `src/lib/bookings`
+- ⏳ Still to do: hold-expiry and no-show cron, owner accept/decline for requests, collecting overstay charges, driver identity on the server, receipts as tax invoices, payment reconciliation against Razorpay settlements
 - Tests: 18 SQL tests, 9 flow tests against the database (incl. the webhook route), 13 client/signature tests, 5 demo-app payment tests
 
 ### Phase 5: Physical operations ⏳
@@ -128,7 +129,7 @@ OTP check-in (hashed, expiring, attempt-limited), signed single-use QR, self che
 ### Phase 6: Platform management ⏳
 Earnings and payouts (Razorpay Route when approved), notification outbox (email via Resend, web push), reminders, ratings, admin tools, support tickets, disputes.
 - ✅ Admin space at `/admin` (third role): overview, listing approval, disputes and manual refunds, commission and payouts with the Razorpay status, user suspend and lift, read-only live view of holds, parked, arrivals and booking lines. Mock mode uses labelled demo data in the browser store; shared mode calls `/api/admin/*` and the `admin_*` functions in `000012_admin.sql` (each checks `is_admin()` and writes `audit_logs`). Suspending pauses a host's live listings (lifting restores exactly those), blocks new bookings and bans the Supabase sign-in
-- ⏳ Still to do: payout runs from the admin (Razorpay Route), admin role management in the UI, the `POST /driver/bookings/:id/issues` endpoint that writes `disputes` from the driver app
+- ⏳ Still to do: payout runs from the admin (Razorpay Route), admin role management in the UI
 
 ### Phase 7: Intelligence ⏳
 NL search → structured params (Gemini) → real DB query + deterministic ranking; pricing assistant with transparent rule-based fallback; support assistant scoped to the user's own data; demand heatmap from `search_events` and bookings.
