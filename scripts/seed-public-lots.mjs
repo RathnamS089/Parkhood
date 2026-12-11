@@ -92,9 +92,15 @@ if (!MAPILLARY) {
 const max = Number(opt("--max-photos", "2000"));
 const perLot = Math.min(6, Math.max(1, Number(opt("--photos-per-lot", String(PHOTOS_PER_LOT)))));
 const filter = flag("--recheck-photos") ? "" : "&photo_checked_at=is.null";
-const todoRes = await rest(`public_lots?select=id,lat,lng${filter}&order=id&limit=${max}`);
-if (!todoRes.ok) { console.error(`Reading lots failed (${todoRes.status})`); process.exit(1); }
-const todo = await todoRes.json();
+// Supabase caps each answer (1000 rows by default), so read the list in pages.
+const todo = [];
+while (todo.length < max) {
+  const todoRes = await rest(`public_lots?select=id,lat,lng${filter}&order=id&limit=${max - todo.length}&offset=${todo.length}`);
+  if (!todoRes.ok) { console.error(`Reading lots failed (${todoRes.status})`); process.exit(1); }
+  const page = await todoRes.json();
+  if (!page.length) break;
+  todo.push(...page);
+}
 console.log(`Taking street photos of ${todo.length} lots (up to ${perLot} each)…`);
 
 /** Copies one Mapillary picture into the bucket. Returns false if it couldn't. */
