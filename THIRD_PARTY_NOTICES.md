@@ -41,13 +41,21 @@ The landing page shows two of the 3D map views from `public/demo/places/`
 (see "3D map view and neighbourhood pictures" below for their credit, which is also printed in each
 picture's corner).
 
-## Map data and Leaflet
+## Map data
 
-Maps use Leaflet (BSD 2-Clause, installed from npm; its licence ships in
-`node_modules/leaflet/LICENSE`) and map tiles from OpenStreetMap.
-Map data © OpenStreetMap contributors, available under the Open Database
-License (https://www.openstreetmap.org/copyright). The attribution is shown on
-every map.
+The driver app has no interactive map any more. Public parking lots come from
+OpenStreetMap: data © OpenStreetMap contributors, available under the Open
+Database License (https://www.openstreetmap.org/copyright). The attribution is
+shown under every list of lots and on each lot's page.
+
+## Street photos of public lots
+
+Photos of public parking lots come from Mapillary (https://www.mapillary.com)
+and are licensed CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/).
+`scripts/seed-public-lots.mjs` copies up to three per lot, unchanged, into the
+`public-lot-photos` Supabase Storage bucket. Each lot's page credits the
+photographer, links to the original photo on Mapillary and names the licence;
+lists of lots carry the general credit.
 
 ## Neighbourhood pictures
 

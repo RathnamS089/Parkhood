@@ -14,7 +14,6 @@ import { tripFromParams, tripToParams } from "@/driver/lib/trip";
 import { availabilityService, errorMessage, parkingService } from "@/driver/services";
 import type { ParkingDetails, Slot, WeeklyWindow } from "@/driver/types";
 import { cn } from "@/lib/utils";
-import { MapView } from "../map-view";
 import { VehicleIcon } from "../parking-card";
 import { ParkingPhoto, PhotoCredits } from "../parking-photo";
 import { SiteView } from "../site-view";
@@ -180,7 +179,7 @@ export function ParkingDetailsScreen({ id }: { id: string }) {
 
             <section className="space-y-4">
               <h2 className="text-[22px] font-semibold tracking-[-0.015em]">Where it is</h2>
-              <MapView center={p.approx_location} areaCircle={{ ...p.approx_location, radiusM: 180 }} zoom={15} className="h-64 rounded-2xl" />
+              <p className="text-[17px]">{p.approx_area}{trip.dest ? <span className="text-muted-foreground">, near {trip.dest.name}</span> : null}</p>
               <p className="flex items-start gap-2 text-[15px] text-muted-foreground"><Lock className="mt-0.5 size-4 shrink-0" aria-hidden />The exact address, entrance photo and entry steps are shared once your booking is confirmed.</p>
             </section>
 

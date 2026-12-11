@@ -30,7 +30,7 @@ Busy spaces get a waiting line, like a ticketing site's waiting room: a few driv
 | `mock` (default) | demo listings in `src/driver/services/mock`, saved in localStorage | mock email/password, mock Google | simulated provider, labelled "Mock payment" |
 | `shared` | shared backend at `NEXT_PUBLIC_API_BASE_URL` | Supabase (email/password, Google) | Razorpay Checkout; the server creates and verifies orders |
 
-UI code only imports `@/driver/services`; each service has a mock and a shared adapter with the same interface (`authService`, `parkingService`, `availabilityService`, `bookingService`, `paymentService`, `vehicleService`, `notificationService`, `reviewService`, `placesService`). Without a Google Maps key the map falls back to Leaflet with OpenStreetMap tiles (labelled "Dev map"; fine for testing, not for production traffic) and place search uses an offline Bengaluru list.
+UI code only imports `@/driver/services`; each service has a mock and a shared adapter with the same interface (`authService`, `parkingService`, `availabilityService`, `bookingService`, `paymentService`, `vehicleService`, `notificationService`, `reviewService`, `placesService`). The driver app has no map: spaces show as photos, and public lots as street photos taken at each lot (see `npm run data:seed-lots`). Without a Google Maps key, place search uses Photon (OpenStreetMap) with an offline Bengaluru list as the fallback.
 
 ## Try the owner demo
 

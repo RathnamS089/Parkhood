@@ -2,7 +2,7 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { ChevronDown, Map as MapIcon, SlidersHorizontal } from "lucide-react";
+import { ChevronDown, SearchX, SlidersHorizontal } from "lucide-react";
 import { toast } from "sonner";
 import { useSession } from "@/driver/hooks/session";
 import { useAsync } from "@/driver/hooks/use-async";
@@ -13,7 +13,7 @@ import { fallbackDest, tripFromParams, tripToParams, type Trip } from "@/driver/
 import { parkingService, placesService, publicParkingService, errorMessage, vehicleService } from "@/driver/services";
 import type { SearchFilters, SortKey, VehicleType } from "@/driver/types";
 import { VEHICLE_TYPES } from "@/driver/types";
-import { FilterButton, MapScreen, PlaceSearch, TripButtons, useDesktop } from "../map-screen";
+import { FilterButton, PlaceSearch, SearchScreen, TripButtons } from "../search-screen";
 import { ParkingRow, ParkingRowSkeleton } from "../parking-card";
 import { PublicLotsSection } from "../public-lots";
 import { TimeRangeSheet } from "../trip-controls";
@@ -51,13 +51,11 @@ export function ExploreScreen() {
   const trip = useMemo(() => tripFromParams(new URLSearchParams(sp.toString())), [sp]);
   const filters = useMemo(() => filtersFromParams(new URLSearchParams(sp.toString())), [sp]);
   const sort = (sp.get("sort") as SortKey) || "recommended";
-  const view = sp.get("view") === "map" ? "map" : "list";
   const q = sp.get("q");
   const [timeOpen, setTimeOpen] = useState(false);
   const [sheet, setSheet] = useState<null | "price" | "distance" | "vehicle" | "all">(null);
   const [hover, setHover] = useState<string | null>(null);
   const [savedIds, setSavedIds] = useState<string[]>([]);
-  const desktop = useDesktop();
   const vehicles = useAsync(() => (session ? vehicleService.list() : Promise.resolve([])), [session?.user.id]);
 
   // Landing page sends ?q=…: resolve it to a place once.
@@ -77,7 +75,7 @@ export function ExploreScreen() {
     () => (dest ? parkingService.search({ destination: { name: dest.name, location: { lat: dest.lat, lng: dest.lng } }, starts_at: trip.start, ends_at: trip.end, vehicle_type: vehicleType }, filters, sort) : new Promise<never>(() => {})),
     [dest?.lat, dest?.lng, trip.start, trip.end, vehicleType, JSON.stringify(filters), sort],
   );
-  // Real public lots from OpenStreetMap: shown apart from bookable spaces, never blocking the page.
+  // Real public lots (the public_lots table, else OpenStreetMap): shown apart from bookable spaces, never blocking the page.
   const searchRadius = filters.max_distance_m ?? 1500;
   const publicLots = useAsync(
     () => (dest ? publicParkingService.near({ lat: dest.lat, lng: dest.lng }, searchRadius, 12).catch(() => null) : Promise.resolve(null)),
@@ -86,7 +84,7 @@ export function ExploreScreen() {
   useEffect(() => { if (session) parkingService.savedIds().then(setSavedIds).catch(() => {}); }, [session]);
 
   function update(next: Partial<Trip>, f: SearchFilters = filters, extra: Record<string, string> = {}) {
-    const keep: Record<string, string> = { ...filtersToParams(f), ...(sort !== "recommended" ? { sort } : {}), ...(view === "map" ? { view } : {}), ...extra };
+    const keep: Record<string, string> = { ...filtersToParams(f), ...(sort !== "recommended" ? { sort } : {}), ...extra };
     router.replace(`/explore?${tripToParams({ ...trip, dest: dest ?? fallbackDest, ...next }, keep)}`, { scroll: false });
   }
   const setFilters = (f: SearchFilters) => update({}, f);
@@ -113,16 +111,7 @@ export function ExploreScreen() {
   const items = [...(results.data?.items ?? [])].sort((a, b) => Number(a.availability === "unavailable") - Number(b.availability === "unavailable"));
   const nFree = items.filter((p) => p.availability !== "unavailable").length;
   const lots = publicLots.data?.lots ?? [];
-  const pins = [
-    // Public lots first so bookable spaces draw on top of them.
-    ...lots.map((l) => ({ id: l.id, lat: l.lat, lng: l.lng, label: "P", muted: true })),
-    ...items.map((p) => ({ id: p.id, lat: p.approx_location.lat, lng: p.approx_location.lng, label: formatINR(p.hourly_paise), status: p.availability === "unavailable" ? ("booked" as const) : ("free" as const) })),
-  ];
-  const onPinClick = (id: string) => {
-    if (!id.startsWith("osm:")) return router.push(detailHref(id));
-    setHover(id);
-    document.getElementById(`lot-${id}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
-  };
+  const tripQuery = tripToParams({ ...trip, dest: dest ?? fallbackDest });
   const detailHref = (id: string) => `/parking/${id}?${tripToParams({ ...trip, dest: dest ?? fallbackDest })}`;
   const nFilters = activeFilterCount(filters);
 
@@ -130,9 +119,7 @@ export function ExploreScreen() {
 
   return (
     <>
-      <MapScreen
-        map={{ center: dest ? { lat: dest.lat, lng: dest.lng, label: dest.name } : { lat: fallbackDest.lat, lng: fallbackDest.lng }, pins, activeId: hover, onPinClick, radiusM: searchRadius }}
-        initialSheet={view === "map" ? "peek" : "half"}
+      <SearchScreen
         search={<PlaceSearch defaultValue={dest?.name ?? ""} onSelect={(p) => update({ dest: { name: p.name, lat: p.location.lat, lng: p.location.lng } })} />}
         trip={<TripButtons start={trip.start} end={trip.end} onTime={() => setTimeOpen(true)} vehicles={vehicles.data} vehicleId={trip.vehicleId} vehicleType={trip.vehicleType} onVehicle={({ id, type }) => update({ vehicleId: id, vehicleType: type })} />}
         filters={
@@ -149,7 +136,7 @@ export function ExploreScreen() {
             <div className="min-w-0">
               <h1 className="truncate text-[22px] font-bold leading-tight tracking-[-0.02em]">{dest ? `Near ${dest.name}` : "Parking"}</h1>
               <p className="mt-0.5 text-[15px] text-muted-foreground" aria-live="polite">
-                {results.loading ? "Searching…" : `${items.length} space${items.length === 1 ? "" : "s"} · ${nFree} free for your time`}
+                {results.loading ? "Searching…" : `${items.length} space${items.length === 1 ? "" : "s"} to book · ${nFree} free for your time${lots.length ? ` · ${lots.length} public lot${lots.length === 1 ? "" : "s"}` : ""}`}
               </p>
             </div>
             <label className="relative mt-0.5 shrink-0">
@@ -163,15 +150,15 @@ export function ExploreScreen() {
           </div>
         }
       >
-        <div className={desktop ? "-mx-2 pb-4" : "px-2 pb-6"}>
+        <div className="pb-4">
           {results.error ? (
             <ErrorState message={results.error} onRetry={() => results.reload()} />
           ) : results.loading ? (
             <div>{Array.from({ length: 4 }, (_, i) => <ParkingRowSkeleton key={i} />)}</div>
           ) : items.length === 0 ? (
-            <EmptyState icon={<MapIcon />} title="No ParkFee spaces here for this time" description={lots.length ? "Try another time or fewer filters, or use one of the public lots below." : "Try another time, a wider distance or fewer filters."} action={nFilters ? <Button variant="secondary" onClick={() => setFilters({})}>Clear filters</Button> : <Button variant="secondary" onClick={() => setTimeOpen(true)}>Change time</Button>} />
+            <EmptyState icon={<SearchX />} title="No ParkFee spaces here for this time" description={lots.length ? "Try another time or fewer filters, or use one of the public lots below." : "Try another time, a wider distance or fewer filters."} action={nFilters ? <Button variant="secondary" onClick={() => setFilters({})}>Clear filters</Button> : <Button variant="secondary" onClick={() => setTimeOpen(true)}>Change time</Button>} />
           ) : (
-            <motion.ul layout>
+            <motion.ul layout className="-mx-2">
               <AnimatePresence initial={false}>
                 {items.map((p) => (
                   <motion.li key={p.id} layout initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}>
@@ -181,9 +168,9 @@ export function ExploreScreen() {
               </AnimatePresence>
             </motion.ul>
           )}
-          {!results.loading && <PublicLotsSection data={publicLots.data ?? null} activeId={hover} onHover={setHover} />}
+          <PublicLotsSection data={publicLots.data ?? null} loading={publicLots.loading} query={tripQuery} />
         </div>
-      </MapScreen>
+      </SearchScreen>
 
       <TimeRangeSheet open={timeOpen} onOpenChange={setTimeOpen} start={trip.start} end={trip.end} onApply={(s, e) => update({ start: s, end: e })} />
       <Sheet open={sheet === "price"} onOpenChange={(o) => !o && setSheet(null)} title="Maximum price per hour">

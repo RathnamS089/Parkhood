@@ -42,14 +42,25 @@ export interface PublicLot {
   opening_hours: string | null;
   /** Set by lotsNear(). */
   distance_m?: number;
-  /** Closest Mapillary street photo, when the lots come from the database and one was found. */
-  photo?: LotPhoto | null;
+  /**
+   * Street photos taken at the lot, best first (closest to it and facing it).
+   * Only lots from the database have them; empty when none was found.
+   */
+  photos: LotPhoto[];
 }
 
 export interface LotPhoto {
-  /** Mapillary image id. The picture itself is served by /api/public-parking/photo/:id. */
+  /** Mapillary image id, for the credit link. */
   id: string;
+  /** The picture: a copy in Supabase Storage, or /api/public-parking/photo/:id for lots seeded before copies were kept. */
+  url: string;
   creator: string | null;
+  /** When it was taken (ISO), if known. */
+  captured_at?: string | null;
+  /** Compass direction the camera faced, degrees from north. */
+  heading?: number | null;
+  /** Metres from the camera to the lot. */
+  distance_m?: number | null;
 }
 
 /** Tags kept in the snapshot file; everything else is dropped to keep it small. */
@@ -101,6 +112,7 @@ export function toPublicLot(e: OsmElement): PublicLot | null {
     capacity: Number.isFinite(capacity) && capacity > 0 ? capacity : null,
     operator: t.operator || null,
     opening_hours: t.opening_hours || null,
+    photos: [],
   };
 }
 
@@ -114,7 +126,7 @@ export function toPublicLots(elements: OsmElement[]): PublicLot[] {
   return out;
 }
 
-function haversine(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
+export function haversine(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
   const R = 6371000, r = (x: number) => (x * Math.PI) / 180;
   const h = Math.sin(r(b.lat - a.lat) / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(r(b.lng - a.lng) / 2) ** 2;
   return 2 * R * Math.asin(Math.sqrt(h));
@@ -132,6 +144,17 @@ export function lotsNear(lots: PublicLot[], at: { lat: number; lng: number }, ra
 /** Directions in Google Maps by coordinates (works on phones without a key). */
 export function directionsUrl(l: { lat: number; lng: number }) {
   return `https://www.google.com/maps/dir/?api=1&destination=${l.lat.toFixed(6)},${l.lng.toFixed(6)}`;
+}
+
+/** URL-safe form of a lot id for /lots/[slug]: "osm:way/123" -> "way-123". */
+export function lotSlug(id: string) {
+  return id.replace(/^osm:/, "").replace("/", "-");
+}
+
+/** Back from a slug to the lot id, or null when it isn't one. */
+export function lotIdFromSlug(slug: string): string | null {
+  const m = /^(node|way|relation)-([0-9]{1,15})$/.exec(slug);
+  return m ? `osm:${m[1]}/${m[2]}` : null;
 }
 
 export function lotLabel(l: PublicLot) {

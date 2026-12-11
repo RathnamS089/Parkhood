@@ -1,7 +1,7 @@
 import "server-only";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import snapshot from "@/content/osm-parking.json";
-import { OVERPASS_URL, lotsNear, overpassQuery, toPublicLots, type OsmElement, type PublicLot } from "./osm-parking";
+import { OVERPASS_URL, haversine, lotsNear, overpassQuery, toPublicLots, type OsmElement, type PublicLot } from "./osm-parking";
 import { fromLotRow, type PublicLotRow } from "./public-lots";
 
 export type LotsSource = "database" | "snapshot" | "live" | "unavailable";
@@ -15,6 +15,28 @@ function lotsDb(): SupabaseClient | null {
   return db;
 }
 
+/** Supabase project URL, for the Storage links of lot photos. */
+const photoBase = () => process.env.NEXT_PUBLIC_SUPABASE_URL ?? null;
+
+const LOT_COLUMNS = "id,name,vehicle,layout,access,fee,capacity,operator,opening_hours,lat,lng,photo_id,photo_creator,photos";
+
+/**
+ * One lot by id with its photos, for the lot page: the table first, then the
+ * snapshot. `from` (the driver's destination) adds the distance.
+ */
+export async function publicLotById(id: string, from?: { lat: number; lng: number } | null, client: SupabaseClient | null = lotsDb()): Promise<PublicLot | null> {
+  let lot: PublicLot | null = null;
+  if (client) {
+    try {
+      const { data, error } = await client.from("public_lots").select(LOT_COLUMNS).eq("id", id).maybeSingle();
+      if (!error && data) lot = fromLotRow(data as unknown as PublicLotRow, photoBase());
+    } catch { /* fall through to the snapshot */ }
+  }
+  lot ??= snapshotPublicLots().find((l) => l.id === id) ?? null;
+  if (lot && from) lot = { ...lot, distance_m: Math.round(haversine(from, lot)) };
+  return lot;
+}
+
 /**
  * Lots from the public_lots table (filled by scripts/seed-public-lots.mjs).
  * null when Supabase isn't set up, the table is missing or empty, so the
@@ -25,7 +47,7 @@ export async function databaseLotsNear(at: { lat: number; lng: number }, radiusM
   try {
     const { data, error } = await client.rpc("public_lots_near", { p_lat: at.lat, p_lng: at.lng, p_radius_m: radiusM, p_limit: limit });
     if (error || !Array.isArray(data)) return null;
-    if (data.length) return (data as PublicLotRow[]).map(fromLotRow);
+    if (data.length) return (data as PublicLotRow[]).map((r) => fromLotRow(r, photoBase()));
     // Nothing nearby: only trust that if the table has been seeded at all.
     const { count } = await client.from("public_lots").select("id", { count: "exact", head: true });
     return count ? [] : null;

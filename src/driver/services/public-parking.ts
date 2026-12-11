@@ -13,7 +13,22 @@ export interface PublicLotsResponse {
   attribution: { text: string; url: string };
 }
 
+export interface PublicLotResponse {
+  lot: PublicLot;
+  attribution: { text: string; url: string };
+}
+
 export const publicParkingService = {
+  /** One lot with its photos. `from` (the destination) adds the distance. Null when there's no such lot. */
+  async get(slug: string, from?: LatLng | null): Promise<PublicLotResponse | null> {
+    const qs = new URLSearchParams({ slug });
+    if (from) { qs.set("lat", from.lat.toFixed(5)); qs.set("lng", from.lng.toFixed(5)); }
+    const res = await fetch(`/api/public-parking/lot?${qs}`, { headers: { Accept: "application/json" } });
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error(`Couldn't load this parking lot (${res.status})`);
+    return ((await res.json()) as { data: PublicLotResponse }).data;
+  },
+
   async near(at: LatLng, radiusM = 1500, limit = 20): Promise<PublicLotsResponse> {
     const qs = new URLSearchParams({ lat: at.lat.toFixed(5), lng: at.lng.toFixed(5), radius_m: String(Math.round(Math.min(Math.max(radiusM, 100), 5000))), limit: String(limit) });
     const res = await fetch(`/api/public-parking?${qs}`, { headers: { Accept: "application/json" } });

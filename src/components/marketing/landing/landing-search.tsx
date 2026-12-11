@@ -2,7 +2,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { defaultTrip, tripToParams } from "@/driver/lib/trip";
-import { PlaceSearch } from "@/components/driver/map-screen";
+import { PlaceSearch } from "@/components/driver/search-screen";
 import { Button } from "@/components/driver/ui";
 
 /** The hero's search: pick a place and go straight to the spaces near it, or type and press the button. */

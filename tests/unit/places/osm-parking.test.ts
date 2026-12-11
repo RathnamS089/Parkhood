@@ -20,7 +20,7 @@ describe("toPublicLot", () => {
   it("reads name, fee, access, layout and capacity from OSM tags", () => {
     expect(toPublicLot(elements[0])).toEqual({
       id: "osm:node/1", name: "Test Mall Parking", lat: 12.9001, lng: 77.6001, vehicle: "car", layout: "multi_storey",
-      access: "customers", fee: "paid", capacity: 300, operator: null, opening_hours: null,
+      access: "customers", fee: "paid", capacity: 300, operator: null, opening_hours: null, photos: [],
     });
     expect(toPublicLot(elements[1])).toMatchObject({ id: "osm:way/2", lat: 12.905, lng: 77.6, fee: "free", layout: "surface", access: "public", name: null });
     expect(toPublicLot(elements[3])).toMatchObject({ vehicle: "two_wheeler", capacity: null, fee: "unknown" });

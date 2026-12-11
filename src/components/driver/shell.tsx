@@ -15,7 +15,7 @@ import { AppLogo } from "./brand";
 import { MockBadge, buttonVariants } from "./ui";
 
 export const DRIVER_TABS = [
-  { href: "/", label: "Find parking", short: "Explore", Icon: Search, match: (p: string) => p === "/" || ["/explore", "/parking", "/checkout"].some((x) => p.startsWith(x)) },
+  { href: "/", label: "Find parking", short: "Explore", Icon: Search, match: (p: string) => p === "/" || ["/explore", "/parking", "/lots", "/checkout"].some((x) => p.startsWith(x)) },
   { href: "/bookings", label: "Bookings", short: "Bookings", Icon: CalendarDays, match: (p: string) => p.startsWith("/bookings") },
   { href: "/saved", label: "Saved", short: "Saved", Icon: Bookmark, match: (p: string) => p.startsWith("/saved") },
   { href: "/rewards", label: "Rewards", short: "Rewards", Icon: Gift, match: (p: string) => p.startsWith("/rewards") },
@@ -24,8 +24,8 @@ export const DRIVER_TABS = [
 
 /** Flow screens (details, booking, checkout, active parking) use a sticky action bar instead of the tab bar. */
 export const isFlowRoute = (p: string) => /^\/(parking\/|checkout|bookings\/[^/]+)/.test(p);
-/** Map-first screens fill the window under the top bar. */
-export const isMapRoute = (p: string) => p === "/" || p.startsWith("/explore");
+/** Search screens (home and results). */
+export const isSearchRoute = (p: string) => p === "/" || p.startsWith("/explore");
 
 function useLiveCounts(pathname: string, signedIn: boolean) {
   const [unread, setUnread] = useState(0);
@@ -109,17 +109,17 @@ export function DriverShell({ children }: { children: React.ReactNode }) {
   const { session } = useSession();
   const { unread, current } = useLiveCounts(pathname, Boolean(session));
   const flow = isFlowRoute(pathname);
-  const mapRoute = isMapRoute(pathname);
+  const searchRoute = isSearchRoute(pathname);
   const initial = session?.user.full_name?.[0]?.toUpperCase() ?? "?";
 
   return (
     <div className="pf-app isolate flex min-h-dvh flex-col">
-      <TopBar pathname={pathname} signedIn={Boolean(session)} unread={unread} initial={initial} wide={mapRoute} admin={Boolean(session?.user.roles?.includes("admin"))} />
+      <TopBar pathname={pathname} signedIn={Boolean(session)} unread={unread} initial={initial} wide={false} admin={Boolean(session?.user.roles?.includes("admin"))} />
 
-      <main id="main" className={cn("flex-1", mapRoute ? "" : flow ? "pb-28" : "pb-28 md:pb-12")}>{children}</main>
+      <main id="main" className={cn("flex-1", flow ? "pb-28" : "pb-28 md:pb-12")}>{children}</main>
 
-      {/* Active parking shortcut (map screens show it in their panel) */}
-      {current && !mapRoute && !pathname.startsWith(`/bookings/${current.id}`) && <ActivePill booking={current} raised={!flow} />}
+      {/* Active parking shortcut (search screens show it in their list) */}
+      {current && !searchRoute && !pathname.startsWith(`/bookings/${current.id}`) && <ActivePill booking={current} raised={!flow} />}
 
       {/* Phone tab bar */}
       {!flow && (
