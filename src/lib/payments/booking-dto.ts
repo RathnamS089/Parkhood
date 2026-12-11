@@ -31,6 +31,11 @@ export interface DriverBookingRow {
   extensions: Booking["extensions"];
   reviewed: boolean;
   payment: { provider: string; payment_id: string | null; method: string | null } | null;
+  /** Owner's terms version the driver accepted (migration 000013). */
+  terms_version?: string | null;
+  /** Overstay recorded at check-out (migration 000013). */
+  overstay_minutes?: number;
+  overstay_paise?: number;
   created_at: string;
 }
 
@@ -56,6 +61,12 @@ function photo(supabaseUrl: string, path: string | null, kind: Photo["kind"], al
   return { id: path, url: `${supabaseUrl}/storage/v1/object/public/listing-photos/${path.split("/").map(encodeURIComponent).join("/")}`, alt, kind };
 }
 
+/** Charges added at check-out; same label as the mock adapter. */
+export function overstayCharges(row: Pick<DriverBookingRow, "overstay_minutes" | "overstay_paise">): Booking["additional_charges"] {
+  if (!row.overstay_paise) return [];
+  return [{ label: `Overstay ${row.overstay_minutes ?? 0} min (after ${RULES.overstayGraceMinutes} min grace)`, paise: row.overstay_paise }];
+}
+
 export function toDriverBooking(row: DriverBookingRow, opts: { supabaseUrl: string; razorpayKeyId?: string | null; now?: number }): Booking {
   const now = opts.now ?? Date.now();
   const policy = POLICIES[(row.cancellation_policy as CancellationPolicyKey) in POLICIES ? (row.cancellation_policy as CancellationPolicyKey) : "moderate"];
@@ -79,7 +90,7 @@ export function toDriverBooking(row: DriverBookingRow, opts: { supabaseUrl: stri
     starts_at: row.starts_at, ends_at: row.ends_at, checked_in_at: row.checked_in_at, checked_out_at: row.checked_out_at,
     hold_expires_at: row.hold_expires_at,
     parking_fee_paise: row.parking_fee_paise, platform_fee_paise: row.platform_fee_paise, tax_paise: row.tax_paise, total_paise: row.total_paise,
-    additional_charges: [],
+    additional_charges: overstayCharges(row),
     refund_paise: row.refund_paise,
     cancellation_policy: policy,
     access_method: row.access_method,
@@ -94,7 +105,7 @@ export function toDriverBooking(row: DriverBookingRow, opts: { supabaseUrl: stri
     reviewed: row.reviewed,
     check_in_deadline: new Date(Date.parse(row.starts_at) + RULES.noShowGraceMinutes * 60_000).toISOString(),
     driver_details: null,
-    terms_version: null,
+    terms_version: row.terms_version ?? null,
     payment: row.payment ? {
       provider: row.payment.provider === "razorpay" ? "razorpay" : "mock", payment_id: row.payment.payment_id, method: row.payment.method,
       test_mode: row.payment.provider !== "razorpay" || keyMode(opts.razorpayKeyId) === "test",
