@@ -1,5 +1,9 @@
 import { expect, test } from "@playwright/test";
-import { signInDemo, watchErrors } from "./helpers";
+import { resetRush, signInDemo, watchErrors } from "./helpers";
+
+test.beforeEach(async ({ request }) => {
+  await resetRush(request);
+});
 
 /**
  * The wireframe's main path: home → search results → details → availability

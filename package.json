@@ -14,7 +14,8 @@
     "test": "vitest run",
     "test:db": "./scripts/db-test-reset.sh && vitest run tests/db",
     "test:e2e": "playwright test --trace off",
-    "test:unit": "vitest run tests/unit tests/components"
+    "test:unit": "vitest run tests/unit tests/components",
+    "demo:flood": "node scripts/rush-flood.mjs"
   },
   "dependencies": {
     "@deck.gl/core": "9.4.2",

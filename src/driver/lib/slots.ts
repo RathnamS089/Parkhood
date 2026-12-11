@@ -1,3 +1,4 @@
+import type { LiveSlotState } from "@/lib/rush/types";
 import type { Slot } from "@/driver/types";
 
 export type SlotView = Slot["state"] | "selected";
@@ -20,13 +21,14 @@ export function tapSlot(slots: Slot[], current: Selection | null, idx: number): 
   const slot = slots[idx];
   if (!slot) return { selection: current, error: null };
   if (slot.state === "booked") return { selection: current, error: "That slot is already booked." };
+  if (slot.state === "held") return { selection: current, error: "Someone is paying for that time right now. It comes back if they don't finish." };
   if (slot.state === "unavailable") return { selection: current, error: "The space isn't available then." };
   if (!current || current.start !== current.end) return { selection: { start: idx, end: idx }, error: null };
   if (idx === current.start) return { selection: null, error: null };
   const a = Math.min(current.start, idx), b = Math.max(current.start, idx);
   const blocked = firstBlocked(slots, a, b);
   if (blocked !== -1) {
-    return { selection: current, error: slots[blocked].state === "booked" ? "Your time can't run through someone else's booking." : "Your time can't run through hours when the space is closed." };
+    return { selection: current, error: blockedReason(slots[blocked].state, "Your time can't run through someone else's booking.", "Your time can't run through hours when the space is closed.") };
   }
   return { selection: { start: a, end: b }, error: null };
 }
@@ -56,11 +58,30 @@ export function selectionFromTimes(slots: Slot[], startsAt: string, endsAt: stri
   if (minutes < limits.min) return { selection: null, error: `Minimum stay is ${limits.min / 60} h.` };
   if (minutes > limits.max) return { selection: null, error: `Maximum stay is ${limits.max / 60} h.` };
   const blocked = firstBlocked(slots, a, b);
-  if (blocked !== -1) return { selection: null, error: slots[blocked].state === "booked" ? "Part of that time is already booked." : "The space is closed for part of that time." };
+  if (blocked !== -1) return { selection: null, error: blockedReason(slots[blocked].state, "Part of that time is already booked.", "The space is closed for part of that time.") };
   return { selection: { start: a, end: b }, error: null };
 }
 
 export function viewState(slots: Slot[], sel: Selection | null, i: number): SlotView {
   if (sel && i >= sel.start && i <= sel.end) return "selected";
   return slots[i].state;
+}
+
+function blockedReason(state: Slot["state"], booked: string, closed: string) {
+  return state === "held" ? "Someone is paying for part of that time right now." : state === "booked" ? booked : closed;
+}
+
+/**
+ * Overlay live holds and bookings from the rush line on the day's slots.
+ * Closed time stays closed; the driver's own hold (`mine`) is left as it was.
+ */
+export function mergeLive(slots: Slot[], live: LiveSlotState[] | null | undefined, mine: number[] = []): Slot[] {
+  if (!live) return slots;
+  const own = new Set(mine);
+  return slots.map((s, i) => {
+    const l = live[i];
+    if (!l || l === "free" || own.has(i) || s.state === "unavailable") return s;
+    if (l === "booked") return s.state === "booked" ? s : { ...s, state: "booked" };
+    return s.state === "available" ? { ...s, state: "held" } : s;
+  });
 }

@@ -224,7 +224,8 @@ export interface ParkingDetails extends ParkingSummary {
   site: SiteInfo;
 }
 
-export type SlotState = "available" | "unavailable" | "booked";
+/** `held`: another driver is paying for it right now (live, from the rush line); it frees up if they don't pay. */
+export type SlotState = "available" | "unavailable" | "booked" | "held";
 export interface Slot { starts_at: ISODateTime; ends_at: ISODateTime; state: SlotState }
 export interface DayAvailability {
   parking_id: UUID;

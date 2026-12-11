@@ -45,6 +45,8 @@ export interface MockBooking {
   /** ParkFee cash used, and the part of a refund that went back as ParkFee cash. */
   cashback_used_paise?: number;
   cashback_returned_paise?: number;
+  /** The rush server's hold behind this booking's payment hold (instant-book spaces). */
+  rush_hold_id?: string | null;
 }
 
 export interface MockWaitlist {

@@ -8,12 +8,14 @@ import { toast } from "sonner";
 import { RULES } from "@/driver/config";
 import { useSession } from "@/driver/hooks/session";
 import { useAsync } from "@/driver/hooks/use-async";
+import { useRush } from "@/driver/hooks/use-rush";
 import { VEHICLE_LABEL } from "@/driver/lib/labels";
 import { buildQuote, formatINR } from "@/driver/lib/money";
-import { selectionFromTimes, selectionTimes, tapSlot, type Selection } from "@/driver/lib/slots";
+import { firstBlocked, mergeLive, selectionFromTimes, selectionTimes, tapSlot, type Selection } from "@/driver/lib/slots";
 import { addDays, fmtTime, formatMinutes, fromIST, istParts, relativeDay } from "@/driver/lib/time";
 import { tripFromParams, tripToParams } from "@/driver/lib/trip";
-import { availabilityService, errorMessage, parkingService, vehicleService, waitlistService } from "@/driver/services";
+import { availabilityService, bookingService, errorMessage, parkingService, vehicleService, waitlistService } from "@/driver/services";
+import { rushDetails } from "@/driver/services/rush";
 import type { Quote } from "@/driver/types";
 import { cn } from "@/lib/utils";
 import { AppHeader } from "../shell";
@@ -21,6 +23,7 @@ import { BookingSteps } from "./book-details";
 import { DayCalendar, Timeline, TimelineLegend } from "../timeline";
 import { VehicleChips } from "../trip-controls";
 import { AnimatedINR, Button, Card, ErrorState, Select, Skeleton, StickyBar } from "../ui";
+import { LiveBadge, TurnBar, WaitingRoom } from "../rush";
 import { maskPlate } from "@/lib/plates";
 
 type View = "calendar" | "timeline";
@@ -40,13 +43,20 @@ export function AvailabilityScreen({ id }: { id: string }) {
   const [view, setView] = useState<View>("calendar");
   const [queue, setQueue] = useState<Selection | null>(null);
   const [joining, setJoining] = useState(false);
+  const [holding, setHolding] = useState(false);
+  const [firstPosition, setFirstPosition] = useState<number | null>(null);
   const terms = sp.get("terms");
 
   const parking = useAsync(() => parkingService.get(id), [id]);
   const day = useAsync(() => availabilityService.day(id, date), [id, date]);
   const vehicles = useAsync(() => (session ? vehicleService.list() : Promise.resolve([])), [session?.user.id]);
-  const slots = day.data?.slots ?? [];
   const p = parking.data;
+  // Instant-book time sells first come, first served: join the line for this
+  // space and day, and overlay other drivers' live holds and bookings.
+  const rush = useRush(id, date, Boolean(p?.instant_book));
+  const slots = useMemo(() => mergeLive(day.data?.slots ?? [], rush.live, rush.mine), [day.data, rush.live, rush.mine]);
+  const waiting = rush.on && rush.ticket?.state === "waiting";
+  const turnOver = rush.on && (rush.ticket?.state === "expired" || rush.ticket?.state === "left");
   const limits = { min: p?.min_minutes ?? 60, max: p?.max_minutes ?? 1440 };
 
   // Pre-select the trip's times when they fall on this day and are free.
@@ -64,6 +74,22 @@ export function AvailabilityScreen({ id }: { id: string }) {
       setVehicle({ id: v.id, type: v.type });
     }
   }, [vehicles.data, vehicle.id]);
+
+  // Someone else just held or booked part of the selection: say so instead of failing at checkout.
+  // Not while waiting in line: the calendar is hidden then, so this runs when the driver's turn starts.
+  useEffect(() => {
+    if (!sel || !slots.length || waiting) return;
+    const b = firstBlocked(slots, sel.start, sel.end);
+    if (b === -1) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reacts to live slot updates from other drivers
+    setSel(null);
+    setHint(`${fmtTime(slots[b].starts_at)} was just ${slots[b].state === "held" ? "put on hold" : "booked"} by another driver. Pick another time.`);
+  }, [slots, waiting]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- remembers where the driver joined the line, for the progress bar
+    if (waiting && rush.ticket?.position && firstPosition == null) setFirstPosition(rush.ticket.position);
+    else if (!waiting && firstPosition != null) setFirstPosition(null);
+  }, [waiting, rush.ticket, firstPosition]);
 
   const times = sel && slots.length ? selectionTimes(slots, sel) : null;
   const minutes = times ? (Date.parse(times.ends_at) - Date.parse(times.starts_at)) / 60_000 : 0;
@@ -124,14 +150,27 @@ export function AvailabilityScreen({ id }: { id: string }) {
     if (r.selection) { setSel(r.selection); setHint(null); } else setHint(r.error);
   }
 
-  function next() {
+  async function next() {
     if (!times) return;
     // Booking details (licence, ID, fit, owner's terms) come first; they return here with the time kept.
     if (!terms) {
       const back = `/parking/${id}/book?${bookParams()}`;
       return router.push(session ? back : `/login?next=${encodeURIComponent(back)}`);
     }
-    router.push(`/checkout?${bookParams({ parking: id, terms })}`);
+    if (!p?.instant_book || !vehicle.id) return router.push(`/checkout?${bookParams({ parking: id, terms })}`);
+    // Like a cinema seat: the time is held for you (others see it as "on hold") while you pay.
+    setHolding(true);
+    try {
+      const key = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
+      const b = await bookingService.create({ parking_id: id, vehicle_id: vehicle.id, starts_at: times.starts_at, ends_at: times.ends_at, terms_version: terms, rush_ticket_id: rush.ticket?.id ?? null }, key);
+      router.push(`/checkout?booking=${b.id}`);
+    } catch (e) {
+      const d = rushDetails(e);
+      if (d.code === "taken" || (e as { code?: string }).code === "conflict") { setSel(null); setHint(errorMessage(e)); }
+      else if (d.code === "queue") { toast(errorMessage(e)); rush.rejoin(); }
+      else toast.error(errorMessage(e));
+      setHolding(false);
+    }
   }
 
   const openStarts = slots.filter((s) => s.state === "available");
@@ -143,6 +182,7 @@ export function AvailabilityScreen({ id }: { id: string }) {
       <AppHeader title="Choose your time" subtitle={p?.title} back={`/parking/${id}?${tripToParams(trip)}`} />
       <div className="mx-auto max-w-3xl space-y-5 px-4 pt-4 md:px-6">
         {terms && <BookingSteps step={2} />}
+        {rush.on && <TurnBar room={rush} onRejoin={rush.rejoin} />}
         {/* Date selector */}
         <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4" role="radiogroup" aria-label="Date">
           {Array.from({ length: RULES.maxAdvanceDays }, (_, i) => addDays(today, i)).map((d) => (
@@ -155,14 +195,19 @@ export function AvailabilityScreen({ id }: { id: string }) {
 
         <Card className="space-y-4 p-4">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="flex items-center gap-2 font-semibold"><CalendarDays className="size-4 text-accent-text" />{relativeDay(date)}</h2>
+            <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+              <h2 className="flex items-center gap-2 font-semibold"><CalendarDays className="size-4 text-accent-text" />{relativeDay(date)}</h2>
+              <LiveBadge room={rush} />
+            </div>
             <div className="flex rounded-full bg-muted p-0.5 text-xs font-medium" role="radiogroup" aria-label="Availability view">
               {([["calendar", "Calendar", CalendarDays], ["timeline", "Timeline", GanttChart]] as const).map(([k, label, Icon]) => (
                 <button key={k} type="button" role="radio" aria-checked={view === k} onClick={() => setView(k)} className={cn("flex items-center gap-1 rounded-full px-3 py-1", view === k ? "bg-card shadow-sm" : "text-muted-foreground")}><Icon className="size-3.5" />{label}</button>
               ))}
             </div>
           </div>
-          {day.error ? <ErrorState message={day.error} onRetry={() => day.reload()} /> : day.loading ? <Skeleton className="h-20" /> : view === "calendar" ? (
+          {waiting && rush.ticket ? (
+            <WaitingRoom ticket={rush.ticket} dayLabel={["Today", "Tomorrow"].includes(relativeDay(date)) ? relativeDay(date).toLowerCase() : `on ${relativeDay(date)}`} firstPosition={firstPosition ?? rush.ticket.position ?? 1} onLeave={() => void rush.leave()} />
+          ) : day.error ? <ErrorState message={day.error} onRetry={() => day.reload()} /> : day.loading ? <Skeleton className="h-20" /> : view === "calendar" ? (
             <DayCalendar slots={slots} selection={sel} onTap={onTap} eventTitle={p ? `Parking · ${p.title}` : undefined} eventDetail={shown ? formatINR(shown.total_paise) : undefined} />
           ) : (
             <Timeline slots={slots} selection={sel} onTap={onTap} scrollToIndex={sel?.start ?? slots.findIndex((s) => s.state === "available")} />
@@ -177,9 +222,9 @@ export function AvailabilityScreen({ id }: { id: string }) {
               <Button size="sm" variant="outline" loading={joining} onClick={joinQueue}><Hourglass />Join waiting queue</Button>
             </div>
           )}
-          <TimelineLegend className="sm:hidden" />
+          {!waiting && <TimelineLegend className={rush.on ? "" : "sm:hidden"} live={rush.on} />}
           {hint && <motion.p key={hint} initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><AlertCircle className="size-4 shrink-0" />{hint}</motion.p>}
-          <div className="grid grid-cols-2 gap-3">
+          <div className={cn("grid grid-cols-2 gap-3", waiting && "hidden")}>
             <label className="space-y-1.5"><span className="text-sm font-medium">Start time</span>
               <Select value={startIso} onChange={(e) => { const s = e.target.value; const dur = Math.max(minutes, limits.min) * 60_000; onTimes(s, new Date(Date.parse(s) + dur).toISOString()); }} disabled={!openStarts.length}>
                 {!openStarts.length && <option value="">No free time</option>}
@@ -222,11 +267,11 @@ export function AvailabilityScreen({ id }: { id: string }) {
           {times ? (
             <>
               <p className="truncate font-semibold">{fmtTime(times.starts_at)} – {fmtTime(times.ends_at)} · {formatMinutes(minutes)}</p>
-              <p className="text-sm text-muted-foreground">{shown ? <AnimatedINR paise={shown.total_paise} format={formatINR} /> : "…"} total{tooShort ? ` · min ${limits.min / 60} h` : tooLong ? ` · max ${limits.max / 60} h` : ""}</p>
+              <p className="text-sm text-muted-foreground">{waiting ? "You're in line. Continue unlocks on your turn." : <>{shown ? <AnimatedINR paise={shown.total_paise} format={formatINR} /> : "…"} total{tooShort ? ` · min ${limits.min / 60} h` : tooLong ? ` · max ${limits.max / 60} h` : ""}</>}</p>
             </>
-          ) : <p className="text-sm text-muted-foreground">Tap a start and end on the timeline</p>}
+          ) : <p className="text-sm text-muted-foreground">{waiting ? "You're in line. Your turn starts on its own." : "Tap a start and end on the timeline"}</p>}
         </div>
-        <Button size="lg" disabled={!times || tooShort || tooLong || !vehicleOk || !!quoteErr} onClick={next}>{terms ? "Continue" : "Next: booking details"}</Button>
+        <Button size="lg" loading={holding} disabled={!times || tooShort || tooLong || !vehicleOk || !!quoteErr || waiting || turnOver} onClick={() => void next()}>{terms ? "Continue" : "Next: booking details"}</Button>
       </StickyBar>
     </div>
   );

@@ -1,0 +1,12 @@
+import { rushRuntime } from "@/lib/rush/server";
+import { body, err, holdError, isShared, ok, who } from "@/lib/rush/http";
+
+/** MOCK backend: give the held time back (driver pressed back or changed the time). */
+export async function POST(req: Request, ctx: RouteContext<"/api/rush/holds/[id]/release">) {
+  if (isShared) return err(404, "Not found");
+  const { id } = await ctx.params;
+  const w = await who(req, (await body(req)).client_id);
+  if (!w.ok) return w.response;
+  const r = rushRuntime().engine.release(id, w.userId);
+  return r.ok ? ok({ hold: r.hold, ticket: r.ticket }) : holdError(r);
+}
