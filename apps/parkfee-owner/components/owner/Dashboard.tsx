@@ -1,31 +1,46 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowDownRight, ArrowRight, ArrowUpRight, CalendarDays, CarFront, ChartNoAxesCombined, ChevronDown, CircleParking, Clock3, IndianRupee, MapPin, Plus, Settings2 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { ArrowDownRight, ArrowRight, ArrowUpRight, CalendarDays, ChevronDown, CircleParking, KeyRound, MapPin, Plus } from "lucide-react";
+import { useState } from "react";
 import {
-  atLocal, chartDays, dateOffset, entriesBetween, displayPlate, formatDate, formatTime, localDate,
-  money, monthOffset, overlaps, totalNet, type Listing, type Workspace,
+  atLocal, canAct, chartDays, checkInWindow, dateOffset, entriesBetween, displayPlate, formatDate, formatTime, localDate,
+  money, monthOffset, overlaps, totalNet, zone, type Booking, type Listing, type Workspace,
 } from "../../lib/owner/domain";
-import { parkingService } from "../../lib/owner/services";
-import { Avatar, BookingBadge, ButtonLink, DateStamp, EmptyState, ListingBadge, PageTitle, PhotoView, RevenueChart, SectionTitle, Toggle, VehicleLine } from "./ui";
+import { bookingService, parkingService } from "../../lib/owner/services";
+import { Avatar, Button, ButtonLink, DateStamp, EarningsChart, EmptyState, ListingBadge, PageTitle, PhotoView, SectionTitle, Toggle, VehicleLine } from "./ui";
 
 export type Run = (action: () => Promise<unknown>, message?: string) => Promise<boolean>;
 
-function Metric({ icon, tone, label, value, note, href }: { icon: ReactNode; tone?: string; label: string; value: ReactNode; note: ReactNode; href: string }) {
-  return <Link className="card metric" href={href}>
-    <span className={"icon-tile " + (tone ?? "")}>{icon}</span><ArrowUpRight className="metric-arrow" size={15} />
-    <span className="metric-label">{label}</span><strong className="metric-value">{value}</strong><span className="metric-note">{note}</span>
-  </Link>;
+function greetingFor(now: number) {
+  const hour = Number(new Intl.DateTimeFormat("en-GB", { hour: "numeric", hourCycle: "h23", timeZone: zone }).format(now));
+  return hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
+}
+
+function arrivesIn(startsAt: string, now: number) {
+  const minutes = Math.round((Date.parse(startsAt) - now) / 60_000);
+  if (minutes < 0) return minutes > -60 ? -minutes + " min late" : "";
+  if (minutes === 0) return "due now";
+  return minutes < 60 ? "in " + minutes + " min" : "";
+}
+
+function dayLabel(value: string, today: string) {
+  const day = localDate(value);
+  return day === today ? "Today" : day === dateOffset(today, 1) ? "Tomorrow" : formatDate(value, { weekday: "short", day: "numeric", month: "short" });
+}
+
+function relativeDay(value: string, today: string) {
+  const label = dayLabel(value, today);
+  return label === "Today" || label === "Tomorrow" ? label.toLowerCase() : "on " + label;
 }
 
 export function Dashboard({ data, run, busy }: { data: Workspace; run: Run; busy: boolean }) {
   const [filter, setFilter] = useState("all");
   const [range, setRange] = useState("month");
+  const [declining, setDeclining] = useState<string>();
   const listings = data.listings.filter(listing => listing.status !== "archived");
   const selected = listings.find(item => item.id === filter);
   const spaces = selected ? [selected] : listings;
-  const featured = selected ?? listings[0];
   const visible = new Set(spaces.map(item => item.id));
   const bookings = data.bookings.filter(item => visible.has(item.listingId));
   const entries = data.entries.filter(item => visible.has(item.listingId));
@@ -41,94 +56,114 @@ export function Dashboard({ data, run, busy }: { data: Workspace; run: Run; busy
   const occupied = bookings.filter(item => item.status === "active");
   const today = bookings.filter(item => !["cancelled", "expired", "no_show"].includes(item.status) &&
     overlaps(item.startsAt, item.endsAt, atLocal(day), atLocal(dateOffset(day, 1))));
-  const next = bookings.filter(item => item.status === "confirmed" && Date.parse(item.startsAt) >= now)
+  // A confirmed booking stays "next" until its check-in window closes, so a late driver can still be checked in from here.
+  const next = bookings.filter(item => item.status === "confirmed" && checkInWindow(item).closesAt > now)
     .sort((a, b) => a.startsAt.localeCompare(b.startsAt))[0];
-  const pending = bookings.filter(item => item.status === "pending_approval").length;
+  const laterToday = today.filter(item => item.status === "confirmed" && Date.parse(item.startsAt) > now)
+    .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+  const pending = bookings.filter(item => item.status === "pending_approval").sort((a, b) => a.startsAt.localeCompare(b.startsAt));
   const bays = spaces.reduce((sum, item) => sum + item.capacity, 0);
-  const live = spaces.filter(item => item.status === "live" && !item.availability.vacation);
   const chartFrom = range === "week" ? dateOffset(day, -6) : range === "prior" ? priorMonth : month;
   const chartTo = range === "prior" ? dateOffset(month, -1) : day;
   const chartValue = range === "month" ? periodTotal : range === "prior" ? lastMonth : totalNet(entriesBetween(entries, chartFrom, chartTo));
-  const greeting = data.owner.name.trim().split(/\s+/)[0] || "there";
+  const firstName = data.owner.name.trim().split(/\s+/)[0] || "there";
+  const nextSpace = next && listings.find(item => item.id === next.listingId);
+  const checkInOpen = next && canAct(next, "check_in", now);
 
   return <>
-    <PageTitle title="Your Parking" subtitle="Keep track of your spaces, bookings and earnings.">
+    <PageTitle title={greetingFor(now) + ", " + firstName}>
       <DateStamp date={atLocal(day)} /><ButtonLink href="/parking/new"><Plus size={17} /> Add parking</ButtonLink>
     </PageTitle>
-    <section className="welcome-banner" aria-label="Owner dashboard overview">
-      <div className="welcome-photo" />
-      <div className="welcome-content">
-        <div className="welcome-kicker"><span /> OWNER DASHBOARD</div>
-        <h2>Welcome back, {greeting}.</h2>
-        <p>{live.length ? `You have ${live.length} ${live.length === 1 ? "listing" : "listings"} accepting bookings.` : "Get your parking space ready to accept bookings."}</p>
-        <Link href="/schedule" className="welcome-link">View schedule <ArrowRight size={15} /></Link>
-      </div>
-      {live.length > 0 && <span className="welcome-live"><span /> Accepting bookings</span>}
-    </section>
     <div className="overview-head">
-      <div><h2>Overview</h2><p>How your parking is doing today</p></div>
-      <label className="parking-selector"><CircleParking size={17} /><select aria-label="Parking space selector" value={filter} onChange={event => setFilter(event.target.value)}>
+      <h2>Today</h2>
+      {listings.length > 1 && <label className="parking-selector"><CircleParking size={16} /><select aria-label="Parking space selector" value={filter} onChange={event => setFilter(event.target.value)}>
         <option value="all">All parking spaces</option>{listings.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
-      </select><ChevronDown size={14} /></label>
+      </select><ChevronDown size={14} /></label>}
     </div>
-    <div className="metrics-grid">
-      <Metric icon={<CircleParking size={20} />} label="Total spaces" value={bays} note={`Across ${spaces.length} ${spaces.length === 1 ? "listing" : "listings"}`} href="/parking" />
-      <Metric icon={<CarFront size={20} />} tone="tile-blue" label="Currently occupied" value={<>{occupied.length}<small> / {bays}</small></>} note={occupied.length ? "Vehicles parked now" : "No vehicles parked"} href="/schedule?tab=Active" />
-      <Metric icon={<CalendarDays size={19} />} tone="tile-amber" label="Today's bookings" value={today.length} note={pending ? pending + " awaiting approval" : "All bookings up to date"} href="/schedule?view=Today" />
-      <Metric icon={<IndianRupee size={18} />} label="Monthly earnings" value={money(periodTotal)} note={change === null ? "Net earnings this month" :
-        <span className={change >= 0 ? "positive" : "negative"}>{change >= 0 ? <ArrowUpRight size={13} /> : <ArrowDownRight size={13} />} {change > 0 ? "+" : ""}{change}% <span>vs last month to date</span></span>} href="/revenue" />
+    <div className="stat-strip">
+      <Link className="stat" href="/schedule?tab=Active"><span className="stat-label">Parked now</span>
+        <strong className="stat-value">{occupied.length}<small> of {bays} {bays === 1 ? "bay" : "bays"}</small></strong>
+        <span className="stat-note">{occupied.length ? occupied.map(item => item.vehicle.model).join(", ") : "No cars parked"}</span></Link>
+      <Link className="stat" href="/schedule?view=Day"><span className="stat-label">Today’s bookings</span>
+        <strong className="stat-value">{today.length}</strong>
+        <span className="stat-note">{laterToday.length ? "Next at " + formatTime(laterToday[0].startsAt) : "No more arrivals today"}</span></Link>
+      <Link className="stat" href={pending.length ? "#approvals" : "/schedule"}><span className="stat-label">Needs your approval</span>
+        <strong className="stat-value">{pending.length}</strong>
+        <span className="stat-note">{pending.length ? (pending.length > 1 ? "First starts " : "Starts ") + relativeDay(pending[0].startsAt, day) : "Nothing waiting"}</span></Link>
     </div>
+    {pending.length > 0 && <section className="card approvals-card" id="approvals">
+      <SectionTitle title="Needs your approval" />
+      {pending.map(booking => <ApprovalRow key={booking.id} booking={booking} today={day} space={listings.find(item => item.id === booking.listingId)?.title}
+        declining={declining === booking.id} setDeclining={value => setDeclining(value ? booking.id : undefined)} run={run} busy={busy} />)}
+    </section>}
     <div className="dashboard-grid">
       <section className="card revenue-card">
-        <SectionTitle title="Revenue overview" subtitle="Net earnings from your parking spaces">
-          <select className="compact-select" aria-label="Revenue period" value={range} onChange={event => setRange(event.target.value)}>
+        <SectionTitle title="Earnings">
+          <select className="compact-select" aria-label="Earnings period" value={range} onChange={event => setRange(event.target.value)}>
             <option value="month">This month</option><option value="week">Last 7 days</option><option value="prior">Last month</option>
           </select>
         </SectionTitle>
-        <div className="chart-total"><strong>{money(chartValue)}</strong><span><i /> Net earnings</span></div>
-        <RevenueChart data={chartDays(entries, chartFrom, chartTo)} height={205} />
-        <Link className="card-footer-link" href="/revenue">View revenue <ArrowRight size={16} /></Link>
+        <div className="chart-total"><strong>{money(chartValue)}</strong>
+          {range === "month" && change !== null && <span className={change >= 0 ? "positive" : "negative"}>
+            {change >= 0 ? <ArrowUpRight size={14} /> : <ArrowDownRight size={14} />} {change > 0 ? "+" : ""}{change}% on last month to date</span>}
+        </div>
+        <EarningsChart data={chartDays(entries, chartFrom, chartTo)} height={205} />
+        <Link className="card-footer-link" href="/revenue">Earnings and payouts <ArrowRight size={16} /></Link>
       </section>
       <section className="card next-card">
-        <SectionTitle title="Next booking" subtitle="The next driver due to arrive"><span className="icon-tile tile-plain"><Clock3 size={19} /></span></SectionTitle>
+        <SectionTitle title="Next arrival" />
         {next ? <div className="next-details">
-            <div className="next-person"><Avatar size={44} initials={next.customer.initials} src={next.customer.avatar} /><div><strong>{next.customer.name}</strong><span>{next.reference}</span></div><BookingBadge status={next.status} /></div>
+            <div className="next-person"><Avatar size={44} initials={next.customer.initials} src={next.customer.avatar} />
+              <div><strong>{next.customer.name}</strong><VehicleLine booking={next} /></div></div>
             <div className="next-lines">
-              <VehicleLine booking={next} />
-              <span><CalendarDays size={15} /> {localDate(next.startsAt) === day ? "Today" : formatDate(next.startsAt)} · {formatTime(next.startsAt)} – {formatTime(next.endsAt)}</span>
-              <span><MapPin size={15} /> {listings.find(item => item.id === next.listingId)?.title} · Bay {next.bay}</span>
+              <span><CalendarDays size={15} /> {dayLabel(next.startsAt, day)} · {formatTime(next.startsAt)} – {formatTime(next.endsAt)}
+                {arrivesIn(next.startsAt, now) && <em>{arrivesIn(next.startsAt, now)}</em>}</span>
+              <span><MapPin size={15} /> {nextSpace?.title} · Bay {next.bay}</span>
             </div>
-          </div> : <EmptyState title="No upcoming bookings" icon={<CalendarDays size={20} />}><Link className="text-link" href="/schedule">Open schedule <ArrowRight size={15} /></Link></EmptyState>}
-        {occupied.length > 0 && <div className="parked-now"><span><CarFront size={15} /> Parked now</span>
-          {occupied.map(booking => <Link href={"/bookings/" + booking.id} key={booking.id}>{booking.vehicle.model} <small>· {displayPlate(booking.vehicle.plate_masked)}</small></Link>)}</div>}
-        {next && <Link className="card-footer-link" href={"/bookings/" + next.id}>View booking <ArrowRight size={16} /></Link>}
+            {checkInOpen ? <ButtonLink href={"/bookings/" + next.id + "/check-in"} className="next-action"><KeyRound size={16} /> Check in {next.customer.name.split(" ")[0]}</ButtonLink>
+              : <p className="next-hint">Check-in opens at {formatTime(checkInWindow(next).opensAt)}{localDate(checkInWindow(next).opensAt) === day ? "" : ", " + formatDate(checkInWindow(next).opensAt)}.</p>}
+          </div> : <EmptyState title="No upcoming arrivals" icon={<CalendarDays size={20} />}><Link className="text-link" href="/schedule">Open schedule <ArrowRight size={15} /></Link></EmptyState>}
+        {next && <Link className="card-footer-link" href={"/bookings/" + next.id}>Booking details <ArrowRight size={16} /></Link>}
       </section>
     </div>
-    <div className="dashboard-grid dashboard-lower">
-      <section className="card availability-summary">
-        <SectionTitle title="Parking availability" href="/parking" linkLabel="My parking" />
-        {featured ? <AvailabilitySummary listing={featured} busy={busy} run={run} /> :
-          <EmptyState title="Add your first space" icon={<CircleParking size={20} />}><Link className="text-link" href="/parking/new">Add parking <ArrowRight size={15} /></Link></EmptyState>}
-      </section>
-      <section className="card shortcuts">
-        <h2>Quick access</h2>
-        <Link href="/schedule"><span className="icon-tile tile-blue"><CalendarDays size={18} /></span><span><strong>Schedule</strong><small>Bookings and arrivals</small></span><ArrowUpRight size={15} /></Link>
-        <Link href="/revenue"><span className="icon-tile"><ChartNoAxesCombined size={18} /></span><span><strong>Revenue</strong><small>Earnings and transactions</small></span><ArrowUpRight size={15} /></Link>
-      </section>
-    </div>
+    <section className="card spaces-card">
+      <SectionTitle title="Your spaces" href="/parking" linkLabel="My parking" />
+      {listings.length ? listings.map(listing => <SpaceRow key={listing.id} listing={listing} run={run} busy={busy} />)
+        : <EmptyState title="Add your first space" icon={<CircleParking size={20} />}><Link className="text-link" href="/parking/new">Add parking <ArrowRight size={15} /></Link></EmptyState>}
+    </section>
   </>;
 }
 
-function AvailabilitySummary({ listing, run, busy }: { listing: Listing; run: Run; busy: boolean }) {
-  const eligible = listing.verification === "approved" && ["live", "paused"].includes(listing.status);
-  return <div className="featured-space">
-    <PhotoView photo={listing.photos[0]} alt={listing.title} />
-    <div className="featured-info"><Link href={"/parking/" + listing.id}>{listing.title}</Link><span><MapPin size={13} /> {listing.area}</span>
-      <Link className="text-link" href={"/parking/" + listing.id + "/availability"}><Settings2 size={14} /> Availability settings</Link></div>
-    <div className="featured-controls"><ListingBadge listing={listing} />
-      {eligible && <div><span>Accept bookings</span><Toggle title={"Accept bookings for " + listing.title} checked={listing.status === "live" && !listing.availability.vacation} disabled={busy || listing.availability.vacation} change={checked => void run(
-        () => parkingService.status(listing.id, checked ? "live" : "paused"), checked ? "Parking is available." : "Parking paused. Existing bookings are still confirmed.",
-      )} /></div>}
-    </div>
+function ApprovalRow({ booking, today, space, declining, setDeclining, run, busy }: {
+  booking: Booking; today: string; space?: string; declining: boolean; setDeclining: (value: boolean) => void; run: Run; busy: boolean;
+}) {
+  return <div className="approval-row">
+    <Avatar initials={booking.customer.initials} src={booking.customer.avatar} />
+    <div className="booking-person"><Link href={"/bookings/" + booking.id}><strong>{booking.customer.name}</strong></Link><span>{booking.vehicle.model} · {displayPlate(booking.vehicle.plate_masked)}</span></div>
+    <div className="booking-time"><strong>{dayLabel(booking.startsAt, today)} · {formatTime(booking.startsAt)} – {formatTime(booking.endsAt)}</strong><span>{space} · Bay {booking.bay}</span></div>
+    <strong className="booking-price">{money(booking.expectedPaise)}</strong>
+    <div className="approval-actions">{declining ? <>
+        <span>Decline this request?</span>
+        <Button variant="ghost" disabled={busy} onClick={() => setDeclining(false)}>Keep</Button>
+        <Button variant="danger" disabled={busy} onClick={() => void run(() => bookingService.action(booking.id, "reject"), "Booking request declined.")}>Decline</Button>
+      </> : <>
+        <Button variant="secondary" disabled={busy} onClick={() => setDeclining(true)}>Decline</Button>
+        <Button disabled={busy} onClick={() => void run(() => bookingService.action(booking.id, "approve"), "Booking approved. Waiting for the driver to pay.")}>Approve</Button>
+      </>}</div>
+  </div>;
+}
+
+function SpaceRow({ listing, run, busy }: { listing: Listing; run: Run; busy: boolean }) {
+  const switchable = listing.verification === "approved" && ["live", "paused"].includes(listing.status);
+  const accepting = listing.status === "live" && !listing.availability.vacation;
+  return <div className="space-row">
+    <PhotoView photo={listing.photos[0]} alt="" className={accepting ? "" : "is-paused"} />
+    <div className="space-info"><Link href={"/parking/" + listing.id}>{listing.title || "Untitled parking space"}</Link>
+      <span><MapPin size={13} /> {listing.area || "Location pending"} · {listing.capacity} {listing.capacity === 1 ? "bay" : "bays"} · {money(listing.hourlyPaise)}/hr</span></div>
+    {switchable && !listing.availability.vacation ? <label className="space-switch"><span>{accepting ? "Accepting bookings" : "Paused"}</span>
+      <Toggle title={"Accept bookings for " + listing.title} checked={accepting} disabled={busy} change={checked => void run(
+        () => parkingService.status(listing.id, checked ? "live" : "paused"), checked ? "Accepting bookings again." : "Paused. Confirmed bookings still go ahead.",
+      )} /></label>
+      : <div className="space-switch"><ListingBadge listing={listing} />{listing.availability.vacation && <Link className="text-link" href={"/parking/" + listing.id + "/availability"}>Turn off</Link>}</div>}
   </div>;
 }

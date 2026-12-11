@@ -2,16 +2,17 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, BadgeCheck, Check, Footprints, Heart, Lock, Share2, Star } from "lucide-react";
+import { ArrowLeft, BadgeCheck, Check, ChevronDown, CircleAlert, CircleCheck, Footprints, Heart, Lock, Share2, Star } from "lucide-react";
 import { toast } from "sonner";
 import { useSession } from "@/driver/hooks/session";
 import { useAsync } from "@/driver/hooks/use-async";
 import { FACILITY_LABEL, VEHICLE_LABEL } from "@/driver/lib/labels";
-import { formatINR } from "@/driver/lib/money";
-import { fmtDay, fmtTime, istParts } from "@/driver/lib/time";
+import { formatINR, parkingFee } from "@/driver/lib/money";
+import { firstBlocked, slotIndexAt, slotIndexEndingAt } from "@/driver/lib/slots";
+import { fmtDay, fmtTime, formatMinutes, istParts } from "@/driver/lib/time";
 import { tripFromParams, tripToParams } from "@/driver/lib/trip";
 import { availabilityService, errorMessage, parkingService } from "@/driver/services";
-import type { ParkingDetails, WeeklyWindow } from "@/driver/types";
+import type { ParkingDetails, Slot, WeeklyWindow } from "@/driver/types";
 import { cn } from "@/lib/utils";
 import { MapView } from "../map-view";
 import { VehicleIcon } from "../parking-card";
@@ -22,6 +23,14 @@ import { Badge, Button, ErrorState, MockBadge, Rating, Skeleton, StickyBar } fro
 
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const cm = (n: number | null) => (n == null ? "No limit" : `${(n / 100).toFixed(1)} m`);
+
+/** Whether the chosen window is free on this day's slots; null when the window isn't all on that day. */
+function windowFree(slots: Slot[] | undefined, start: string, end: string) {
+  if (!slots) return null;
+  const a = slotIndexAt(slots, start), b = slotIndexEndingAt(slots, end);
+  if (a === -1 || b === -1 || b < a) return null;
+  return firstBlocked(slots, a, b) === -1;
+}
 
 function hoursSummary(h: WeeklyWindow[]) {
   const byDay = DAYS.map((_, d) => h.filter((w) => w.weekday === d).map((w) => (w.start === "00:00" && w.end === "24:00" ? "24 hours" : `${w.start}–${w.end}`)).join(", ") || "Closed");
@@ -56,12 +65,16 @@ export function ParkingDetailsScreen({ id }: { id: string }) {
   const p = parking.data;
   const availabilityHref = `/parking/${id}/availability?${tripToParams(trip)}`;
   const bookHref = `/parking/${id}/book?${tripToParams(trip)}`;
+  const minutes = (Date.parse(trip.end) - Date.parse(trip.start)) / 60_000;
+  const free = windowFree(day.data?.slots, trip.start, trip.end);
+  // A taken window sends you to pick another time instead of into a booking that can't finish.
+  const cta = free === false ? { href: availabilityHref, label: "Pick another time" } : { href: bookHref, label: "Book parking" };
 
   const round = "grid size-10 place-items-center rounded-full bg-card/95 text-foreground shadow-[0_1px_2px_rgb(0_0_0/0.1),0_4px_14px_rgb(0_0_0/0.14)] transition-transform active:scale-95 [&_svg]:size-[18px]";
   return (
     <div className="mx-auto max-w-6xl md:px-6 md:pt-6">
       <div className="relative">
-        {p ? <Carousel p={p} /> : <Skeleton className="aspect-[4/3] w-full rounded-none md:aspect-[21/9] md:rounded-[28px]" />}
+        {p ? <Carousel p={p} /> : <Skeleton className="aspect-[4/3] w-full rounded-none md:aspect-[3/1] md:rounded-[20px]" />}
         <div className="absolute inset-x-0 top-0 flex items-center justify-between p-3 md:p-4">
           <button type="button" className={round} aria-label="Back" onClick={() => (window.history.length > 1 ? router.back() : router.push("/explore"))}><ArrowLeft /></button>
           <div className="flex gap-2">
@@ -69,8 +82,10 @@ export function ParkingDetailsScreen({ id }: { id: string }) {
             <button type="button" className={round} aria-pressed={saved} aria-label={saved ? "Remove from saved" : "Save parking"} onClick={toggleSave}><Heart className={cn(saved && "fill-[#ff2d55] text-[#ff2d55]")} /></button>
           </div>
         </div>
+        {/* Map-style attribution in the picture's corner, as the licence asks. */}
+        {p && <PhotoCredits photos={p.photos} label="Map" className="absolute bottom-3 right-3 hidden max-w-[45%] rounded-lg bg-card/85 px-2.5 py-1 text-[11px] leading-snug backdrop-blur md:block" />}
       </div>
-      {p && <PhotoCredits photos={p.photos} label="3D map views" className="px-4 pt-2 md:px-1" />}
+      {p && <PhotoCredits photos={p.photos} label="Map" className="px-4 pt-2 md:hidden" />}
 
       {!p ? (
         <div className="space-y-3 p-4"><Skeleton className="h-8 w-2/3" /><Skeleton className="h-4 w-1/3" /><Skeleton className="h-32 w-full" /></div>
@@ -107,7 +122,7 @@ export function ParkingDetailsScreen({ id }: { id: string }) {
             <section className="space-y-4" aria-labelledby="site-h">
               <h2 id="site-h" className="text-[22px] font-semibold tracking-[-0.015em]">The site</h2>
               <SiteView p={p} />
-              <div className="overflow-hidden rounded-2xl bg-field">
+              {p.site.spaces.length > 1 && <div className="overflow-hidden rounded-2xl bg-field">
                 <table className="w-full text-[15px]">
                   <caption className="sr-only">Bays on this site</caption>
                   <thead className="text-left text-[13px] text-muted-foreground"><tr><th className="px-4 pb-1 pt-3 font-medium">Bay</th><th className="px-4 pb-1 pt-3 font-medium">L × W</th><th className="px-4 pb-1 pt-3 font-medium">Height</th><th className="px-4 pb-1 pt-3 font-medium">Takes</th></tr></thead>
@@ -122,7 +137,7 @@ export function ParkingDetailsScreen({ id }: { id: string }) {
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </div>}
             </section>
 
             <section className="space-y-4">
@@ -146,8 +161,8 @@ export function ParkingDetailsScreen({ id }: { id: string }) {
               <div className="flex items-center justify-between"><h2 className="text-[22px] font-semibold tracking-[-0.015em]">Availability {fmtDay(trip.start)}</h2><Link href={availabilityHref} className="text-[15px] font-medium text-accent-text hover:underline">Pick a time</Link></div>
               <div className="space-y-3">
                 {day.loading ? <Skeleton className="h-10" /> : day.error ? <p className="text-sm text-destructive">{day.error}</p> : day.data && <Timeline slots={day.data.slots} selection={null} compact />}
-                <TimelineLegend />
-                <details className="text-[15px]"><summary className="cursor-pointer font-medium">Weekly hours</summary>
+                <TimelineLegend slots={day.data?.slots} />
+                <details className="group text-[15px]"><summary className="inline-flex cursor-pointer list-none items-center gap-1 font-medium [&::-webkit-details-marker]:hidden">Weekly hours<ChevronDown className="size-4 text-muted-foreground transition-transform duration-200 group-open:rotate-180" aria-hidden /></summary>
                   <ul className="mt-2 grid grid-cols-2 gap-1 text-muted-foreground">{hoursSummary(p.hours).map((h) => <li key={h.day}><span className="inline-block w-10 font-medium text-foreground">{h.day}</span>{h.hours}</li>)}</ul>
                 </details>
               </div>
@@ -186,9 +201,22 @@ export function ParkingDetailsScreen({ id }: { id: string }) {
           <aside className="hidden md:block">
             <div role="group" aria-label="Price and booking" className="sticky top-24 space-y-4 rounded-[20px] border border-border bg-card p-6 shadow-[0_8px_30px_rgb(0_0_0/0.06)]">
               <p><span className="text-[28px] font-bold tracking-[-0.02em]">{formatINR(p.hourly_paise)}</span><span className="text-[17px] text-muted-foreground">/hr</span></p>
-              <p className="rounded-xl bg-field px-4 py-3 text-[15px]"><span className="block text-[13px] text-muted-foreground">When</span>{fmtDay(trip.start)}, {fmtTime(trip.start)} – {fmtTime(trip.end)}</p>
-              <Button asChild block size="lg"><Link href={bookHref}>Book parking</Link></Button>
-              <p className="text-center text-[13px] text-muted-foreground">You won&rsquo;t be charged yet</p>
+              <Link href={availabilityHref} className="block rounded-xl bg-field px-4 py-3 text-[15px] transition-colors hover:bg-[color-mix(in_oklab,var(--field),var(--foreground)_6%)]">
+                <span className="flex items-baseline justify-between text-[13px] text-muted-foreground"><span>When</span><span className="font-medium text-accent-text">Change</span></span>
+                {fmtDay(trip.start)}, {fmtTime(trip.start)} – {fmtTime(trip.end)}
+              </Link>
+              <dl className="space-y-1.5 text-[15px]">
+                <div className="flex justify-between"><dt className="text-muted-foreground">{formatINR(p.hourly_paise)} × {formatMinutes(minutes)}</dt><dd className="tabular-nums">{formatINR(parkingFee(p.hourly_paise, minutes))}</dd></div>
+                <div className="flex justify-between"><dt className="text-muted-foreground">Cancellation</dt><dd>{p.cancellation_policy.title}</dd></div>
+              </dl>
+              {free != null && (
+                <p className={cn("flex items-center gap-2 text-[15px] font-medium", free ? "text-accent-text" : "text-destructive")} role="status">
+                  {free ? <CircleCheck className="size-[18px]" aria-hidden /> : <CircleAlert className="size-[18px]" aria-hidden />}
+                  {free ? "Free for your time" : "Booked for your time"}
+                </p>
+              )}
+              <Button asChild block size="lg"><Link href={cta.href}>{cta.label}</Link></Button>
+              <p className="text-center text-[13px] text-muted-foreground">You won&rsquo;t be charged yet. Platform fee and GST are added at checkout.</p>
             </div>
           </aside>
         </div>
@@ -200,7 +228,7 @@ export function ParkingDetailsScreen({ id }: { id: string }) {
             <p><span className="text-[20px] font-bold">{formatINR(p.hourly_paise)}</span><span className="text-[15px] text-muted-foreground">/hr</span></p>
             <p className="text-[13px] text-muted-foreground">{p.cancellation_policy.title} cancellation</p>
           </div>
-          <Button asChild size="lg"><Link href={bookHref}>Book Parking</Link></Button>
+          <Button asChild size="lg"><Link href={cta.href}>{cta.label}</Link></Button>
         </StickyBar>
       )}
     </div>
@@ -220,10 +248,10 @@ function Carousel({ p }: { p: ParkingDetails }) {
   const ref = useRef<HTMLDivElement>(null);
   const [i, setI] = useState(0);
   return (
-    <div className="relative overflow-hidden md:rounded-[28px]">
+    <div className="relative overflow-hidden md:rounded-[20px]">
       <div ref={ref} onScroll={(e) => setI(Math.round(e.currentTarget.scrollLeft / e.currentTarget.clientWidth))} className="no-scrollbar flex snap-x snap-mandatory overflow-x-auto" aria-roledescription="carousel" aria-label="Photos">
         {p.photos.map((ph, n) => (
-          <div key={ph.id} className="aspect-[4/3] w-full shrink-0 snap-center bg-muted md:aspect-[21/9]" aria-roledescription="slide" aria-label={`${n + 1} of ${p.photos.length}`}>
+          <div key={ph.id} className="aspect-[4/3] w-full shrink-0 snap-center bg-muted md:aspect-[3/1]" aria-roledescription="slide" aria-label={`${n + 1} of ${p.photos.length}`}>
             <ParkingPhoto photo={ph} />
           </div>
         ))}

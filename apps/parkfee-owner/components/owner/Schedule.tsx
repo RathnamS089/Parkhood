@@ -2,19 +2,19 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { AlertTriangle, CalendarDays, ChevronLeft, ChevronRight, Clock3, KeyRound, MapPin, MessageSquare, Phone, ScanLine, ShieldCheck, X } from "lucide-react";
+import { AlertTriangle, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Clock3, KeyRound, MapPin, MessageSquare, Phone, ScanLine, ShieldCheck, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
-  atLocal, cancellationReasons, canAct, checkInWindow, dateLabel, dateOffset, displayPlate, durationLabel, elapsedMinutes, formatDate, formatTime,
+  atLocal, cancellationReasons, canAct, checkInWindow, dateLabel, dateOffset, durationLabel, elapsedMinutes, formatDate, formatTime,
   localDate, money, monthOffset, overlaps, weekStart, weekdays, type Booking, type BookingAction, type Workspace,
 } from "../../lib/owner/domain";
 import { readCheckInQr } from "../../lib/owner/checkIn";
 import { demoOtp } from "../../lib/owner/mock";
 import { bookingService, isMock, ownerService } from "../../lib/owner/services";
 import type { Run } from "./Dashboard";
-import { Avatar, Badge, BookingBadge, BookingRow, Button, ButtonLink, EmptyState, Field, IconButton, InlineMessage, PageTitle, SectionTitle, VehicleLine } from "./ui";
+import { Avatar, BookingBadge, BookingRow, Button, ButtonLink, EmptyState, Field, IconButton, InlineMessage, PageTitle, SectionTitle, VehicleLine } from "./ui";
 
-const views = ["Today", "Week", "Month", "Timeline", "List"] as const;
+const views = ["Day", "Week", "Month", "List"] as const;
 const tabs = ["Upcoming", "Active", "Completed", "Cancelled"] as const;
 const statuses: Record<(typeof tabs)[number], Booking["status"][]> = {
   Upcoming: ["pending_approval", "payment_pending", "confirmed"], Active: ["active", "disputed"],
@@ -27,7 +27,7 @@ function matchesDay(booking: Booking, day: string) {
 
 export function Schedule({ data }: { data: Workspace }) {
   const params = useSearchParams();
-  const [view, setView] = useState<(typeof views)[number]>(() => views.find(item => item === params.get("view")) ?? "Week");
+  const [view, setView] = useState<(typeof views)[number]>(() => views.find(item => item === params.get("view")) ?? (params.get("view") === "Today" ? "Day" : "Week"));
   const [tab, setTab] = useState<(typeof tabs)[number]>(() => tabs.find(item => item === params.get("tab")) ?? "Upcoming");
   const today = localDate();
   const [date, setDate] = useState(today);
@@ -41,7 +41,7 @@ export function Schedule({ data }: { data: Workspace }) {
   const dayCells = view === "Week" ? Array.from({ length: 7 }, (_, index) => dateOffset(first, index))
     : view === "Month" ? Array.from({ length: monthCount }, (_, index) => dateOffset(monthStart, index)) : [];
   const timeFiltered = all.filter(booking => {
-    if (view === "List" || (view === "Timeline" && !focus)) return true;
+    if (view === "List" && !focus) return true;
     if (focus) return matchesDay(booking, focus);
     return overlaps(booking.startsAt, booking.endsAt, atLocal(first), atLocal(dateOffset(last, 1)));
   });
@@ -56,13 +56,13 @@ export function Schedule({ data }: { data: Workspace }) {
     setDate(view === "Month" ? monthOffset(date, direction) : dateOffset(date, direction * (view === "Week" ? 7 : 1)));
   }
   return <>
-    <PageTitle title="Schedule" subtitle="See what’s booked and manage arrivals and departures.">
+    <PageTitle title="Schedule">
       <label className="parking-selector"><MapPin size={16} /><select aria-label="Filter schedule by parking" value={listing} onChange={event => setListing(event.target.value)}>
         <option value="">All parking spaces</option>{data.listings.map(item => <option key={item.id} value={item.id}>{item.title || "Untitled space"}</option>)}
-      </select></label>
+      </select><ChevronDown size={14} /></label>
     </PageTitle>
-    <div className="segmented schedule-views" aria-label="Schedule view">{views.map(item => <button key={item} className={view === item ? "selected" : ""} aria-pressed={view === item} onClick={() => { setView(item); setFocus(undefined); if (item === "Today") setDate(today); }}>{item}</button>)}</div>
-    {["Today", "Week", "Month"].includes(view) && <section className="card calendar-card">
+    <div className="segmented schedule-views" aria-label="Schedule view">{views.map(item => <button key={item} className={view === item ? "selected" : ""} aria-pressed={view === item} onClick={() => { setView(item); setFocus(undefined); if (item === "Day") setDate(today); }}>{item}</button>)}</div>
+    {view !== "List" && <section className="card calendar-card">
       <div className="calendar-header"><div><CalendarDays size={19} /><h2>{intervalLabel}</h2></div>
         <div><IconButton label="Previous period" onClick={() => shift(-1)}><ChevronLeft size={18} /></IconButton>
           <Button variant="secondary" onClick={() => { setDate(today); setFocus(undefined); }}>Today</Button>
@@ -74,29 +74,44 @@ export function Schedule({ data }: { data: Workspace }) {
           return <button className={"calendar-day " + (cell === today ? "is-today " : "") + (cell === focus ? "is-focused " : "") + (cell < first || cell > last ? "is-outside" : "")}
             aria-label={dateLabel(cell, { day: "numeric", month: "long" }) + ", " + events.length + " bookings"} aria-pressed={cell === focus}
             onClick={() => setFocus(cell === focus ? undefined : cell)} key={cell}>
-            <strong>{Number(cell.slice(8))}</strong>{events.slice(0, view === "Week" ? 2 : 1).map(booking => <span className={"calendar-event event-" + booking.status} key={booking.id}>{booking.customer.name.split(" ")[0]}</span>)}
+            <strong>{Number(cell.slice(8))}</strong>{events.slice(0, view === "Week" ? 2 : 1).map(booking => <span className={"calendar-event event-" + booking.status} key={booking.id}>{formatTime(booking.startsAt)} {booking.customer.name.split(" ")[0]}</span>)}
             {events.length > (view === "Week" ? 2 : 1) && <small>+{events.length - (view === "Week" ? 2 : 1)} more</small>}
           </button>;
         })}
       </div>}
-      {view === "Today" && <div className="today-summary">{timeFiltered.length ? timeFiltered.map(booking => <Link key={booking.id} href={"/bookings/" + booking.id}>
+      {dayCells.length > 0 && <CalendarLegend bookings={all.filter(booking => dayCells.some(cell => matchesDay(booking, cell)))} />}
+      {view === "Day" && <div className="today-summary">{timeFiltered.length ? timeFiltered.map(booking => <Link key={booking.id} href={"/bookings/" + booking.id}>
         <span><Clock3 size={15} /> {formatTime(booking.startsAt)} – {formatTime(booking.endsAt)}</span><strong>{booking.customer.name}</strong><BookingBadge status={booking.status} />
       </Link>) : <EmptyState title="No bookings for this day" />}</div>}
       {focus && <div className="calendar-focus">Showing {dateLabel(focus)} <button type="button" className="text-link" onClick={() => setFocus(undefined)}><X size={14} /> Clear date</button></div>}
     </section>}
     <section className="card schedule-card">
-      <SectionTitle title={view === "Timeline" ? "Booking timeline" : "Bookings"} subtitle="Times shown in Asia/Kolkata" />
+      <SectionTitle title="Bookings" subtitle="All times IST" />
       <div className="tabs" role="group" aria-label="Booking status">{tabs.map(item => <button key={item} aria-pressed={tab === item} className={tab === item ? "selected" : ""} onClick={() => setTab(item)}>
         {item}<span>{timeFiltered.filter(booking => statuses[item].includes(booking.status)).length}</span>
       </button>)}</div>
-      {filtered.length > 0 ? <div className={view === "Timeline" ? "timeline" : "booking-list"}>{filtered.map((booking, index) => {
+      {filtered.length > 0 ? <div className={view === "List" ? "timeline" : "booking-list"}>{filtered.map((booking, index) => {
         const name = data.listings.find(item => item.id === booking.listingId)?.title;
-        return <div key={booking.id}>{view === "Timeline" && (index === 0 || localDate(booking.startsAt) !== localDate(filtered[index - 1].startsAt)) &&
+        return <div key={booking.id}>{view === "List" && (index === 0 || localDate(booking.startsAt) !== localDate(filtered[index - 1].startsAt)) &&
           <h3 className="timeline-date">{formatDate(booking.startsAt, { weekday: "long", day: "numeric", month: "long" })}</h3>}
           <BookingRow booking={booking} location={name} /></div>;
       })}</div> : <EmptyState title={"No " + tab.toLowerCase() + " bookings"} icon={<CalendarDays size={21} />}>Bookings in this category and date range will appear here.</EmptyState>}
     </section>
   </>;
+}
+
+const legend: { label: string; className: string; statuses: Booking["status"][] }[] = [
+  { label: "Confirmed", className: "event-confirmed", statuses: ["confirmed"] },
+  { label: "Parked", className: "event-active", statuses: ["active", "disputed"] },
+  { label: "Needs you or the driver", className: "event-pending_approval", statuses: ["pending_approval", "payment_pending"] },
+  { label: "Completed", className: "event-completed", statuses: ["completed"] },
+  { label: "Cancelled or no-show", className: "event-cancelled", statuses: ["cancelled", "expired", "no_show"] },
+];
+
+function CalendarLegend({ bookings }: { bookings: Booking[] }) {
+  const shown = legend.filter(item => bookings.some(booking => item.statuses.includes(booking.status)));
+  if (!shown.length) return null;
+  return <ul className="calendar-legend" aria-label="Calendar key">{shown.map(item => <li key={item.label}><span className={"calendar-event " + item.className} aria-hidden="true" />{item.label}</li>)}</ul>;
 }
 
 const paymentLabels: Record<Booking["paymentStatus"], string> = {
@@ -134,7 +149,7 @@ export function BookingDetails({ booking, data, run, busy }: { booking: Booking;
   const path = "/bookings/" + booking.id;
   const actions: { name: BookingAction; label: string; success: string; confirm?: string }[] = [
     { name: "approve", label: "Approve booking", success: "Booking approved. Awaiting driver payment." },
-    { name: "reject", label: "Reject booking", success: "Booking request rejected.", confirm: "Decline this booking request?" },
+    { name: "reject", label: "Decline booking", success: "Booking request declined.", confirm: "Decline this booking request?" },
     { name: "depart", label: "Confirm departure", success: "Vehicle departure confirmed.", confirm: "Confirm the vehicle has left the property?" },
   ];
   return <>
@@ -143,13 +158,10 @@ export function BookingDetails({ booking, data, run, busy }: { booking: Booking;
       <section className="card detail-card">
         <div className="booking-profile"><Avatar size={58} initials={booking.customer.initials} src={booking.customer.avatar} /><div><h2>{booking.customer.name}</h2><VehicleLine booking={booking} /></div></div>
         <dl className="definition-grid">
-          <div><dt>Booking reference</dt><dd>{booking.reference}</dd></div><div><dt>Parking space</dt><dd>{listing ? <Link className="text-link" href={"/parking/" + listing.id}>{listing.title}</Link> : "Parking listing"}</dd></div>
-          <div><dt>Vehicle type</dt><dd>{booking.vehicle.type}</dd></div><div><dt>Vehicle model</dt><dd>{booking.vehicle.model}</dd></div>
-          <div><dt>Registration number</dt><dd>{displayPlate(booking.vehicle.plate_masked)}</dd></div><div><dt>Parking bay</dt><dd>Bay {booking.bay}</dd></div>
-          <div><dt>Booking date</dt><dd>{formatDate(booking.startsAt, { weekday: "long", day: "numeric", month: "long", year: "numeric" })}</dd></div>
-          <div><dt>Total duration</dt><dd>{durationLabel(elapsedMinutes(booking.startsAt, booking.endsAt))}</dd></div>
-          <div><dt>Arrival</dt><dd>{formatDate(booking.startsAt)} · {formatTime(booking.startsAt)}</dd></div>
-          <div><dt>Departure</dt><dd>{formatDate(booking.endsAt)} · {formatTime(booking.endsAt)}</dd></div>
+          <div><dt>Parking space</dt><dd>{listing ? <Link className="text-link" href={"/parking/" + listing.id}>{listing.title}</Link> : "Parking listing"}</dd></div><div><dt>Bay</dt><dd>Bay {booking.bay} · {booking.vehicle.type}</dd></div>
+          <div><dt>Arrives</dt><dd>{formatDate(booking.startsAt, { weekday: "short", day: "numeric", month: "short" })} · {formatTime(booking.startsAt)}</dd></div>
+          <div><dt>Leaves</dt><dd>{formatDate(booking.endsAt, { weekday: "short", day: "numeric", month: "short" })} · {formatTime(booking.endsAt)}</dd></div>
+          <div><dt>Duration</dt><dd>{durationLabel(elapsedMinutes(booking.startsAt, booking.endsAt))}</dd></div>
           <div><dt>Payment status</dt><dd>{paymentLabels[booking.paymentStatus]}</dd></div><div><dt>Expected earnings</dt><dd>{money(booking.expectedPaise)}</dd></div>
         </dl>
         {booking.cancellation && <InlineMessage>Cancellation reason · {booking.cancellation.reason}{booking.cancellation.details ? " · " + booking.cancellation.details : ""}</InlineMessage>}
@@ -168,7 +180,7 @@ export function BookingDetails({ booking, data, run, busy }: { booking: Booking;
           : <Button key={item.name} disabled={busy} variant={item.name === "reject" ? "secondary" : "primary"} onClick={() =>
             item.confirm ? setAction(item.name) : void run(() => bookingService.action(booking.id, item.name), item.success)}>{item.label}</Button>)}
         {canAct(booking, "check_in", now)
-          ? <ButtonLink href={path + "/check-in"}><KeyRound size={17} /> Verify check-in</ButtonLink>
+          ? <ButtonLink href={path + "/check-in"}><KeyRound size={17} /> Check in {booking.customer.name.split(" ")[0]}</ButtonLink>
           : status === "confirmed" && booking.paymentStatus === "paid" && <CheckInNotice booking={booking} now={now} />}
         {booking.customer.phone && (isMock ? <>
           <Button variant="secondary" aria-expanded={contact} onClick={() => setContact(!contact)}><Phone size={16} /> Contact customer</Button>

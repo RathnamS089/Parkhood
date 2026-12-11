@@ -102,7 +102,9 @@ export function ExploreScreen() {
     }
   }
 
-  const items = results.data?.items ?? [];
+  // Spaces you can actually book for the chosen time come first; booked ones stay listed, below.
+  const items = [...(results.data?.items ?? [])].sort((a, b) => Number(a.availability === "unavailable") - Number(b.availability === "unavailable"));
+  const nFree = items.filter((p) => p.availability !== "unavailable").length;
   const pins = items.map((p) => ({ id: p.id, lat: p.approx_location.lat, lng: p.approx_location.lng, label: formatINR(p.hourly_paise), status: p.availability === "unavailable" ? ("booked" as const) : ("free" as const) }));
   const detailHref = (id: string) => `/parking/${id}?${tripToParams({ ...trip, dest: dest ?? fallbackDest })}`;
   const nFilters = activeFilterCount(filters);
@@ -127,9 +129,12 @@ export function ExploreScreen() {
         }
         title={
           <div className="flex items-start justify-between gap-3">
-            <h1 className="min-w-0 text-[22px] font-bold leading-tight tracking-[-0.02em]">
-              {results.loading ? "Searching…" : `${items.length} space${items.length === 1 ? "" : "s"} near ${dest?.name ?? "…"}`}
-            </h1>
+            <div className="min-w-0">
+              <h1 className="truncate text-[22px] font-bold leading-tight tracking-[-0.02em]">{dest ? `Near ${dest.name}` : "Parking"}</h1>
+              <p className="mt-0.5 text-[15px] text-muted-foreground" aria-live="polite">
+                {results.loading ? "Searching…" : `${items.length} space${items.length === 1 ? "" : "s"} · ${nFree} free for your time`}
+              </p>
+            </div>
             <label className="relative mt-0.5 shrink-0">
               <span className="sr-only">Sort</span>
               <select value={sort} onChange={(e) => setParam("sort", e.target.value === "recommended" ? null : e.target.value)}
@@ -153,7 +158,7 @@ export function ExploreScreen() {
               <AnimatePresence initial={false}>
                 {items.map((p) => (
                   <motion.li key={p.id} layout initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}>
-                    <ParkingRow p={p} href={detailHref(p.id)} saved={savedIds.includes(p.id)} onToggleSave={() => toggleSave(p.id)} active={hover === p.id} onHover={setHover} />
+                    <ParkingRow headingLevel="h2" p={p} href={detailHref(p.id)} saved={savedIds.includes(p.id)} onToggleSave={() => toggleSave(p.id)} active={hover === p.id} onHover={setHover} />
                   </motion.li>
                 ))}
               </AnimatePresence>

@@ -284,14 +284,31 @@ export function assertListingChange(listing: Listing, input: ListingInput, booki
   }
 }
 
-export function chartDays(entries: Entry[], from: string, to: string, maxPoints = 7) {
+/** One point per day. Ranges longer than maxPoints days are grouped, and each group is labelled with its first and last day. */
+export function chartDays(entries: Entry[], from: string, to: string, maxPoints = 31) {
   const days = Math.max(1, Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000) + 1);
   const buckets = Math.min(days, maxPoints);
   return Array.from({ length: buckets }, (_, index) => {
     const start = dateOffset(from, Math.floor(index * days / buckets));
     const end = dateOffset(from, Math.floor((index + 1) * days / buckets) - 1);
-    return { label: dateLabel(start, days <= 7 ? { weekday: "short" } : undefined), amount: totalNet(entriesBetween(entries, start, end)) };
+    const label = start === end ? dateLabel(start, days <= 7 ? { weekday: "short" } : undefined)
+      : start.slice(0, 7) === end.slice(0, 7) ? Number(start.slice(8)) + "–" + dateLabel(end) : dateLabel(start) + " – " + dateLabel(end);
+    return { label, amount: totalNet(entriesBetween(entries, start, end)) };
   });
+}
+
+/** "Mon–Fri 9:00–18:00 · Sat 10:00–14:00": consecutive days with the same hours are grouped. */
+export function hoursSummary(week: Weekday[]) {
+  const groups: { first: string; last: string; hours: string }[] = [];
+  for (const day of week) {
+    if (!day.enabled) continue;
+    const hours = day.opens + "–" + day.closes + (day.overnight ? " (overnight)" : "");
+    const previous = groups.at(-1);
+    const follows = previous && weekdays.indexOf(previous.last as Weekday["day"]) === weekdays.indexOf(day.day) - 1;
+    if (previous && follows && previous.hours === hours) previous.last = day.day;
+    else groups.push({ first: day.day, last: day.day, hours });
+  }
+  return groups.map(group => (group.first === group.last ? group.first : group.first + "–" + group.last) + " " + group.hours).join(" · ") || "Closed every day";
 }
 
 export function availableWindows(day: string, week: Weekday[]) {

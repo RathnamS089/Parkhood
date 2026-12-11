@@ -76,7 +76,7 @@ export default async function LandingPage() {
 
         {/* Real spaces from the listings */}
         <section className="mx-auto max-w-[1200px] px-5 pb-24 sm:px-8">
-          <div className="mb-8 flex items-end justify-between gap-4">
+          <div className="mb-8 flex items-baseline justify-between gap-4">
             <h2 className="text-[clamp(1.75rem,3vw,2.25rem)] font-bold tracking-[-0.025em]">Spaces near JP Nagar</h2>
             <Link href="/explore" className="shrink-0 text-[17px] font-medium text-accent-text hover:underline">See all</Link>
           </div>

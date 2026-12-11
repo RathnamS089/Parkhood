@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { motion, useReducedMotion } from "framer-motion";
-import { Bell, CalendarDays, Check, ChevronDown, ChevronRight, CircleParking, FlaskConical, LayoutGrid, LogOut, Moon, Settings2, Sun, UserRound, Wallet, X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, Suspense, type ReactNode } from "react";
+import { Bell, CalendarDays, Check, ChevronDown, CircleParking, FlaskConical, LayoutGrid, LogOut, Settings2, UserRound, Wallet, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, Suspense, type ReactNode } from "react";
 import { initials, type Theme, type Workspace } from "../../lib/owner/domain";
 import { authService, isMock, notificationService, ownerService } from "../../lib/owner/services";
 import { AuthScreen, Notifications, OwnerProfile, Settings } from "./Account";
@@ -17,7 +17,7 @@ import { Avatar, Brand, Button, ButtonLink, EmptyState, IconButton, InlineMessag
 const primary = [
   { href: "/dashboard", label: "Dashboard", mobile: "Dashboard", icon: LayoutGrid },
   { href: "/schedule", label: "Schedule", mobile: "Schedule", icon: CalendarDays },
-  { href: "/parking", label: "My parking", mobile: "My Parking", icon: CircleParking },
+  { href: "/parking", label: "My parking", mobile: "Parking", icon: CircleParking },
   { href: "/revenue", label: "Earnings", mobile: "Earnings", icon: Wallet },
 ] as const;
 const secondary = [
@@ -32,21 +32,6 @@ function navActive(href: string, path: string) {
   return href === "/schedule" && path.startsWith("/bookings/") ||
     href === "/revenue" && ["/transactions", "/payouts"].includes(path);
 }
-
-const darkQuery = "(prefers-color-scheme: dark)";
-function watchSystemTheme(onChange: () => void) {
-  const media = window.matchMedia(darkQuery);
-  media.addEventListener("change", onChange);
-  return () => media.removeEventListener("change", onChange);
-}
-function systemPrefersDark() {
-  return window.matchMedia(darkQuery).matches;
-}
-
-const pageLabels: Record<string, string> = {
-  dashboard: "Dashboard", schedule: "Schedule", bookings: "Bookings", parking: "My parking", revenue: "Earnings",
-  payouts: "Payouts", transactions: "Transactions", notifications: "Notifications", profile: "Profile", settings: "Settings", onboarding: "Onboarding",
-};
 
 export function OwnerApp({ children }: { children: ReactNode }) {
   const pathname = usePathname();
@@ -69,8 +54,6 @@ export function OwnerApp({ children }: { children: ReactNode }) {
   const [toast, setToast] = useState<{ message: string; error: boolean; time: number }>();
   const ownerId = data?.owner.id;
   const theme = preview ?? data?.owner.preferences.theme ?? "system";
-  const systemDark = useSyncExternalStore(watchSystemTheme, systemPrefersDark, () => false);
-  const resolvedTheme = theme === "system" ? (systemDark ? "dark" : "light") : theme;
   const reducedMotion = useReducedMotion();
 
   const refresh = useCallback(async () => {
@@ -176,24 +159,17 @@ export function OwnerApp({ children }: { children: ReactNode }) {
     <aside className="sidebar">
       <div className="sidebar-brand"><Brand /><span>Owner workspace</span></div>
       <nav className="main-nav" aria-label="Owner navigation">
-        <span className="nav-caption">WORKSPACE</span>
         {primary.map(({ href, icon: Icon, label }) => <Link className={navActive(href, pathname) ? "current" : ""} aria-current={navActive(href, pathname) ? "page" : undefined} href={href} key={href}><Icon size={18} /> {label}</Link>)}
-        <span className="nav-caption account-caption">ACCOUNT</span>
-        {secondary.map(({ href, icon: Icon, label }) => <Link className={navActive(href, pathname) ? "current" : ""} aria-current={navActive(href, pathname) ? "page" : undefined} href={href} key={href}>
+        {secondary.map(({ href, icon: Icon, label }, index) => <Link className={(navActive(href, pathname) ? "current" : "") + (index === 0 ? " nav-group-start" : "")} aria-current={navActive(href, pathname) ? "page" : undefined} href={href} key={href}>
           <Icon size={18} /> {label}{href === "/notifications" && unread > 0 && <span className="nav-count">{unread}</span>}
         </Link>)}
       </nav>
-      {hasProfile && <Link className="sidebar-account" href="/profile"><Avatar initials={initials(ownerName)} size={36} /><span><strong>{ownerName}</strong><small>Parking owner</small></span><ChevronRight size={15} /></Link>}
     </aside>
     <div className="workspace">
       <header className="topbar">
-        <div className="breadcrumb"><span>Workspace</span><ChevronRight size={13} /><strong>{pageLabels[section] ?? "ParkFee"}</strong></div>
         <div className="mobile-brand"><Brand /></div>
         <div className="topbar-actions">
           {isMock && <span className="demo-indicator"><FlaskConical size={14} /><span>Demo workspace</span></span>}
-          {hasProfile && <IconButton label={resolvedTheme === "dark" ? "Use light mode" : "Use dark mode"} disabled={busy} onClick={() => {
-            if (data) void run(() => ownerService.settings({ ...data.owner.preferences, theme: resolvedTheme === "dark" ? "light" : "dark" }));
-          }}>{resolvedTheme === "dark" ? <Sun size={18} /> : <Moon size={18} />}</IconButton>}
           <Link className="icon-button notification-button" href="/notifications" aria-label={unread ? "Notifications, " + unread + " unread" : "Notifications"}><Bell size={18} />{unread > 0 && <i />}</Link>
           {hasProfile && <div className="account-menu-wrap">
             <button type="button" className="account-menu-button" aria-label="Owner profile menu" aria-expanded={menu} onClick={() => setMenu(!menu)} onKeyDown={event => { if (event.key === "Escape") setMenu(false); }}>

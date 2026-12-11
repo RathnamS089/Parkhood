@@ -3,9 +3,9 @@
 import Link from "next/link";
 import { Slot } from "@radix-ui/react-slot";
 import { cva } from "class-variance-authority";
-import { ArrowLeft, ArrowUpRight, CalendarDays, Camera, CarFront, ChevronRight, Inbox } from "lucide-react";
-import { useEffect, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
-import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { ArrowLeft, ArrowRight, Camera, CarFront, ChevronRight, Inbox } from "lucide-react";
+import { cloneElement, isValidElement, useEffect, useId, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import {
   bookingLabels, displayPlate, formatDate, formatTime, listingLabels, money,
   type Booking, type Listing, type Photo, type Verification,
@@ -62,15 +62,16 @@ export function PageTitle({ title, subtitle, children, back }: { title: string; 
 
 export function SectionTitle({ title, subtitle, href, linkLabel, children }: { title: string; subtitle?: string; href?: string; linkLabel?: string; children?: ReactNode }) {
   return <header className="section-title"><div><h2>{title}</h2>{subtitle && <p>{subtitle}</p>}</div>
-    {href && <Link className="text-link" href={href}>{linkLabel ?? "View all"} <ArrowUpRight size={15} /></Link>}{children}</header>;
+    {href && <Link className="text-link" href={href}>{linkLabel ?? "View all"} <ArrowRight size={15} /></Link>}{children}</header>;
 }
 
 export function Badge({ tone = "neutral", dot = false, children }: { tone?: "green" | "amber" | "neutral" | "red" | "blue"; dot?: boolean; children: ReactNode }) {
   return <span className={"badge badge-" + tone}>{dot && <i aria-hidden="true" />}{children}</span>;
 }
 export function ListingBadge({ listing }: { listing: Listing }) {
-  return <Badge tone={listing.status === "live" && !listing.availability.vacation ? "green" : listing.status === "pending" ? "amber" : "neutral"} dot>
-    {listing.status === "live" && listing.availability.vacation ? "Vacation mode" : listingLabels[listing.status]}
+  const away = listing.status === "live" && listing.availability.vacation;
+  return <Badge tone={listing.status === "live" && !away ? "green" : listing.status === "pending" || listing.status === "paused" || away ? "amber" : "neutral"} dot>
+    {away ? "Vacation mode" : listingLabels[listing.status]}
   </Badge>;
 }
 export function BookingBadge({ status }: { status: Booking["status"] }) {
@@ -109,8 +110,20 @@ export function EmptyState({ title, children, icon }: { title: string; children?
   return <div className="empty-state"><span className="icon-tile">{icon ?? <Inbox size={20} />}</span><h3>{title}</h3>{children && <div>{children}</div>}</div>;
 }
 
-export function Field({ label, help, children }: { label: string; help?: string; children: ReactNode }) {
-  return <label className="form-field"><span>{label}</span>{children}{help && <small>{help}</small>}</label>;
+/**
+ * A labelled control. Help and error text sit outside the label, so they describe the control
+ * (aria-describedby) instead of becoming part of its name.
+ */
+export function Field({ label, help, error, noteId, children }: { label: string; help?: string; error?: string; noteId?: string; children: ReactNode }) {
+  const generated = useId();
+  const note = error ?? help;
+  const id = noteId ?? generated;
+  const control = note && isValidElement<{ "aria-describedby"?: string; "aria-invalid"?: boolean }>(children) && ["input", "select", "textarea"].includes(children.type as string)
+    ? cloneElement(children, { "aria-describedby": id, "aria-invalid": error ? true : undefined }) : children;
+  return <div className={"form-field" + (error ? " has-error" : "")}>
+    <label className="form-field-control"><span>{label}</span>{control}</label>
+    {note && <small id={id} className={error ? "field-error" : undefined}>{note}</small>}
+  </div>;
 }
 
 export function Toggle({ title, checked, change, disabled }: { title: string; checked: boolean; disabled?: boolean; change: (checked: boolean) => void }) {
@@ -121,18 +134,17 @@ export function InlineMessage({ children, type = "info" }: { children: ReactNode
   return <p className={"inline-message message-" + type} role={type === "error" ? "alert" : undefined}>{children}</p>;
 }
 
-export function RevenueChart({ data, height = 225 }: { data: { label: string; amount: number }[]; height?: number }) {
+export function EarningsChart({ data, height = 225 }: { data: { label: string; amount: number }[]; height?: number }) {
   if (!data.some(point => point.amount !== 0)) return <EmptyState title="No earnings in this period">Completed bookings with payment records will appear here.</EmptyState>;
-  return <div className="chart" role="img" aria-label={"Revenue trend. " + data.map(item => item.label + " " + money(item.amount)).join(", ")} style={{ height }}>
+  return <div className="chart" role="img" aria-label={"Earnings by day. " + data.map(item => item.label + " " + money(item.amount)).join(", ")} style={{ height }}>
     <ResponsiveContainer width="100%" height="100%" minWidth={0}>
-      <AreaChart data={data} margin={{ left: -9, right: 12, top: 15, bottom: 0 }}>
-        <defs><linearGradient id="revenue-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="var(--chart-line)" stopOpacity={0.26} /><stop offset="100%" stopColor="var(--chart-line)" stopOpacity={0.015} /></linearGradient></defs>
-        <CartesianGrid strokeDasharray="3 5" stroke="var(--border)" vertical={false} />
-        <XAxis dataKey="label" axisLine={false} tickLine={false} tickMargin={11} tick={{ fill: "var(--muted)", fontSize: 11 }} />
-        <YAxis width={62} axisLine={false} tickLine={false} tickMargin={7} tickFormatter={value => money(value)} tick={{ fill: "var(--muted)", fontSize: 11 }} />
-        <Tooltip formatter={value => [money(Number(value)), "Net earnings"]} contentStyle={{ borderRadius: 11, background: "var(--card)", borderColor: "var(--border)", color: "var(--ink)" }} />
-        <Area type="monotone" dataKey="amount" stroke="var(--chart-line)" strokeWidth={2.6} fill="url(#revenue-fill)" dot={data.length === 1} activeDot={{ r: 5 }} isAnimationActive={false} />
-      </AreaChart>
+      <BarChart data={data} margin={{ left: -9, right: 4, top: 12, bottom: 0 }} barCategoryGap="24%">
+        <CartesianGrid stroke="var(--border)" vertical={false} />
+        <XAxis dataKey="label" axisLine={false} tickLine={false} tickMargin={10} minTickGap={14} interval="preserveStartEnd" tick={{ fill: "var(--muted)", fontSize: 12 }} />
+        <YAxis width={62} axisLine={false} tickLine={false} tickMargin={7} allowDecimals={false} tickFormatter={value => money(value)} tick={{ fill: "var(--muted)", fontSize: 12 }} />
+        <Tooltip cursor={{ fill: "var(--soft)" }} formatter={value => [money(Number(value)), "Earned"]} contentStyle={{ borderRadius: 12, background: "var(--card)", borderColor: "var(--border)", color: "var(--ink)", fontSize: 13 }} />
+        <Bar dataKey="amount" fill="var(--chart-line)" radius={[4, 4, 0, 0]} maxBarSize={28} isAnimationActive={false} />
+      </BarChart>
     </ResponsiveContainer>
   </div>;
 }
@@ -149,15 +161,25 @@ export function BookingRow({ booking, location, short = false }: { booking: Book
 
 export function Skeleton() {
   return <div className="skeleton-wrap" aria-busy="true" aria-label="Loading owner workspace">
-    <div className="skeleton skeleton-text" /><div className="skeleton skeleton-hero" />
-    <div className="metrics-grid">{[1, 2, 3, 4].map(i => <div key={i} className="skeleton skeleton-stat" />)}</div>
+    <div className="skeleton skeleton-text" />
+    <div className="stat-strip">{[1, 2, 3].map(i => <div key={i} className="skeleton skeleton-stat" />)}</div>
     <div className="skeleton skeleton-hero" />
   </div>;
 }
 
 export function DateStamp({ date }: { date: string }) {
-  return <span className="date-stamp"><CalendarDays size={15} /> {formatDate(date, { weekday: "short", day: "numeric", month: "short", year: "numeric" })}</span>;
+  return <span className="date-stamp">{formatDate(date, { weekday: "long", day: "numeric", month: "long" })}</span>;
 }
 export function VehicleLine({ booking }: { booking: Booking }) {
-  return <span className="vehicle-line"><CarFront size={15} /> {booking.vehicle.model} <i /> {displayPlate(booking.vehicle.plate_masked)}</span>;
+  return <span className="vehicle-line"><CarFront size={15} /> {booking.vehicle.model} <i /> <span>{displayPlate(booking.vehicle.plate_masked)}</span></span>;
+}
+
+/** The Google "G", drawn in its own colours for the sign-in button. */
+export function GoogleMark() {
+  return <svg viewBox="0 0 48 48" width={18} height={18} aria-hidden="true">
+    <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
+    <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
+    <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
+    <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
+  </svg>;
 }

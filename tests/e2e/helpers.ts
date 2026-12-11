@@ -2,8 +2,7 @@ import { expect, type Page } from "@playwright/test";
 
 export async function signInDemo(page: Page, next = "/") {
   await page.goto(`/login?next=${encodeURIComponent(next)}`);
-  await page.getByRole("button", { name: /driver@parkfee\.dev/ }).click();
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.getByRole("button", { name: "Sign in with the demo account" }).click();
   await expect(page).not.toHaveURL(/\/login/);
 }
 

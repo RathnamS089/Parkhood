@@ -182,9 +182,17 @@ export function Pill({ on, icon, children, className, ...rest }: { on?: boolean;
   );
 }
 
+/** "10 PM" or "10:30 PM": whole hours drop the minutes. */
+const shortTime = (d: string) => fmtTime(d).replace(":00", "");
+
+/**
+ * "Today, 10 PM – 12 AM". The end day is named only when the stay runs a day or
+ * more; under that, an end time earlier than the start already reads as the next day.
+ */
 export function tripTimeLabel(start: string, end: string) {
   const sameDay = istParts(start).date === istParts(end).date;
-  return `${relativeDay(istParts(start).date)}, ${fmtTime(start)} – ${sameDay ? "" : `${relativeDay(istParts(end).date)} `}${fmtTime(end)}`;
+  const long = Date.parse(end) - Date.parse(start) >= 86_400_000;
+  return `${relativeDay(istParts(start).date)}, ${shortTime(start)} – ${sameDay || !long ? "" : `${relativeDay(istParts(end).date)} `}${shortTime(end)}`;
 }
 
 /** When and which vehicle. */
@@ -201,7 +209,7 @@ export function TripButtons({ start, end, onTime, vehicles, vehicleId, vehicleTy
   const mins = (Date.parse(end) - Date.parse(start)) / 60_000;
   return (
     <>
-      <Pill icon={<Clock />} onClick={onTime} aria-label={`Parking time: ${tripTimeLabel(start, end)}, ${formatMinutes(mins)}. Change`}>{tripTimeLabel(start, end)}</Pill>
+      <Pill icon={<Clock />} onClick={onTime} className="min-w-0 max-w-full" aria-label={`Parking time: ${tripTimeLabel(start, end)}, ${formatMinutes(mins)}. Change`}><span className="min-w-0 truncate">{tripTimeLabel(start, end)}</span></Pill>
       <Pill icon={<Car />} onClick={() => setOpen(true)} aria-label={`Vehicle: ${vLabel}. Change`}>{vLabel}</Pill>
       <Sheet open={open} onOpenChange={setOpen} title="Which vehicle?">
         <div className="flex flex-wrap gap-2 [&>div]:mx-0 [&>div]:flex-wrap [&>div]:px-0">

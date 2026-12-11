@@ -94,7 +94,9 @@ export function LoginScreen() {
       <AuthHeading title="Sign in" />
       {isMockMode && (
         <Notice tone="mock" title="Demo mode">
-          Accounts live in this browser only. Try <button type="button" className="font-medium text-foreground underline underline-offset-2" onClick={() => { form.setValue("email", "driver@parkfee.dev"); form.setValue("password", "ParkFee2026"); }}>driver@parkfee.dev / ParkFee2026</button>
+          Accounts live in this browser only.{" "}
+          <button type="button" className="font-medium text-foreground underline underline-offset-2" onClick={() => { form.setValue("email", "driver@parkfee.dev"); form.setValue("password", "ParkFee2026"); void submit(); }}>Sign in with the demo account</button>
+          <span className="block">driver@parkfee.dev / ParkFee2026</span>
         </Notice>
       )}
       <GoogleButton next={next} />
