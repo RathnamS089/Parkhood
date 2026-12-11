@@ -37,7 +37,7 @@ served through `next/font/google`.
 
 ## Landing page pictures
 
-The landing page shows two of the 3D map views from `public/demo/places/`
+The landing page shows two of the 3D map views from `frontend/public/demo/places/`
 (see "3D map view and neighbourhood pictures" below for their credit, which is also printed in each
 picture's corner).
 
@@ -52,14 +52,14 @@ shown under every list of lots and on each lot's page.
 
 Photos of public parking lots come from Mapillary (https://www.mapillary.com)
 and are licensed CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/).
-`scripts/seed-public-lots.mjs` copies up to three per lot, unchanged, into the
+`backend/scripts/seed-public-lots.mjs` copies up to three per lot, unchanged, into the
 `public-lot-photos` Supabase Storage bucket. Each lot's page credits the
 photographer, links to the original photo on Mapillary and names the licence;
 lists of lots carry the general credit.
 
 ## Neighbourhood pictures
 
-The demo pictures in `public/demo/places/` are renders of the OpenFreeMap
+The demo pictures in `frontend/public/demo/places/` are renders of the OpenFreeMap
 street map (https://openfreemap.org) around each demo listing, using
 OpenMapTiles schema data built from OpenStreetMap. Map data © OpenStreetMap
 contributors, Open Database License (https://www.openstreetmap.org/copyright);
@@ -73,11 +73,11 @@ map. Its `scripts/copy-maplibre-worker.mjs` copies the worker into
 
 ## Vehicle models
 
-The 3D vehicles in `public/models/vehicles/` are third-party models under the
+The 3D vehicles in `frontend/public/models/vehicles/` are third-party models under the
 Creative Commons Attribution 4.0 International licence
 (https://creativecommons.org/licenses/by/4.0/). They show no brand logos or
 badges. Changes made for ParkFee: textures embedded and resized to 512 px
-(`scripts/vehicles/pack_models.py`); at run time each model is rotated, scaled
+(`frontend/scripts/vehicles/pack_models.py`); at run time each model is rotated, scaled
 to the driver's vehicle size, and car bodies are repainted to the vehicle's
 colour.
 
@@ -91,11 +91,11 @@ colour.
   (re-scaled and re-oriented copy, textures re-saved as JPEG).
 
 If any of these models can't load, the app falls back to simple vehicles drawn
-in code (`src/components/driver/car3d/build.ts`).
+in code (`frontend/components/driver/car3d/build.ts`).
 
 ## Liquid Glass components
 
-`src/components/liquid-glass/` holds files copied verbatim, unchanged, from
+`frontend/components/liquid-glass/` holds files copied verbatim, unchanged, from
 [Liquid Glass](https://github.com/bilalgursen/liquid-glass) (commit `476bd84`):
 the search field, buttons, button group, badge, card, tabs and the glass engine
 they share. Update them by copying the files again, never by editing them.
@@ -140,7 +140,7 @@ AI coding agents and are not part of the app or its build.
 
 ## OpenStreetMap data (public parking lots and place search)
 
-Public parking lots shown on the driver map (`src/content/osm-parking.json`,
+Public parking lots shown on the driver map (`backend/content/osm-parking.json`,
 filled by `npm run data:osm-parking`, and the live fallback in
 `/api/public-parking`) come from OpenStreetMap through the Overpass API.
 © OpenStreetMap contributors, available under the Open Database License

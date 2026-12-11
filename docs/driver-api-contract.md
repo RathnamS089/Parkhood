@@ -1,10 +1,10 @@
 # Driver app API contract
 
 What the driver app expects from the shared ParkFee backend when
-`NEXT_PUBLIC_APP_MODE=shared`. The mock adapters in `src/driver/services/mock`
-implement exactly this behaviour in the browser, and `tests/unit/driver/services.test.ts`
+`NEXT_PUBLIC_APP_MODE=shared`. The mock adapters in `frontend/driver/services/mock`
+implement exactly this behaviour in the browser, and `frontend/tests/unit/driver/services.test.ts`
 is the executable version of the rules below. TypeScript shapes live in
-`src/driver/types.ts`; the backend should return those field names.
+`shared/driver/types.ts`; the backend should return those field names.
 
 The driver app does not own booking data. It never writes bookings, payments or
 availability anywhere except through these endpoints.
@@ -59,7 +59,7 @@ Otherwise `access` is `null`.
 
 ## Booking rules added on 2026-12-09
 
-- **Booking details step.** Before booking, the driver picks a vehicle (registration number and type), the app checks it fits the bay (length, width, roof/gate height, gate 20 cm wider than the car; same rule as `src/lib/fit.ts`), the driver gives a driving licence number and an ID (type + number), and accepts the owner's terms. The backend must re-check the fit and that licence + ID are on file.
+- **Booking details step.** Before booking, the driver picks a vehicle (registration number and type), the app checks it fits the bay (length, width, roof/gate height, gate 20 cm wider than the car; same rule as `shared/lib/fit.ts`), the driver gives a driving licence number and an ID (type + number), and accepts the owner's terms. The backend must re-check the fit and that licence + ID are on file.
 - **Identity data kept.** Full driving licence number, ID type, and only the **last 4 characters** of the ID number. The browser cuts the ID before sending; the backend must not accept or store more. No document photos. Owners see `licence_masked` (`KA01••••••••345`), the ID type and last 4.
 - **Owner's terms.** `ParkingDetails.site.terms` with `terms_version`. `POST /driver/bookings` and `POST /driver/waitlist` send the `terms_version` the driver accepted; 409 if it isn't the current one.
 - **No-show.** `Booking.check_in_deadline` = start + 10 minutes. A `confirmed` booking not checked in by then becomes `no_show`, with **no refund**, and its time is released to the waiting queue. Check-in is refused after the deadline.
@@ -167,7 +167,7 @@ Razorpay Standard Checkout. Setup, flows and the webhook: [payments.md](payments
 is the cash on that order. ParkFee cash runs in mock mode only for now; see [payments.md](payments.md#parkfee-cash-cashback-rewards).
 
 `POST /driver/bookings/:id/cancel` refunds through Razorpay: the policy amount is
-computed in the database (`refund_due_paise`, same rule as `src/driver/lib/rules.ts`),
+computed in the database (`refund_due_paise`, same rule as `frontend/driver/lib/rules.ts`),
 the refund is opened in the same transaction as the cancellation, then sent to Razorpay
 with our refund id as its receipt (unique per payment, so a retry can't refund twice).
 `GET /cron/payments` (Bearer `CRON_SECRET`) re-sends refunds that couldn't reach Razorpay.
@@ -194,15 +194,41 @@ with our refund id as its receipt (unique per payment, so a retry can't refund t
 
 The `/driver/...` routes above are the contract. In this repository the
 existing `/api/*` routes cover profile, onboarding, vehicles, saved spaces and
-search (Phases 1 to 3), plus payments: `/driver/payments/orders`,
-`/driver/payments/verify`, `GET /driver/bookings/:id`, `POST /driver/bookings/:id/cancel`
-and the Razorpay webhook. Creating bookings, check-in/out, extensions and reviews
-are still Phase 4/5 of `docs/PLAN.md`. Until they exist, run the driver app in
-mock mode; with `rzp_test_` keys its demo bookings are paid through real
-Razorpay Checkout in test mode.
+search (Phases 1 to 3), payments (`/driver/payments/orders`,
+`/driver/payments/verify`, the Razorpay webhook) and every
+`/driver/bookings` route: quote, create, list, active, details, cancel,
+check-in, check-out, extension check, review, issues and messages
+(`backend/lib/bookings`, SQL in migration `000013_driver_bookings.sql`).
 
-The rush line is wired in both modes: mock mode uses an in-process engine
-(`src/lib/rush`), shared mode calls `rush_enter`, `rush_ticket`, `rush_leave`
-and `rush_slot_states`. `booking_hold_create()` and `booking_hold_release()`
-exist in SQL (service role only, with server pricing passed in), waiting for
-the Phase 4 `POST /driver/bookings` route to call them.
+How the booking routes behave in shared mode:
+
+- **Create.** Instant-book spaces go through `booking_hold_create()` (the rush
+  line and its race-safe claim). Request-to-book spaces get a
+  `pending_approval` booking claimed the same way (the `bookings_no_overlap`
+  constraint decides any race), with `hold_expires_at` set to when the owner
+  must answer (`approval_hours`, never after the start). The commission is
+  added in the database from `platform_config`. The booking stores the
+  `Idempotency-Key` and the accepted `terms_version`; the server computes the
+  terms version from the listing's house rules and restrictions exactly like
+  `GET /driver/parking/:id` does.
+- **Cancel** hands an unpaid hold back with `booking_hold_release()`, so a
+  driver who changes the time keeps their turn in the line.
+- **Check-in.** OTP and QR credentials aren't issued yet (Phase 5), so shared
+  bookings report `check_in_method: "self"` and the route checks the window
+  only. `arrival_photo` is accepted but not stored.
+- **Check-out** records overstay on the parking session and shows it in
+  `additional_charges`; collecting that money is still to do.
+- **Extension check** also offers the extension for payment (a
+  `booking_extensions` row in `payment_pending` at the server's price), which
+  `POST /driver/payments/orders` with `purpose: "extension"` then charges.
+  The time isn't held meanwhile; `payment_capture()` re-checks it and refunds in
+  full if someone booked it first.
+- **Issues** become `disputes` rows (the admin space's queue); the owner gets a
+  notification. **Messages** reach the owner as notifications.
+- **Reviews** are `driver_to_host` reviews: `overall` is the space's stars and
+  `ratings.communication` the owner's.
+
+Still missing: driver identity on the server (`/driver/identity`; booking
+creation can't check the licence and ID yet), the waiting queue
+(`/driver/waitlist`), notifications routes, the owner's accept/decline for
+requests, and a cron that expires unanswered requests and marks no-shows.

@@ -27,7 +27,7 @@ A booked, specific bay in a private home or building, not a street spot or a pub
 - Core loop: search a destination → compare spaces by walking distance → check the space and whether your vehicle fits → pick hours on a timeline → pay → get the address and entry steps → check in at the gate → extend if needed → check out → review.
 - Waiting queue: a driver can queue for a booked slot; if the booked driver doesn't check in within 10 minutes of the start, the booking is cancelled (no refund) and the slot is offered to the first in the queue for 5 minutes.
 - Indian context: prices in rupees, Bengaluru place names, Indian plates (state + RTO codes, BH series), cars and two-wheelers.
-- Two apps in this repo: the driver web app (src/) and the ParkFee Owner workspace (apps/parkfee-owner).
+- Two apps in this repo: the driver web app (frontend/, with its server code in backend/ and shared/) and the ParkFee Owner workspace (apps/parkfee-owner).
 
 ## Capabilities and Constraints
 
@@ -39,13 +39,13 @@ A booked, specific bay in a private home or building, not a street spot or a pub
 
 ## Brand Commitments
 
-- Name: ParkFee. Mark: a map pin with a P on a folded map (src/components/brand-mark.tsx).
+- Name: ParkFee. Mark: a map pin with a P on a folded map (frontend/components/brand-mark.tsx).
 - Binding direction from the owner (2026-12-10): clean and minimal, Apple Human Interface Guidelines, proper fonts, smooth purposeful motion, responsive, no extra text. The Uber web booking page is the layout reference for search (request card, list, map).
 - Rejected and not to return: near-black pages with a neon accent, serif italic accent words, paper grain, glow blobs, small uppercase "eyebrow" labels, grids of icon cards, glass used as decoration, cartoon or toy vehicle renders. The owner calls these "vibecoded" and "slop".
 
 ## Evidence on Hand
 
-- Demo listings in src/driver/services/mock, with 3D map renders of each listing's real neighbourhood in public/demo/places (OpenFreeMap, credited).
+- Demo listings in shared/mock/fixtures.ts, with 3D map renders of each listing's real neighbourhood in frontend/public/demo/places (OpenFreeMap, credited).
 - Realistic vehicle models (CC BY 4.0, credited in THIRD_PARTY_NOTICES.md).
 - No real users, reviews, ratings, bookings counts or testimonials yet. Never invent stats, customer quotes or press.
 

@@ -9,6 +9,7 @@ import {
 import { readCheckInQr, type CheckInCredential } from "./checkIn.ts";
 import { newPasswordIssue } from "./password.ts";
 import { createOwner, demoOtp, demoOwnerId, demoWorkspace, emptyWorkspace } from "./mock.ts";
+import { driverAppUrl, exchange, linkAction, linkVersion, markOffline, mergeView } from "./link.ts";
 
 export const isMock = (process.env.NEXT_PUBLIC_APP_MODE ?? "mock") === "mock";
 const storageKey = "parkfee-owner-workspace-v1";
@@ -179,9 +180,32 @@ export const authService = {
   demo() { if (isMock) demoSignIn(); },
 };
 
+/** Mock mode with a driver app to talk to (NEXT_PUBLIC_DRIVER_APP_URL, "off" to work alone). */
+export const linked = isMock && Boolean(driverAppUrl);
+
+/**
+ * Owner link round trip: send the spaces, take the drivers' bookings back.
+ * The merge lands on a fresh read of the workspace, so an edit made while the
+ * request was out isn't overwritten.
+ */
+async function syncWithDrivers(snapshot: Workspace) {
+  try {
+    const view = await exchange(snapshot, photoForDrivers);
+    const fresh = workspace(snapshot.owner.id);
+    return persist(mergeView(fresh, view));
+  } catch {
+    const fresh = workspace(snapshot.owner.id);
+    return fresh.link?.state === "offline" ? fresh : persist(markOffline(fresh));
+  }
+}
+
 type OwnerInput = Pick<Owner, "name" | "phone" | "bio" | "property" | "permission">;
 export const ownerService = {
-  async load() { return isMock ? workspace() : api<Workspace>("/workspace"); },
+  async load() {
+    if (!isMock) return api<Workspace>("/workspace");
+    const state = workspace();
+    return linked ? syncWithDrivers(state) : state;
+  },
   async update(input: OwnerInput, submit = false) {
     if (!isMock) return api<Owner>("/profile", { ...input, submit }, "PATCH");
     const state = workspace();
@@ -339,6 +363,14 @@ export const bookingService = {
   async action(id: string, action: BookingAction, input: BookingActionInput = {}) {
     if (!isMock) return api<Booking>("/bookings/" + id + "/actions", { action, ...input });
     const state = workspace();
+    const current = getBooking(state, id);
+    if (current.linked) {
+      // A driver's booking from the ParkFee app: the link checks it (and the driver's code) and tells the driver app.
+      if (!canAct(current, action)) throw new Error("This action is unavailable for the current booking status.");
+      const updated = await linkAction(state.owner.id, id, action, input);
+      persist(mergeView(workspace(state.owner.id), { bookings: [updated] }, { only: true }));
+      return updated;
+    }
     const booking = transitionMockBooking(state, id, action, input);
     persist(state);
     return booking;
@@ -367,7 +399,16 @@ export const notificationService = {
     if (isMock) {
       const listener = (event: StorageEvent) => { if (event.key === storageKey + ownerId) callback(); };
       window.addEventListener("storage", listener);
-      return () => window.removeEventListener("storage", listener);
+      // Driver bookings arrive through the link: check its version every few seconds and reload when it moves.
+      let last = read<Workspace | null>(storageKey + ownerId, null)?.link;
+      const poll = linked ? window.setInterval(() => {
+        if (document.visibilityState !== "visible") return;
+        void linkVersion().then(({ epoch, version }) => {
+          last = read<Workspace | null>(storageKey + ownerId, null)?.link ?? last;
+          if (last?.state !== "connected" || epoch !== last.epoch || version !== last.version) callback();
+        }, () => { if (last?.state === "connected") callback(); });
+      }, 4000) : undefined;
+      return () => { window.removeEventListener("storage", listener); if (poll) window.clearInterval(poll); };
     }
     const client = supabase();
     const channel = client.channel("owner-notifications-" + ownerId).on("postgres_changes", {
@@ -422,6 +463,27 @@ function photoDb() {
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
   });
+}
+
+/** Photos for the driver app, which runs on another origin: demo photos as data: URLs, static ones as absolute URLs. */
+const forDrivers = new Map<string, string>();
+async function photoForDrivers(photo: Photo) {
+  if (!photo.url.startsWith("mock:")) return /^https?:/.test(photo.url) ? photo.url : new URL(photo.url, location.origin).href;
+  const cached = forDrivers.get(photo.id);
+  if (cached) return cached;
+  const source = await photoService.source(photo);
+  if (!source) return "";
+  try {
+    const blob = await (await fetch(source)).blob();
+    const url = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(blob);
+    });
+    forDrivers.set(photo.id, url);
+    return url;
+  } finally { URL.revokeObjectURL(source); }
 }
 
 export const photoService = {
