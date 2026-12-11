@@ -6,12 +6,17 @@ import { parkingFee } from "@/driver/lib/money";
 import type { Availability, DayAvailability, ParkingDetails, ParkingSummary, Review, Slot, SlotState } from "@/driver/types";
 import { haversine, walkMinutes } from "@/content/places";
 import { MOCK_LISTINGS, photosFor, siteFor, type MockListing } from "./fixtures";
+import { linkedListing, linkedListings } from "./linked";
 import { load, otherBookedSlots, slotMs, type MockState } from "./store";
 
 const SLOTS_PER_DAY = 1440 / RULES.slotMinutes;
 const BLOCKING = new Set(["pending_approval", "payment_pending", "confirmed", "active"]);
 
-export const findListing = (id: string) => MOCK_LISTINGS.find((l) => l.id === id) ?? null;
+/** A demo listing, or a space listed in the owner app (see ./linked). */
+export const findListing = (id: string) => MOCK_LISTINGS.find((l) => l.id === id) ?? linkedListing(id);
+
+/** Everything drivers can search: the demo listings plus owner-app spaces that are live and approved. */
+export const searchableListings = () => [...MOCK_LISTINGS, ...linkedListings().filter((l) => l.linked?.bookable)];
 
 function hm(t: string) {
   const [h, m] = t.split(":").map(Number);
@@ -20,7 +25,29 @@ function hm(t: string) {
 
 export function isOpen(l: MockListing, slotStart: number) {
   const { weekday, minutesOfDay } = istParts(slotStart);
-  return l.hours.some((w) => w.weekday === weekday && minutesOfDay >= hm(w.start) && minutesOfDay + RULES.slotMinutes <= hm(w.end));
+  const open = l.hours.some((w) => w.weekday === weekday && minutesOfDay >= hm(w.start) && minutesOfDay + RULES.slotMinutes <= hm(w.end));
+  if (!open || !l.linked) return open;
+  // Owner-app spaces: the owner's blocked dates close the slot too.
+  return !l.linked.blocks.some((b) => Date.parse(b.start) < slotStart + slotMs && Date.parse(b.end) > slotStart);
+}
+
+/**
+ * Owner-app spaces can have several bays: a slot is booked once every bay is
+ * taken, counting this browser's bookings and everyone else's (busy, from the link).
+ */
+function linkedTaken(l: MockListing, slotStart: number, s: MockState | null, ignoreBookingId?: string) {
+  const x = l.linked!;
+  const slotEnd = slotStart + slotMs, buffer = l.buffer_minutes * 60_000;
+  const overlaps = (start: string, end: string) => Date.parse(start) < slotEnd && Date.parse(end) + buffer > slotStart;
+  const mine = new Set<string>();
+  let taken = 0;
+  for (const b of s?.bookings ?? []) {
+    if (b.listing_id !== l.id) continue;
+    mine.add(b.id);
+    if (b.id !== ignoreBookingId && BLOCKING.has(b.status) && overlaps(b.starts_at, b.ends_at)) taken++;
+  }
+  for (const b of x.busy) if (!mine.has(b.id) && b.id !== ignoreBookingId && overlaps(b.start, b.end)) taken++;
+  return taken >= Math.max(1, x.capacity);
 }
 
 const otherCache = new Map<string, Set<number>>();
@@ -44,6 +71,7 @@ function othersFor(l: MockListing, date: string) {
  */
 export function baseSlotState(l: MockListing, slotStart: number): "closed" | "booked" | "free" {
   if (!isOpen(l, slotStart)) return "closed";
+  if (l.linked) return linkedTaken(l, slotStart, null) ? "booked" : "free";
   const { date } = istParts(slotStart);
   const idx = Math.round((slotStart - fromIST(date).getTime()) / slotMs);
   return othersFor(l, date).has(idx) ? "booked" : "free";
@@ -55,6 +83,10 @@ export function slotState(l: MockListing, slotStart: number, now: number, s: Moc
   if (slotStart + Math.min(slotMs, RULES.noShowGraceMinutes * 60_000) <= now) return "unavailable";
   if (slotStart > now + RULES.maxAdvanceDays * 86_400_000) return "unavailable";
   if (!isOpen(l, slotStart)) return "unavailable";
+  if (l.linked) {
+    if (slotStart < now + l.linked.notice_minutes * 60_000) return "unavailable";
+    return linkedTaken(l, slotStart, s, ignoreBookingId) ? "booked" : "available";
+  }
   const slotEnd = slotStart + slotMs;
   for (const b of s.bookings) {
     if (b.listing_id !== l.id || b.id === ignoreBookingId || !BLOCKING.has(b.status)) continue;

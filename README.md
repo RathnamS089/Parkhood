@@ -36,6 +36,8 @@ UI code only imports `@/driver/services`; each service has a mock and a shared a
 
 The [ParkFee Owner workspace](./apps/parkfee-owner/README.md) runs as a separate app from this repository. It includes a local demo and a shared API integration contract.
 
+Run both in mock mode and they are linked: start this app with `npm run dev` (port 3000) and the owner app with `npm run dev -- --port 3001` in `apps/parkfee-owner`. The owner's live spaces (photos, prices, hours, rules) then show up in driver search, and drivers' requests, bookings, reviews and messages show up in the owner app, where the owner approves, checks drivers in and cancels. How it works, the settings and its limits: [docs/owner-link.md](docs/owner-link.md). Every space and public lot also has a Google Maps directions link (no key needed): to the approximate area before booking, to the exact spot once a booking is confirmed.
+
 ## Stack
 Next.js 16 (App Router) · React 19 · TypeScript · Tailwind CSS 4 · Radix primitives · Framer Motion · Lucide · React Hook Form · Zod · sonner · Supabase (Postgres + PostGIS, Auth, Storage, Realtime, RLS) · Vitest · Playwright. Planned: Google Maps, Razorpay, Gemini, Resend, Web Push, Vercel.
 

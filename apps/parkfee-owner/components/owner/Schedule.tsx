@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { AlertTriangle, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Clock3, KeyRound, MapPin, MessageSquare, Phone, ScanLine, ShieldCheck, X } from "lucide-react";
+import { AlertTriangle, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Clock3, KeyRound, MapPin, MessageSquare, Phone, ScanLine, ShieldCheck, Smartphone, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
   atLocal, cancellationReasons, canAct, checkInWindow, dateLabel, dateOffset, durationLabel, elapsedMinutes, formatDate, formatTime,
@@ -12,7 +12,7 @@ import { readCheckInQr } from "../../lib/owner/checkIn";
 import { demoOtp } from "../../lib/owner/mock";
 import { bookingService, isMock, ownerService } from "../../lib/owner/services";
 import type { Run } from "./Dashboard";
-import { Avatar, BookingBadge, BookingRow, Button, ButtonLink, EmptyState, Field, IconButton, InlineMessage, PageTitle, SectionTitle, VehicleLine } from "./ui";
+import { Avatar, Badge, BookingBadge, BookingRow, Button, ButtonLink, EmptyState, Field, IconButton, InlineMessage, PageTitle, SectionTitle, VehicleLine } from "./ui";
 
 const views = ["Day", "Week", "Month", "List"] as const;
 const tabs = ["Upcoming", "Active", "Completed", "Cancelled"] as const;
@@ -146,6 +146,7 @@ export function BookingDetails({ booking, data, run, busy }: { booking: Booking;
   const status = booking.status;
   const now = useCheckInClock(booking);
   const listing = data.listings.find(item => item.id === booking.listingId);
+  const notes = (data.link?.notes ?? []).filter(note => note.bookingId === booking.id);
   const path = "/bookings/" + booking.id;
   const actions: { name: BookingAction; label: string; success: string; confirm?: string }[] = [
     { name: "approve", label: "Approve booking", success: "Booking approved. Awaiting driver payment." },
@@ -153,7 +154,9 @@ export function BookingDetails({ booking, data, run, busy }: { booking: Booking;
     { name: "depart", label: "Confirm departure", success: "Vehicle departure confirmed.", confirm: "Confirm the vehicle has left the property?" },
   ];
   return <>
-    <PageTitle title="Booking details" subtitle={booking.reference} back={{ href: "/schedule", label: "Schedule" }}><BookingBadge status={status} /></PageTitle>
+    <PageTitle title="Booking details" subtitle={booking.reference} back={{ href: "/schedule", label: "Schedule" }}>
+      {booking.linked && <Badge tone="blue"><Smartphone size={13} /> Booked in the ParkFee app</Badge>}<BookingBadge status={status} />
+    </PageTitle>
     <div className="detail-grid">
       <section className="card detail-card">
         <div className="booking-profile"><Avatar size={58} initials={booking.customer.initials} src={booking.customer.avatar} /><div><h2>{booking.customer.name}</h2><VehicleLine booking={booking} /></div></div>
@@ -163,7 +166,16 @@ export function BookingDetails({ booking, data, run, busy }: { booking: Booking;
           <div><dt>Leaves</dt><dd>{formatDate(booking.endsAt, { weekday: "short", day: "numeric", month: "short" })} · {formatTime(booking.endsAt)}</dd></div>
           <div><dt>Duration</dt><dd>{durationLabel(elapsedMinutes(booking.startsAt, booking.endsAt))}</dd></div>
           <div><dt>Payment status</dt><dd>{paymentLabels[booking.paymentStatus]}</dd></div><div><dt>Expected earnings</dt><dd>{money(booking.expectedPaise)}</dd></div>
+          {booking.linked && booking.parkingFeePaise !== undefined && <div><dt>Driver paid (parking fee)</dt><dd>{money(booking.parkingFeePaise)}</dd></div>}
+          {booking.checkedInAt && <div><dt>Checked in</dt><dd>{formatTime(booking.checkedInAt)}</dd></div>}
+          {booking.checkedOutAt && <div><dt>Checked out</dt><dd>{formatTime(booking.checkedOutAt)}</dd></div>}
         </dl>
+        {booking.review && <div className="link-review"><strong>{booking.customer.name.split(" ")[0]}&rsquo;s review</strong>
+          <span className="stars" aria-label={booking.review.parkingRating + " out of 5 stars"}>{"★".repeat(booking.review.parkingRating)}{"☆".repeat(5 - booking.review.parkingRating)}</span>
+          {booking.review.comment && <p className="body-copy">{booking.review.comment}</p>}</div>}
+        {notes.length > 0 && <><SectionTitle title="From the driver" /><ul className="link-notes">{notes.map(note => <li key={note.id}>
+          <strong>{note.kind === "issue" ? "Issue reported" + (note.category ? " · " + note.category.replace(/_/g, " ") : "") : "Message"}</strong>
+          <span>{note.text}</span><small>{formatDate(note.at)} · {formatTime(note.at)}</small></li>)}</ul></>}
         {booking.cancellation && <InlineMessage>Cancellation reason · {booking.cancellation.reason}{booking.cancellation.details ? " · " + booking.cancellation.details : ""}</InlineMessage>}
         {booking.extension && canAct(booking, "approve_extension") && <div className="suggestion-box"><h3>Extension request</h3>
           <p>{booking.customer.name} requested to stay until {formatDate(booking.extension.endsAt)} at {formatTime(booking.extension.endsAt)}.</p>
@@ -264,7 +276,9 @@ export function CheckIn({ booking, run, busy }: { booking: Booking; run: Run; bu
       {eligible ? <>
         {qrPayload ? <InlineMessage>QR scanned. Confirm arrival to verify the credential.</InlineMessage> : <>
           <Field label="Customer’s six-digit OTP" help="Ask the driver for the check-in code in their booking."><input className="otp-input" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" required value={otp} maxLength={6} onChange={event => setOtp(event.target.value.replace(/\D/g, ""))} /></Field>
-          {isMock && <InlineMessage>Demo check-in code · {demoOtp}</InlineMessage>}
+          {isMock && (booking.linked
+            ? <InlineMessage>Ask {booking.customer.name.split(" ")[0]} for the six-digit code on their booking in the ParkFee app, or scan their QR.</InlineMessage>
+            : <InlineMessage>Demo check-in code · {demoOtp}</InlineMessage>)}
         </>}
         {!qrPayload && scannerError && <InlineMessage type="error">{scannerError}</InlineMessage>}
         {scanning && <video className="qr-video" ref={video} muted playsInline />}
@@ -309,7 +323,7 @@ export function CancelBooking({ booking, run, busy }: { booking: Booking; run: R
         <div className="booking-profile"><Avatar initials={booking.customer.initials} src={booking.customer.avatar} /><div><strong>{booking.customer.name}</strong><VehicleLine booking={booking} /></div></div>
         <dl className="definition-grid"><div><dt>Arrival</dt><dd>{formatDate(booking.startsAt)} · {formatTime(booking.startsAt)}</dd></div>
           <div><dt>Expected earnings</dt><dd>{money(booking.expectedPaise)}</dd></div><div><dt>Payment</dt><dd>{paymentLabels[booking.paymentStatus]}</dd></div></dl>
-        <InlineMessage>{booking.paymentStatus === "paid" ? (isMock ? "The demo records a pending refund. No money moves." : "The shared payment service will calculate and process any refund due to the driver.") : "This booking has no paid amount to refund."}</InlineMessage>
+        <InlineMessage>{booking.paymentStatus === "paid" ? (booking.linked ? "The driver gets a full refund in the ParkFee app (demo, no money moves) and is told your reason." : isMock ? "The demo records a pending refund. No money moves." : "The shared payment service will calculate and process any refund due to the driver.") : "This booking has no paid amount to refund."}</InlineMessage>
       </aside>
     </div>
   </>;

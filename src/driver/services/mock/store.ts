@@ -48,6 +48,9 @@ export interface MockBooking {
   cashback_returned_paise?: number;
   /** The rush server's hold behind this booking's payment hold (instant-book spaces). */
   rush_hold_id?: string | null;
+  /** Owner-app spaces: the last owner action applied from the owner link, and the link run it came from. */
+  link_epoch?: string | null;
+  link_seq?: number;
 }
 
 export interface MockWaitlist {
@@ -251,6 +254,13 @@ export function load(): MockState {
 export function save(s: MockState) {
   cache = s;
   writeJSON(STORE_KEY, s);
+  saveHook?.(s);
+}
+
+/** Set by ../owner-link.ts: bookings on owner-app spaces are sent to the owner after every change. */
+let saveHook: ((s: MockState) => void) | null = null;
+export function setSaveHook(fn: (s: MockState) => void) {
+  saveHook = fn;
 }
 
 export function mutate<T>(fn: (s: MockState) => T): T {

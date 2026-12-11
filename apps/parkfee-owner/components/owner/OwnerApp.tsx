@@ -3,10 +3,11 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { motion, useReducedMotion } from "framer-motion";
-import { Bell, CalendarDays, Check, ChevronDown, CircleParking, FlaskConical, LayoutGrid, LogOut, Settings2, UserRound, Wallet, X } from "lucide-react";
+import { Bell, CalendarDays, Check, ChevronDown, CircleParking, FlaskConical, LayoutGrid, Link2, Link2Off, LogOut, Settings2, UserRound, Wallet, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, Suspense, type ReactNode } from "react";
 import { initials, type Theme, type Workspace } from "../../lib/owner/domain";
-import { authService, isMock, notificationService, ownerService } from "../../lib/owner/services";
+import { authService, isMock, linked, notificationService, ownerService } from "../../lib/owner/services";
+import { driverAppUrl } from "../../lib/owner/link";
 import { AuthScreen, Notifications, OwnerProfile, Settings } from "./Account";
 import { Dashboard, type Run } from "./Dashboard";
 import { Payouts, Revenue, Transactions } from "./Earnings";
@@ -137,7 +138,7 @@ export function OwnerApp({ children }: { children: ReactNode }) {
           : !listing ? listingMissing
           : action === "edit" && listing.status !== "archived" ? <ListingWizard data={data} listing={listing} run={run} busy={busy} />
           : action === "availability" ? <ListingAvailability data={data} listing={listing} run={run} busy={busy} />
-          : <ListingDetails listing={listing} run={run} busy={busy} />;
+          : <ListingDetails data={data} listing={listing} run={run} busy={busy} />;
         break;
       case "bookings":
         content = !booking ? bookingMissing : action === "check-in" ? <CheckIn booking={booking} run={run} busy={busy} />
@@ -170,6 +171,9 @@ export function OwnerApp({ children }: { children: ReactNode }) {
         <div className="mobile-brand"><Brand /></div>
         <div className="topbar-actions">
           {isMock && <span className="demo-indicator"><FlaskConical size={14} /><span>Demo workspace</span></span>}
+          {linked && data && (data.link?.state === "connected"
+            ? <a className="demo-indicator link-indicator" href={driverAppUrl} target="_blank" rel="noreferrer" title="Your live spaces show in the ParkFee app, and drivers' bookings show here."><Link2 size={14} /><span>Linked to the ParkFee app</span></a>
+            : <span className="demo-indicator link-indicator link-off" title={"Start the ParkFee app at " + driverAppUrl + " to see drivers' bookings here."}><Link2Off size={14} /><span>ParkFee app not reachable</span></span>)}
           <Link className="icon-button notification-button" href="/notifications" aria-label={unread ? "Notifications, " + unread + " unread" : "Notifications"}><Bell size={18} />{unread > 0 && <i />}</Link>
           {hasProfile && <div className="account-menu-wrap">
             <button type="button" className="account-menu-button" aria-label="Owner profile menu" aria-expanded={menu} onClick={() => setMenu(!menu)} onKeyDown={event => { if (event.key === "Escape") setMenu(false); }}>

@@ -16,6 +16,10 @@ Open [ParkFee Owner](http://localhost:3001). In mock mode, a new browser opens a
 
 The mock check-in code is displayed when check-in opens. The demo accepts the driver's `parkfee:mock:<booking-id>` QR for the same booking. The two mock workspaces use separate sample data. Listings submitted by test owners enter review. The pre-approved sample listings let you try pausing and reactivating a space. Transactions and settlements are sample records and payout requests are disabled.
 
+### Linked with the driver app
+
+In mock mode the workspace links with the ParkFee driver app running at `NEXT_PUBLIC_DRIVER_APP_URL` (`http://localhost:3000` in development; start it with `npm run dev` in the repository root). The top bar shows whether it is linked. Live, approved spaces are published to drivers with their photos, prices, hours and rules, and drivers' requests and bookings appear in the dashboard, schedule and notifications, marked **Booked in the ParkFee app**, with their reviews and messages. Approving, declining, checking in with the driver's code or QR, confirming departure and cancelling reach the driver within seconds. Each space's page links to Google Maps for directions to its pin. Set `NEXT_PUBLIC_DRIVER_APP_URL=off` to work alone; a production build links only when the variable is set. Details and limits: [docs/owner-link.md](../../docs/owner-link.md).
+
 ## Checks
 
 ```sh

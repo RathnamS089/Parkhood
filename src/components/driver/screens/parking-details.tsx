@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, BadgeCheck, Check, ChevronDown, CircleAlert, CircleCheck, Footprints, Heart, Lock, Share2, Star } from "lucide-react";
+import { ArrowLeft, BadgeCheck, Check, ChevronDown, CircleAlert, CircleCheck, Footprints, Heart, Lock, Navigation, Share2, Star, Store } from "lucide-react";
 import { toast } from "sonner";
 import { useSession } from "@/driver/hooks/session";
 import { useAsync } from "@/driver/hooks/use-async";
@@ -11,8 +11,9 @@ import { formatINR, parkingFee } from "@/driver/lib/money";
 import { firstBlocked, slotIndexAt, slotIndexEndingAt } from "@/driver/lib/slots";
 import { fmtDay, fmtTime, formatMinutes, istParts } from "@/driver/lib/time";
 import { tripFromParams, tripToParams } from "@/driver/lib/trip";
-import { availabilityService, errorMessage, parkingService } from "@/driver/services";
+import { availabilityService, errorMessage, isOwnerAppSpace, parkingService } from "@/driver/services";
 import type { ParkingDetails, Slot, WeeklyWindow } from "@/driver/types";
+import { googleMapsDirectionsUrl } from "@/lib/directions";
 import { cn } from "@/lib/utils";
 import { VehicleIcon } from "../parking-card";
 import { ParkingPhoto, PhotoCredits } from "../parking-photo";
@@ -102,6 +103,7 @@ export function ParkingDetailsScreen({ id }: { id: string }) {
                 {p.verified && <Badge tone="success"><BadgeCheck />Verified space</Badge>}
                 {!p.instant_book && <Badge tone="warning">Owner approves requests</Badge>}
                 {p.is_mock && <MockBadge>Demo listing</MockBadge>}
+                {isOwnerAppSpace(p.id) && <Badge><Store />Listed in the owner app</Badge>}
               </div>
             </header>
 
@@ -180,7 +182,11 @@ export function ParkingDetailsScreen({ id }: { id: string }) {
             <section className="space-y-4">
               <h2 className="text-[22px] font-semibold tracking-[-0.015em]">Where it is</h2>
               <p className="text-[17px]">{p.approx_area}{trip.dest ? <span className="text-muted-foreground">, near {trip.dest.name}</span> : null}</p>
-              <p className="flex items-start gap-2 text-[15px] text-muted-foreground"><Lock className="mt-0.5 size-4 shrink-0" aria-hidden />The exact address, entrance photo and entry steps are shared once your booking is confirmed.</p>
+              {/* Google Maps by URL: no key needed. Before booking it can only point at the area (about 150 m). */}
+              <Button asChild variant="outline">
+                <a href={googleMapsDirectionsUrl(p.approx_location)} target="_blank" rel="noreferrer"><Navigation />Directions to the area<span className="sr-only"> in Google Maps (opens in a new tab)</span></a>
+              </Button>
+              <p className="flex items-start gap-2 text-[15px] text-muted-foreground"><Lock className="mt-0.5 size-4 shrink-0" aria-hidden />The exact address, entrance photo and entry steps are shared once your booking is confirmed, with directions to the exact spot.</p>
             </section>
 
             <section className="space-y-4">

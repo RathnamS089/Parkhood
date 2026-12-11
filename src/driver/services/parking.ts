@@ -9,15 +9,18 @@ import { serverNow, syncServerClock } from "@/driver/lib/time";
 import type { LatLng, ParkingDetails, ParkingSummary, SearchFilters, SearchQuery, SortKey } from "@/driver/types";
 import { ServiceError } from "./errors";
 import { request } from "./http";
-import { MOCK_LISTINGS } from "./mock/fixtures";
-import { findListing, toDetails, toSummary } from "./mock/engine";
+import { findListing, searchableListings, toDetails, toSummary } from "./mock/engine";
+import { linkReady } from "./owner-link";
 import { requireUserId } from "./mock/session";
 import { latency, load, mutate, suspensionOf, sweep } from "./mock/store";
 
-/** Spaces drivers can see: a host suspended from the admin space has their spaces taken out of search. */
+/**
+ * Spaces drivers can see: the demo listings plus live spaces from the owner app.
+ * A host suspended from the admin space has their spaces taken out of search.
+ */
 const visibleListings = () => {
   const s = load();
-  return MOCK_LISTINGS.filter((l) => !suspensionOf(s, l.owner.id));
+  return searchableListings().filter((l) => !suspensionOf(s, l.owner.id));
 };
 
 export interface SearchResponse { items: ParkingSummary[]; total: number; server_now: string }
@@ -34,7 +37,7 @@ export interface ParkingService {
 
 export const mockParking: ParkingService = {
   async search(q, filters = {}, sort = "recommended") {
-    await latency(420);
+    await Promise.all([latency(420), linkReady()]);
     const s = load();
     sweep(s);
     const now = Date.now();
@@ -51,23 +54,23 @@ export const mockParking: ParkingService = {
     return { items: ordered, total: ordered.length, server_now: new Date(now).toISOString() };
   },
   async get(id) {
-    await latency(300);
+    await Promise.all([latency(300), linkReady()]);
     const l = findListing(id);
-    if (!l || suspensionOf(load(), l.owner.id)) throw new ServiceError("This parking space isn't available any more.", "not_found", 404);
+    if (!l || (l.linked && !l.linked.bookable) || suspensionOf(load(), l.owner.id)) throw new ServiceError("This parking space isn't available any more.", "not_found", 404);
     return toDetails(l, Date.now());
   },
   async recommended(near = DEFAULT_CENTER) {
-    await latency(350);
+    await Promise.all([latency(350), linkReady()]);
     const now = Date.now();
     return sortResults(visibleListings().map((l) => toSummary(l, { dest: near, now })).filter((p) => p.verified && (p.rating ?? 0) >= 4.7), "rating").slice(0, 6);
   },
   async nearby(near, limit = 6) {
-    await latency(350);
+    await Promise.all([latency(350), linkReady()]);
     const now = Date.now();
     return sortResults(visibleListings().map((l) => toSummary(l, { dest: near, now })), "distance").slice(0, limit);
   },
   async saved() {
-    await latency(300);
+    await Promise.all([latency(300), linkReady()]);
     const uid = requireUserId();
     const s = load();
     const now = Date.now();
