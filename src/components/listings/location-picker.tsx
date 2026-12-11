@@ -144,6 +144,7 @@ export function LocationPicker({
       }
     };
     sync("space", value, "#12b886", "P");
+    if (value) map.current.panTo(value);
     sync("entrance", entrance, "#f6d365", "E");
   }, [value, entrance]);
 

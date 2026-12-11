@@ -1,0 +1,39 @@
+# Fills src/content/osm-parking.json with every public parking lot in
+# Bengaluru from OpenStreetMap, then commits it to the branch you ran it on.
+# Run it from GitHub: Actions > "Refresh OSM parking lots" > Run workflow.
+# Runs only when you start it. Re-run every few weeks; OSM changes daily.
+name: Refresh OSM parking lots
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: refresh-osm-parking-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      # The script only imports src/lib/osm-parking.ts, so no npm install is needed.
+      - name: Fetch lots from Overpass
+        run: node scripts/fetch-osm-parking.mjs
+      - name: Commit the snapshot if it changed
+        run: |
+          if git diff --quiet -- src/content/osm-parking.json; then
+            echo "No change in the lots."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git add src/content/osm-parking.json
+          git commit -m "Refresh OpenStreetMap parking lots for Bengaluru"
+          git push

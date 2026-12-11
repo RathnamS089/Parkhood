@@ -4,9 +4,10 @@ import { redirect } from "next/navigation";
 import { ParkingSquare } from "lucide-react";
 import { PageHeader } from "@/components/layout/page-header";
 import { Card } from "@/components/ui/card";
-import { Badge, EmptyState } from "@/components/ui/misc";
+import { Badge, EmptyState, Notice } from "@/components/ui/misc";
 import { ListingActions, NewListingButton } from "@/components/listings/listing-actions";
 import { requireOnboarded } from "@/lib/auth";
+import { parseLotPrefill, prefillQuery } from "@/lib/lot-prefill";
 import { publicEnv } from "@/lib/env";
 import { STATUS_LABEL, listingPhotoUrl } from "@/lib/listing";
 import { createClient } from "@/lib/supabase/server";
@@ -14,8 +15,12 @@ import { formatINR } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "Your listings" };
 
-export default async function ListingsPage() {
-  const s = await requireOnboarded("/host/listings");
+export default async function ListingsPage({ searchParams }: PageProps<"/host/listings">) {
+  const sp = await searchParams;
+  // Arriving from "List it" on a public lot in the driver app.
+  const lot = parseLotPrefill(sp);
+  const back = lot ? `/host/listings?${prefillQuery(lot).slice(1)}` : "/host/listings";
+  const s = await requireOnboarded(back);
   if (!s.roles.includes("host")) redirect("/host/start");
   const supabase = await createClient();
   const { data: rows } = await supabase
@@ -29,6 +34,14 @@ export default async function ListingsPage() {
   return (
     <>
       <PageHeader title="Your listings" description="Drafts, listings awaiting checks, and live spaces." action={<NewListingButton />} />
+      {lot && (
+        <div className="mb-6">
+          <Notice title={`List ${lot.name || "this parking lot"} on ParkFee`}>
+            <p>Only list a lot you own or run. The pin starts on the lot from the map; you fill in the rest and our team checks it before drivers can book.</p>
+            <div className="mt-3"><NewListingButton label="Start this listing" query={prefillQuery(lot)} /></div>
+          </Notice>
+        </div>
+      )}
       {listings.length === 0 ? (
         <EmptyState icon={<ParkingSquare />} title="No spaces yet" description="It takes about 10 minutes. Have your phone ready to take a few photos." action={<NewListingButton label="List your first space" />} />
       ) : (

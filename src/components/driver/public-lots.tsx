@@ -1,6 +1,8 @@
 "use client";
-import { Bike, Car, Navigation } from "lucide-react";
+import { Bike, Car, Navigation, Plus } from "lucide-react";
 import type { PublicLot, PublicLotsResponse } from "@/driver/services";
+import { isMockMode } from "@/driver/config";
+import { lotPrefillParams } from "@/lib/lot-prefill";
 import { directionsUrl, lotLabel } from "@/lib/osm-parking";
 import { cn } from "@/lib/utils";
 
@@ -50,11 +52,17 @@ export function PublicLotsSection({ data, activeId, onHover, className }: {
               aria-label={`Directions to ${lotLabel(l)}`}>
               <Navigation className="size-3.5" aria-hidden /> Directions
             </a>
+            {/* Listing needs a real host account, so the button only shows in shared mode. */}
+            {!isMockMode && <a href={`/host/listings?${lotPrefillParams(l)}`}
+              className="grid size-8 shrink-0 place-items-center rounded-full bg-field hover:bg-[color-mix(in_oklab,var(--field),var(--foreground)_6%)]"
+              aria-label={`Own or run ${lotLabel(l)}? List it on ParkFee`} title="Own or run this lot? List it on ParkFee">
+              <Plus className="size-4" aria-hidden />
+            </a>}
           </li>
         ))}
       </ul>
       <p className="px-2 pt-1 text-[12px] text-muted-foreground">
-        Lot data <a href={data.attribution.url} target="_blank" rel="noreferrer" className="underline underline-offset-2">{data.attribution.text}</a>.
+        {!isMockMode && <>Run one of these lots? Tap <Plus className="inline size-3 align-[-1px]" aria-label="plus" /> to list it on ParkFee. </>}Lot data <a href={data.attribution.url} target="_blank" rel="noreferrer" className="underline underline-offset-2">{data.attribution.text}</a>.
       </p>
     </section>
   );
