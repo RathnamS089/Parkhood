@@ -17,10 +17,10 @@ export function watchErrors(page: Page) {
 }
 
 /**
- * Clears the in-process rush engine (live holds, the line, the simulator) so a
+ * Clears the in-process rush engine (live holds and the line) so a
  * run never sees holds or bookings left over from an earlier run or project.
  */
 export async function resetRush(request: APIRequestContext) {
-  const r = await request.post("/api/rush/demo", { data: { action: "reset_all" } });
+  const r = await request.post("/api/rush/testing", { data: { action: "reset_all" } });
   expect(r.ok()).toBeTruthy();
 }

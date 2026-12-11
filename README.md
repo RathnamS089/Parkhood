@@ -15,13 +15,9 @@ npm run dev            # NEXT_PUBLIC_APP_MODE defaults to mock
 
 Open http://localhost:3000, tap **Sign in** and use the demo account **driver@parkfee.dev / ParkFee2026** (or create your own; mock accounts live in your browser). Search a place such as "Jayanagar Metro", pick a space, choose a time on the timeline and pay with the **simulated** provider. Everything in mock mode is labelled: no money moves, addresses are demo addresses, and Settings → "Reset mock data" starts over. The app installs as a PWA from the browser menu.
 
-### Try rush hour (the booking line)
+### Rush hour (the booking line)
 
-Open http://localhost:3000/demo/rush, press **Start** and watch hundreds of simulated drivers go after one space: the line, holds, clashes refused and the day filling up live, with a double-booking audit. Press **Join the line yourself** to wait in the same line in another tab: you see your place, then get a turn, and the time you hold shows as "On hold" to everyone else until you pay. Open two browsers on the same space to see one driver's hold appear on the other's timeline. To hit the HTTP API from outside the browser:
-
-```bash
-npm run demo:flood -- --users 400      # needs `npm run dev` running; exits 1 on any double booking
-```
+Busy spaces get a waiting line, like a ticketing site's waiting room: a few drivers choose at a time (10 by default, each with a 3-minute turn), everyone else sees their place in line and an ETA, and a time someone is paying for shows as "On hold" to everyone else until it is paid or released (10-minute hold). Open the same instant-book space in two browsers and press Continue in one to see the hold appear on the other's timeline.
 
 ### Driver app modes
 

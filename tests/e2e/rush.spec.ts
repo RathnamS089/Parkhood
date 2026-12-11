@@ -37,7 +37,7 @@ test.beforeEach(async ({ request }) => {
 test("rush hour: the line, a live hold and no double booking", async ({ browser, request, page }) => {
   const date = tomorrowIST();
   const viewport = page.viewportSize() ?? { width: 1366, height: 900 };
-  const r = await request.post("/api/rush/demo", { data: { action: "configure", config: { parking_id: SPACE, date, capacity: 2, admit_seconds: 120, hold_seconds: 120 } } });
+  const r = await request.post("/api/rush/testing", { data: { action: "configure", config: { parking_id: SPACE, date, capacity: 2, admit_seconds: 120, hold_seconds: 120 } } });
   expect(r.ok()).toBeTruthy();
 
   // Two drivers get in straight away and see whose turn it is.
@@ -77,7 +77,7 @@ test("rush hour: the line, a live hold and no double booking", async ({ browser,
   await expect.poll(() => booked(b).count()).toBeGreaterThan(before);
 
   // The server audit agrees: one paid booking and no overlaps.
-  const audit = await request.post("/api/rush/demo", { data: { action: "audit", config: { parking_id: SPACE, date } } });
+  const audit = await request.post("/api/rush/testing", { data: { action: "audit", config: { parking_id: SPACE, date } } });
   const { data } = await audit.json();
   expect(data.stats.double_bookings).toBe(0);
   expect(data.bookings).toHaveLength(1);

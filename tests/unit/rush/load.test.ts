@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { RushEngine, type BaseState } from "@/lib/rush/engine";
-import { RushSimulator, rng } from "@/lib/rush/simulator";
+import { RushSimulator, rng } from "./simulator";
 import { fromIST } from "@/driver/lib/time";
 
 const DAY = "2027-01-15";

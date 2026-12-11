@@ -1,5 +1,5 @@
 /**
- * Rush simulator: hundreds of pretend drivers going after one popular space
+ * TEST HELPER (not shipped in the app). Rush simulator: hundreds of pretend drivers going after one popular space
  * on one day, through the same engine calls the real app makes. Each bot
  * joins the line, waits its turn, looks at the timeline (a few seconds out of
  * date, like a real person), tries to hold a time, and then pays, presses
@@ -7,8 +7,8 @@
  * refuse every overlapping hold.
  */
 import { fromIST, istParts } from "@/driver/lib/time";
-import type { RushEngine } from "./engine";
-import type { RushDemoConfig, RushDemoReport } from "./types";
+import type { RushEngine } from "@/lib/rush/engine";
+import type { RushEvent, RushHistoryPoint, RushStats } from "@/lib/rush/types";
 
 type BotState = "pending" | "waiting" | "browsing" | "holding" | "done";
 type Outcome = "pay" | "abandon" | "expire";
@@ -237,4 +237,32 @@ export function emptyStats() {
 /** Default demo day: tomorrow in Bengaluru, so the whole evening is still ahead. */
 export function defaultDemoDate(now = Date.now()) {
   return istParts(now + 86_400_000).date;
+}
+
+export interface RushDemoConfig {
+  parking_id: string;
+  date: string;
+  users: number;
+  /** Arrivals spread over this many seconds (front-loaded, like a sale opening). */
+  arrival_seconds: number;
+  capacity: number;
+  admit_seconds: number;
+  hold_seconds: number;
+  /** Share of drivers who pay once they hold. */
+  pay_rate: number;
+  /** Share who press back and release the hold; the rest let it run out. */
+  abandon_rate: number;
+}
+
+export interface RushDemoReport {
+  server_now: string;
+  config: RushDemoConfig | null;
+  running: boolean;
+  started_at: string | null;
+  bots: { total: number; pending: number; active: number; finished: number };
+  stats: RushStats;
+  history: RushHistoryPoint[];
+  events: RushEvent[];
+  /** Base day (closed hours and existing bookings) merged with live holds. */
+  slots: { starts_at: string; state: "closed" | "free" | "held" | "booked" }[];
 }

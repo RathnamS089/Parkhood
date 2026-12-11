@@ -28,7 +28,7 @@ export interface TicketView {
   /** Length of a turn (time to pick a slot once let in). */
   admit_window_ms: number;
   hold_id: string | null;
-  /** True when this room runs demo timing (short holds) for the rush simulator. */
+  /** True when this room runs short test timing (set by the e2e test hook), so the turn bar shows even without a line. */
   demo: boolean;
 }
 
@@ -95,31 +95,3 @@ export interface RushEvent {
 }
 
 export interface RushHistoryPoint { t: number; waiting: number; shopping: number; holding: number; booked: number }
-
-export interface RushDemoConfig {
-  parking_id: string;
-  date: string;
-  users: number;
-  /** Arrivals spread over this many seconds (front-loaded, like a sale opening). */
-  arrival_seconds: number;
-  capacity: number;
-  admit_seconds: number;
-  hold_seconds: number;
-  /** Share of drivers who pay once they hold. */
-  pay_rate: number;
-  /** Share who press back and release the hold; the rest let it run out. */
-  abandon_rate: number;
-}
-
-export interface RushDemoReport {
-  server_now: string;
-  config: RushDemoConfig | null;
-  running: boolean;
-  started_at: string | null;
-  bots: { total: number; pending: number; active: number; finished: number };
-  stats: RushStats;
-  history: RushHistoryPoint[];
-  events: RushEvent[];
-  /** Base day (closed hours and existing bookings) merged with live holds. */
-  slots: { starts_at: string; state: "closed" | "free" | "held" | "booked" }[];
-}

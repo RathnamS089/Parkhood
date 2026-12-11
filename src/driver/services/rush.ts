@@ -7,7 +7,7 @@
  * Deliberately doesn't use http.ts: rush timestamps come as "ms left" so a
  * wrong device clock (or a test's fake clock) never breaks a countdown.
  */
-import type { HoldView, RushDemoConfig, RushDemoReport, RushSnapshot, TicketView } from "@/lib/rush/types";
+import type { HoldView, RushSnapshot, TicketView } from "@/lib/rush/types";
 import { ServiceError } from "./errors";
 import { kv } from "./storage";
 
@@ -86,20 +86,6 @@ export const rushService = {
     });
     es.onerror = () => onStatus?.(false);
     return () => es.close();
-  },
-
-  demo: {
-    report: () => call<RushDemoReport>("/demo"),
-    start: (config: Partial<RushDemoConfig> & { parking_id: string }) => call<RushDemoReport>("/demo", { method: "POST", body: { action: "start", config } }),
-    stop: () => call<RushDemoReport>("/demo", { method: "POST", body: { action: "stop" } }),
-    reset: () => call<RushDemoReport>("/demo", { method: "POST", body: { action: "reset" } }),
-    subscribe(onReport: (r: RushDemoReport) => void) {
-      const es = new EventSource("/api/rush/demo/stream");
-      es.addEventListener("snapshot", (e) => {
-        try { onReport(JSON.parse((e as MessageEvent<string>).data) as RushDemoReport); } catch { /* ignore */ }
-      });
-      return () => es.close();
-    },
   },
 };
 
