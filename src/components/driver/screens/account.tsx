@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useTheme } from "next-themes";
 import { AnimatePresence, motion } from "framer-motion";
-import { Bell, BellOff, Bookmark, Car, ChevronRight, CircleHelp, Gift, LogOut, Mail, Monitor, Moon, RotateCcw, Settings, Sun, User } from "lucide-react";
+import { Bell, BellOff, Bookmark, Car, ChevronRight, CircleHelp, Gift, LogOut, Mail, Monitor, Moon, RotateCcw, Settings, Sun, User, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -112,6 +112,7 @@ export function ProfileScreen() {
     { href: "/notifications", label: "Notifications", Icon: Bell },
     { href: "/settings", label: "Settings", Icon: Settings },
     { href: "/help", label: "Help and support", Icon: CircleHelp },
+    ...(u.roles?.includes("admin") ? [{ href: "/admin", label: "Admin", Icon: ShieldCheck }] : []),
   ];
   return (
     <div>

@@ -7,10 +7,10 @@ import { errorResponse, ok } from "@/lib/payments/route-helpers";
 const schema = z.object({
   payment_id: z.string().max(64),
   amount_paise: z.number().int().positive(),
-  reason: z.enum(["cancellation", "late_payment"]),
+  reason: z.enum(["cancellation", "late_payment", "admin_refund"]),
 });
 
-/** Demo app only: refunds a Razorpay test payment when a demo booking is cancelled. */
+/** Demo app only: refunds a Razorpay test payment when a demo booking is cancelled or an admin refunds it. */
 export async function POST(req: Request) {
   const ctx = demoContext(req, 10);
   if (!ctx.ok) return ctx.response;

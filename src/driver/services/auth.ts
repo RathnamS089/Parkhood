@@ -12,7 +12,7 @@ import { APP_MODE, MOCK_SESSION_COOKIE } from "@/driver/config";
 import type { Session, User } from "@/driver/types";
 import { ServiceError } from "./errors";
 import { request, setTokenProvider } from "./http";
-import { latency, load, mutate, uuid } from "./mock/store";
+import { latency, load, mutate, suspensionOf, uuid } from "./mock/store";
 
 export interface SignUpInput { full_name: string; email: string; password: string }
 export interface OnboardingInput { full_name: string; phone: string; accepted_terms: true }
@@ -55,7 +55,12 @@ const norm = (e: string) => e.trim().toLowerCase();
 export const mockAuth: AuthService = {
   async getSession() {
     const s = load();
-    const acc = s.accounts.find((a) => a.user.id === s.sessionUserId);
+    let acc = s.accounts.find((a) => a.user.id === s.sessionUserId);
+    // Suspended from the admin space: signed out on the next check.
+    if (acc && suspensionOf(s, acc.user.id)) {
+      mutate((st) => void (st.sessionUserId = null));
+      acc = undefined;
+    }
     setMockCookie(Boolean(acc));
     return acc ? mockSession(acc.user) : null;
   },
@@ -63,6 +68,7 @@ export const mockAuth: AuthService = {
     await latency(450);
     const acc = load().accounts.find((a) => a.user.email === norm(email));
     if (!acc || acc.password !== password) throw new ServiceError("Email or password is incorrect.", "unauthenticated", 401);
+    if (suspensionOf(load(), acc.user.id)) throw new ServiceError("This account is suspended. Contact ParkFee support to appeal.", "forbidden", 403);
     mutate((s) => void (s.sessionUserId = acc.user.id));
     setMockCookie(true);
     const session = mockSession(acc.user);
@@ -150,8 +156,10 @@ async function supabase() {
   return getBrowserClient();
 }
 
-function toUser(p: MeResponse["profile"], email: string | null): User {
-  return { id: p.id, email: p.email ?? email ?? "", full_name: p.full_name, phone: p.phone, avatar_url: p.avatar_url, onboarded_at: p.driver_onboarded_at, created_at: p.created_at };
+const ROLES = ["driver", "host", "admin"] as const;
+
+function toUser(p: MeResponse["profile"], email: string | null, roles?: string[]): User {
+  return { id: p.id, email: p.email ?? email ?? "", full_name: p.full_name, phone: p.phone, avatar_url: p.avatar_url, onboarded_at: p.driver_onboarded_at, created_at: p.created_at, roles: roles?.filter((r): r is (typeof ROLES)[number] => (ROLES as readonly string[]).includes(r)) };
 }
 
 async function sharedSession(): Promise<Session | null> {
@@ -159,7 +167,7 @@ async function sharedSession(): Promise<Session | null> {
   const { data } = await sb.auth.getSession();
   if (!data.session) return null;
   const me = await request<MeResponse>("/me");
-  return { user: toUser(me.profile, data.session.user.email ?? null), access_token: data.session.access_token, expires_at: data.session.expires_at ? new Date(data.session.expires_at * 1000).toISOString() : null, provider: "supabase" };
+  return { user: toUser(me.profile, data.session.user.email ?? null, me.roles), access_token: data.session.access_token, expires_at: data.session.expires_at ? new Date(data.session.expires_at * 1000).toISOString() : null, provider: "supabase" };
 }
 
 const siteUrl = () => (typeof window === "undefined" ? "" : window.location.origin);

@@ -19,6 +19,10 @@ Open http://localhost:3000, tap **Sign in** and use the demo account **driver@pa
 
 Busy spaces get a waiting line, like a ticketing site's waiting room: a few drivers choose at a time (10 by default, each with a 3-minute turn), everyone else sees their place in line and an ETA, and a time someone is paying for shows as "On hold" to everyone else until it is paid or released (10-minute hold). Open the same instant-book space in two browsers and press Continue in one to see the hold appear on the other's timeline.
 
+### Admin space (operations team)
+
+`/admin` is the third role, next to driver and host. On the sign-in page in mock mode, press **sign in as admin** (or use **admin@parkfee.dev / ParkFee2026**). It has six pages: an overview, listing approval (approve and publish, or send back with a note), disputes and manual refunds, commission and host payouts with the Razorpay status, users (suspend and lift), and a read-only live view of holds, people parked, arrivals and the booking lines. In mock mode the other drivers, hosts, waiting listings and payout history are invented and labelled "Demo data". What you do still reaches the demo driver in the same browser: a refund shows up in their notifications, a suspension stops their sign-in, and a suspended host's spaces leave search. In shared mode the pages read `/api/admin/*`, which calls the `admin_*` SQL functions in `000012_admin.sql` with the admin's own session (each one checks the admin role and writes `audit_logs`). Refunds go through the same refund rows as cancellations and are sent to Razorpay when the keys are set, and suspending also bans the Supabase sign-in.
+
 ### Driver app modes
 
 | `NEXT_PUBLIC_APP_MODE` | Data | Auth | Payments |
@@ -60,14 +64,14 @@ Configure an SMS provider in Supabase → Authentication → Providers → Phone
 
 ```bash
 npm run test:unit        # unit + component tests (pricing, slots, search, rules, mock services lifecycle, auth screens)
-npm run test:e2e         # Playwright: full driver flow and a 3-browser rush-hour test, phone (Pixel 7) and desktop, mock mode
+npm run test:e2e         # Playwright: full driver flow, a 3-browser rush-hour test and the admin space, phone (Pixel 7) and desktop, mock mode
 npm test                 # everything vitest finds, including the database tests below
 npm run test:db          # database tests: needs a local Postgres 15+ with PostGIS
 ```
 
 `test:e2e` starts `next dev` on port 3100 in mock mode (or reuses one already running). It uses the Chromium that Playwright finds; run `npx playwright install chromium` once if you have none.
 
-`test:db` recreates a throwaway database `parkfee_test`, loads a small Supabase stand-in (`supabase/tests/supabase_shim.sql`: roles, `auth.uid()`, storage tables) and every migration, then checks RLS, role security, listing verification gating, address privacy, overlap prevention under concurrency, buffers, hold expiry, the booking state machine, review rules and the rush-hour line (simultaneous holds and joins). Configure with `PSQL_ADMIN` (default `psql -U postgres -h localhost`) and `TEST_DATABASE_URL`.
+`test:db` recreates a throwaway database `parkfee_test`, loads a small Supabase stand-in (`supabase/tests/supabase_shim.sql`: roles, `auth.uid()`, storage tables) and every migration, then checks RLS, role security, listing verification gating, address privacy, overlap prevention under concurrency, buffers, hold expiry, the booking state machine, review rules, the rush-hour line (simultaneous holds and joins) and the admin functions (role checks, suspensions, refunds, disputes). Configure with `PSQL_ADMIN` (default `psql -U postgres -h localhost`) and `TEST_DATABASE_URL`.
 
 ## Deploy (Vercel)
 Import the repo in Vercel, add the variables from `.env.example`, deploy, then add the production URL to Supabase's Site URL and Redirect URLs. Cron jobs and webhooks are documented in the phase that adds them.
@@ -77,7 +81,9 @@ Import the repo in Vercel, add the variables from `.env.example`, deploy, then a
 src/app/(marketing)   landing + legal pages ("/" shows the driver home when signed in)
 src/app/(account)     driver sign in, register, forgot/reset password, onboarding
 src/app/(driver)      driver app: explore, parking/[id], availability, checkout, bookings, vehicles, saved, profile…
-src/app/(app)         host + admin screens (shared backend only)
+src/app/(app)         host screens and the full listing review page (shared backend only)
+src/app/(admin)       admin space: overview, listings, disputes, money, users, live
+src/admin             admin types, rules (lib), mock and shared adapters
 src/driver            driver types, config, pure helpers (lib), services (mock + shared adapters), hooks
 src/components/driver driver UI kit, shell, screens
 src/app/api           REST endpoints (Zod-validated)

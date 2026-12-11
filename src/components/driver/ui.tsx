@@ -318,10 +318,10 @@ export function Sheet({ open, onOpenChange, title, description, children, footer
 }
 
 /* Tabs ---------------------------------------------------------------------- */
-export function Tabs<T extends string>({ value, onValueChange, items, className }: { value: T; onValueChange: (v: T) => void; items: { value: T; label: string; count?: number }[]; className?: string }) {
+export function Tabs<T extends string>({ value, onValueChange, items, className, label = "Booking tabs" }: { value: T; onValueChange: (v: T) => void; items: { value: T; label: string; count?: number }[]; className?: string; label?: string }) {
   return (
     <RTabs.Root value={value} onValueChange={(v) => onValueChange(v as T)} className={className}>
-      <RTabs.List className="no-scrollbar flex gap-0.5 overflow-x-auto rounded-[10px] bg-field p-0.5" aria-label="Booking tabs">
+      <RTabs.List className="no-scrollbar flex gap-0.5 overflow-x-auto rounded-[10px] bg-field p-0.5" aria-label={label}>
         {items.map((it) => (
           <RTabs.Trigger key={it.value} value={it.value} className="relative flex-1 whitespace-nowrap rounded-[8px] px-3 py-1.5 text-sm font-medium text-muted-foreground transition-colors data-[state=active]:text-foreground">
             {value === it.value && <motion.span layoutId="pf-tab" className="absolute inset-0 rounded-[8px] bg-card shadow-[0_0_0_0.5px_rgb(0_0_0/0.04),0_3px_8px_rgb(0_0_0/0.12)] dark:bg-[#636366]" transition={{ type: "spring", damping: 34, stiffness: 460 }} />}

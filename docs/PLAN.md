@@ -127,6 +127,8 @@ OTP check-in (hashed, expiring, attempt-limited), signed single-use QR, self che
 
 ### Phase 6: Platform management ⏳
 Earnings and payouts (Razorpay Route when approved), notification outbox (email via Resend, web push), reminders, ratings, admin tools, support tickets, disputes.
+- ✅ Admin space at `/admin` (third role): overview, listing approval, disputes and manual refunds, commission and payouts with the Razorpay status, user suspend and lift, read-only live view of holds, parked, arrivals and booking lines. Mock mode uses labelled demo data in the browser store; shared mode calls `/api/admin/*` and the `admin_*` functions in `000012_admin.sql` (each checks `is_admin()` and writes `audit_logs`). Suspending pauses a host's live listings (lifting restores exactly those), blocks new bookings and bans the Supabase sign-in
+- ⏳ Still to do: payout runs from the admin (Razorpay Route), admin role management in the UI, the `POST /driver/bookings/:id/issues` endpoint that writes `disputes` from the driver app
 
 ### Phase 7: Intelligence ⏳
 NL search → structured params (Gemini) → real DB query + deterministic ranking; pricing assistant with transparent rule-based fallback; support assistant scoped to the user's own data; demand heatmap from `search_events` and bookings.

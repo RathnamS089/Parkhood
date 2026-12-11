@@ -70,6 +70,9 @@ function PasswordRules({ password, email, name }: { password: string; email?: st
 }
 
 /* Login -------------------------------------------------------------------- */
+/** Admins who sign in without a destination land in the admin space. */
+const landing = (u: { roles?: string[] }, next: string) => (next === "/" && u.roles?.includes("admin") ? "/admin" : next);
+
 export function LoginScreen() {
   const router = useRouter();
   const sp = useSearchParams();
@@ -77,12 +80,13 @@ export function LoginScreen() {
   const { session, loading } = useSession();
   const [show, setShow] = useState(false);
   const form = useForm<z.infer<typeof loginSchema>>({ resolver: zodResolver(loginSchema), mode: "onTouched", defaultValues: { email: "", password: "" } });
-  useEffect(() => { if (!loading && session) router.replace(next); }, [loading, session, next, router]);
+  useEffect(() => { if (!loading && session) router.replace(landing(session.user, next)); }, [loading, session, next, router]);
   const submit = form.handleSubmit(async (v) => {
     try {
       const s = await authService.signIn(v.email, v.password);
       toast.success(`Welcome back${s.user.full_name ? `, ${s.user.full_name.split(" ")[0]}` : ""}`);
-      router.replace(s.user.onboarded_at ? next : `/onboarding?next=${encodeURIComponent(next)}`);
+      const to = landing(s.user, next);
+      router.replace(s.user.onboarded_at ? to : `/onboarding?next=${encodeURIComponent(to)}`);
       router.refresh();
     } catch (e) {
       form.setError("root", { message: errorMessage(e) });
@@ -97,6 +101,7 @@ export function LoginScreen() {
           Accounts live in this browser only.{" "}
           <button type="button" className="font-medium text-foreground underline underline-offset-2" onClick={() => { form.setValue("email", "driver@parkfee.dev"); form.setValue("password", "ParkFee2026"); void submit(); }}>Sign in with the demo account</button>
           <span className="block">driver@parkfee.dev / ParkFee2026</span>
+          <span className="mt-1 block">Operations team: <button type="button" className="font-medium text-foreground underline underline-offset-2" onClick={() => { form.setValue("email", "admin@parkfee.dev"); form.setValue("password", "ParkFee2026"); void submit(); }}>sign in as admin</button></span>
         </Notice>
       )}
       <GoogleButton next={next} />
