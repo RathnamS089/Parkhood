@@ -12,7 +12,13 @@ import { request } from "./http";
 import { MOCK_LISTINGS } from "./mock/fixtures";
 import { findListing, toDetails, toSummary } from "./mock/engine";
 import { requireUserId } from "./mock/session";
-import { latency, load, mutate, sweep } from "./mock/store";
+import { latency, load, mutate, suspensionOf, sweep } from "./mock/store";
+
+/** Spaces drivers can see: a host suspended from the admin space has their spaces taken out of search. */
+const visibleListings = () => {
+  const s = load();
+  return MOCK_LISTINGS.filter((l) => !suspensionOf(s, l.owner.id));
+};
 
 export interface SearchResponse { items: ParkingSummary[]; total: number; server_now: string }
 
@@ -35,7 +41,7 @@ export const mockParking: ParkingService = {
     const start = Date.parse(q.starts_at), end = Date.parse(q.ends_at);
     if (!(end > start)) throw new ServiceError("Departure must be after arrival.", "validation", 422);
     const radius = q.radius_m ?? 3000;
-    let items = MOCK_LISTINGS.map((l) => toSummary(l, { dest: q.destination.location, start, end, now, s }))
+    let items = visibleListings().map((l) => toSummary(l, { dest: q.destination.location, start, end, now, s }))
       .filter((p) => (p.distance_m ?? 0) <= radius)
       .filter((p) => !q.vehicle_type || p.vehicle_types.includes(q.vehicle_type));
     // Every space near the place; ones booked for the interval come last (drivers can join their waiting queue).
@@ -47,18 +53,18 @@ export const mockParking: ParkingService = {
   async get(id) {
     await latency(300);
     const l = findListing(id);
-    if (!l) throw new ServiceError("This parking space isn't available any more.", "not_found", 404);
+    if (!l || suspensionOf(load(), l.owner.id)) throw new ServiceError("This parking space isn't available any more.", "not_found", 404);
     return toDetails(l, Date.now());
   },
   async recommended(near = DEFAULT_CENTER) {
     await latency(350);
     const now = Date.now();
-    return sortResults(MOCK_LISTINGS.map((l) => toSummary(l, { dest: near, now })).filter((p) => p.verified && (p.rating ?? 0) >= 4.7), "rating").slice(0, 6);
+    return sortResults(visibleListings().map((l) => toSummary(l, { dest: near, now })).filter((p) => p.verified && (p.rating ?? 0) >= 4.7), "rating").slice(0, 6);
   },
   async nearby(near, limit = 6) {
     await latency(350);
     const now = Date.now();
-    return sortResults(MOCK_LISTINGS.map((l) => toSummary(l, { dest: near, now })), "distance").slice(0, limit);
+    return sortResults(visibleListings().map((l) => toSummary(l, { dest: near, now })), "distance").slice(0, limit);
   },
   async saved() {
     await latency(300);

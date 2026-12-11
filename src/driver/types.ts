@@ -60,6 +60,8 @@ export interface User {
   /** Set by the backend when the driver finished onboarding. */
   onboarded_at: ISODateTime | null;
   created_at: ISODateTime;
+  /** Granted by the backend (never by signup). The admin space shows for "admin". */
+  roles?: ("driver" | "host" | "admin")[];
 }
 
 export interface Session {

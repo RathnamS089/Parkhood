@@ -618,6 +618,31 @@ export class RushEngine {
     return [...(this.rooms.get(RushEngine.roomKey(parkingId, date))?.events ?? [])].reverse();
   }
 
+  /**
+   * Every line with someone in it, a live hold or activity today, for the
+   * read-only admin view. Driver ids stay out: holds carry the ticket label only.
+   */
+  overview() {
+    const now = this.now();
+    this.tick(now);
+    const out = [];
+    for (const r of this.rooms.values()) {
+      const holds = [...this.held].filter((c) => c.room === r && c.state === "held");
+      if (!r.queue.length && !r.active.size && !holds.length && !r.counters.arrivals) continue;
+      const waits = r.waits;
+      out.push({
+        parking_id: r.parkingId, date: r.date, capacity: r.config.capacity,
+        turn_seconds: Math.round(r.config.admitMs / 1000), hold_seconds: Math.round(r.config.holdMs / 1000),
+        waiting: r.queue.length, choosing: [...r.active].filter((t) => t.state === "admitted").length, holding: holds.length,
+        booked_today: r.counters.booked, arrivals: r.counters.arrivals, peak_waiting: r.counters.peakWaiting,
+        avg_wait_seconds: waits.length ? Math.round(waits.reduce((a, b) => a + b, 0) / waits.length / 1000) : null,
+        holds: holds.map((c) => ({ id: c.id, label: c.label, starts_at: new Date(c.start).toISOString(), ends_at: new Date(c.end).toISOString(), expires_at: new Date(c.expiresAt).toISOString() })),
+        events: r.events.slice(-8).reverse().map((e) => ({ at: e.at, kind: e.kind, text: e.text })),
+      });
+    }
+    return out.sort((a, b) => b.waiting + b.holding + b.choosing - (a.waiting + a.holding + a.choosing) || a.date.localeCompare(b.date));
+  }
+
   /** Used by the simulator: a room's internal counter for drivers who gave up before being let in. */
   countGaveUp(parkingId: string, date: string) {
     this.room(parkingId, date).counters.gaveUp++;

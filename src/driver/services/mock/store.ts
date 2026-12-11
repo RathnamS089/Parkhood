@@ -9,7 +9,8 @@ import { addDays, fromIST, istParts } from "@/driver/lib/time";
 import type { BookingPayment, BookingStatus, DriverDetails, DriverDetailsPublic, IssueReport, Notification, NotificationPrefs, PaymentStatus, PriceLine, Review, User, Vehicle, WaitlistStatus } from "@/driver/types";
 import { cashbackFor, expiryFrom, REWARDS } from "@/driver/lib/rewards";
 import { readJSON, writeJSON } from "../storage";
-import { MOCK_LISTINGS, MOCK_USER } from "./fixtures";
+import type { AuditEntry, AdminBooking, DisputeStatus, ListingSubmission } from "@/admin/types";
+import { MOCK_ADMIN, MOCK_LISTINGS, MOCK_USER } from "./fixtures";
 
 export const STORE_KEY = "parkfee.mock.v1";
 
@@ -110,8 +111,28 @@ export interface MockState {
   released: string[];
   cashback: MockCashback[];
   cashSpends: MockCashSpend[];
+  /** Admin space (mock): seeded on the first admin visit. */
+  admin?: MockAdminState;
 }
 
+/**
+ * MOCK admin data. Submissions, other drivers' bookings (ledger) and payouts
+ * are invented platform history; disputes are the driver's own issue reports
+ * plus a few invented ones; decisions and suspensions are what the admin did.
+ */
+export interface MockAdminState {
+  seeded_at: string;
+  submissions: ListingSubmission[];
+  /** Invented bookings by other drivers, so the money pages have history. */
+  ledger: AdminBooking[];
+  /** Admin decisions on issue reports (by issue id). */
+  disputes: Record<string, { status: DisputeStatus; resolution: string | null; refund_paise: number | null; resolved_at: string | null }>;
+  /** Issue reports on ledger bookings (invented drivers). */
+  issues: (IssueReport & { id: string; created_at: string; raised_by: string })[];
+  suspensions: Record<string, { reason: string; at: string; by: string }>;
+  payouts: { id: string; host_id: string; amount_paise: number; at: string }[];
+  audit: AuditEntry[];
+}
 export const uuid = () =>
   typeof crypto !== "undefined" && "randomUUID" in crypto
     ? crypto.randomUUID()
@@ -151,7 +172,7 @@ function seed(): MockState {
   cancelled.refund_paise = cancelled.total_paise;
   const state: MockState = {
     version: 1,
-    accounts: [{ user: { ...MOCK_USER, avatar_url: null, onboarded_at: created, created_at: created }, password: "ParkFee2026" }],
+    accounts: [{ user: { ...MOCK_USER, avatar_url: null, onboarded_at: created, created_at: created, roles: ["driver"] }, password: "ParkFee2026" }, adminAccount(created)],
     sessionUserId: null,
     vehicles: [demoVehicle],
     bookings: [completed, cancelled],
@@ -200,6 +221,15 @@ function seedCashback(s: MockState, now: number): MockCashback[] {
   return out;
 }
 
+function adminAccount(created: string): MockState["accounts"][number] {
+  return { user: { ...MOCK_ADMIN, avatar_url: null, onboarded_at: created, created_at: created, roles: ["admin"] }, password: "ParkFee2026" };
+}
+
+/** A suspended account can't sign in (mock: set from the admin space). */
+export function suspensionOf(s: MockState, userId: string) {
+  return s.admin?.suspensions[userId] ?? null;
+}
+
 let cache: MockState | null = null;
 
 export function load(): MockState {
@@ -213,6 +243,8 @@ export function load(): MockState {
   // Older stores (before rewards) get the demo cashback too.
   cache.cashSpends ??= [];
   cache.cashback ??= seedCashback(cache, Date.now());
+  // Older stores (before the admin space) get the ops account.
+  if (!cache.accounts.some((a) => a.user.id === MOCK_ADMIN.id)) cache.accounts.push(adminAccount(new Date(Date.now() - 30 * 86_400_000).toISOString()));
   return cache;
 }
 

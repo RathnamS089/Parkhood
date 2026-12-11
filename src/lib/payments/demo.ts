@@ -42,8 +42,11 @@ export async function verifyDemoPayment(rzp: RazorpayClient, keySecret: string, 
   return { status: "captured" as const, payment_id: p.id, amount_paise: p.amount, method: p.method, message: null };
 }
 
-/** Refund a demo payment (cancellation). One refund per payment and reason. */
-export async function refundDemoPayment(rzp: RazorpayClient, input: { paymentId: string; amountPaise: number; reason: "cancellation" | "late_payment" }) {
+/**
+ * Refund a demo payment. Cancellation and late-payment refunds happen once per
+ * payment; an admin refund (dispute or manual) can happen again for what is left.
+ */
+export async function refundDemoPayment(rzp: RazorpayClient, input: { paymentId: string; amountPaise: number; reason: "cancellation" | "late_payment" | "admin_refund" }) {
   if (!isPaymentId(input.paymentId)) throw new PaymentFlowError("Payment not found.", 404, "not_found");
   const payment = await rzp.fetchPayment(input.paymentId);
   const order = payment.order_id ? await rzp.fetchOrder(payment.order_id) : null;
@@ -53,7 +56,9 @@ export async function refundDemoPayment(rzp: RazorpayClient, input: { paymentId:
   const amount = Math.min(input.amountPaise, left);
   if (!Number.isInteger(amount) || amount < 100) throw new PaymentFlowError("Nothing left to refund on this payment.", 409, "nothing_to_refund");
   try {
-    const rf = await rzp.createRefund(payment.id, { amount, receipt: `demo_${input.reason}_${payment.id}`, notes: { source: DEMO_SOURCE, reason: input.reason } });
+    // Receipts are unique per payment, so a retry can't refund twice. Admin refunds key on what was already refunded.
+    const receipt = input.reason === "admin_refund" ? `demo_adm_${payment.id}_${payment.amount_refunded ?? 0}` : `demo_${input.reason}_${payment.id}`;
+    const rf = await rzp.createRefund(payment.id, { amount, receipt, notes: { source: DEMO_SOURCE, reason: input.reason } });
     return { refund_id: rf.id, amount_paise: rf.amount, status: rf.status };
   } catch (e) {
     if (e instanceof RazorpayError && e.status === 400 && /receipt/i.test(e.message)) {

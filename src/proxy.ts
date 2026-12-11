@@ -4,6 +4,8 @@ import { NextResponse, type NextRequest } from "next/server";
 // Driver screens that need a session. Browsing (/, /explore, /parking/*, /help) stays public.
 const DRIVER_PROTECTED = ["/bookings", "/checkout", "/saved", "/notifications", "/profile", "/settings", "/vehicles", "/onboarding"];
 const PROTECTED = [...DRIVER_PROTECTED, "/host", "/admin"];
+// Mock mode gates the admin space by the mock session too; the admin role is checked in the page.
+const MOCK_PROTECTED = [...DRIVER_PROTECTED, "/admin"];
 const matches = (list: string[], path: string) => list.some((p) => path === p || path.startsWith(`${p}/`));
 
 function toLogin(request: NextRequest) {
@@ -22,7 +24,7 @@ export async function proxy(request: NextRequest) {
   // Mock mode (NEXT_PUBLIC_APP_MODE != "shared"): the mock auth adapter sets a
   // cookie. It only decides which screens render; mock data never leaves the browser.
   if (process.env.NEXT_PUBLIC_APP_MODE !== "shared") {
-    if (matches(DRIVER_PROTECTED, request.nextUrl.pathname) && !request.cookies.has("pf_mock_session")) return toLogin(request);
+    if (matches(MOCK_PROTECTED, request.nextUrl.pathname) && !request.cookies.has("pf_mock_session")) return toLogin(request);
     return NextResponse.next();
   }
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;

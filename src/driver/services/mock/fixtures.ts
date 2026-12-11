@@ -232,6 +232,14 @@ export const MOCK_USER = {
   phone: "+91 98450 00000",
 };
 
+/** MOCK operations account for the admin space. Demo login: admin@parkfee.dev / ParkFee2026 */
+export const MOCK_ADMIN = {
+  id: "11111111-2222-4333-8444-aaaaaaaaaaaa",
+  email: "admin@parkfee.dev",
+  full_name: "Asha (ParkFee ops)",
+  phone: "+91 98450 00001",
+};
+
 const LAYOUT: Record<MockListing["scene"], string> = {
   driveway: "Open driveway in front of an independent house. The bay runs from the gate to the porch; the house is on your right as you drive in.",
   carport: "Roofed carport on the side of the house, reached through the main gate. One car-width bay under the roof.",

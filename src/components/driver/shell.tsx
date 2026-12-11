@@ -59,7 +59,7 @@ function HostLink() {
 }
 
 /** The top bar on tablets and desktops: logo, text navigation, account. */
-function TopBar({ pathname, signedIn, unread, initial, wide }: { pathname: string; signedIn: boolean; unread: number; initial: string; wide: boolean }) {
+function TopBar({ pathname, signedIn, unread, initial, wide, admin }: { pathname: string; signedIn: boolean; unread: number; initial: string; wide: boolean; admin: boolean }) {
   return (
     <header className="sticky top-0 z-50 hidden border-b border-border bg-background/85 backdrop-blur-xl backdrop-saturate-150 md:block">
       <div className={cn("mx-auto flex h-16 items-center gap-6 px-6", wide ? "max-w-none" : "max-w-6xl")}>
@@ -84,6 +84,7 @@ function TopBar({ pathname, signedIn, unread, initial, wide }: { pathname: strin
           {signedIn ? (
             <>
               <HostLink />
+              {admin && <Link href="/admin" className="flex h-9 items-center rounded-full px-3.5 text-[15px] font-medium text-muted-foreground transition-colors hover:bg-field hover:text-foreground">Admin</Link>}
               <Link href="/notifications" className="relative grid size-10 place-items-center rounded-full text-foreground transition-colors hover:bg-field" aria-label={`Notifications${unread ? `, ${unread} unread` : ""}`}>
                 <Bell className="size-5" strokeWidth={1.8} />
                 {unread > 0 && <span className="absolute right-2 top-2 size-2 rounded-full bg-destructive ring-2 ring-background" />}
@@ -113,7 +114,7 @@ export function DriverShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="pf-app isolate flex min-h-dvh flex-col">
-      <TopBar pathname={pathname} signedIn={Boolean(session)} unread={unread} initial={initial} wide={mapRoute} />
+      <TopBar pathname={pathname} signedIn={Boolean(session)} unread={unread} initial={initial} wide={mapRoute} admin={Boolean(session?.user.roles?.includes("admin"))} />
 
       <main id="main" className={cn("flex-1", mapRoute ? "" : flow ? "pb-28" : "pb-28 md:pb-12")}>{children}</main>
 
