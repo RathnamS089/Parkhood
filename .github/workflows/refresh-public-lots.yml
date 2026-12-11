@@ -1,5 +1,5 @@
 # Pulls every public parking lot in Bengaluru from OpenStreetMap, saves them
-# to src/content/osm-parking.json (committed to the branch you ran it on),
+# to backend/content/osm-parking.json (committed to the branch you ran it on),
 # and, when the Supabase secrets are set, loads them into the public_lots
 # table and copies up to 3 Mapillary street photos taken at each lot into the
 # public-lot-photos Storage bucket (apply migrations 000014 and 000015 first).
@@ -35,20 +35,20 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      # The scripts only import files from src/lib, so no npm install is needed.
+      # The scripts only import files from shared/lib, so no npm install is needed.
       - name: Fetch lots from Overpass
-        run: node --no-warnings scripts/fetch-osm-parking.mjs
+        run: node --no-warnings backend/scripts/fetch-osm-parking.mjs
       - name: Load lots and photos into Supabase
         if: env.NEXT_PUBLIC_SUPABASE_URL != '' && env.SUPABASE_SERVICE_ROLE_KEY != ''
-        run: node --no-warnings scripts/seed-public-lots.mjs --snapshot
+        run: node --no-warnings backend/scripts/seed-public-lots.mjs --snapshot
       - name: Commit the snapshot if it changed
         run: |
-          if git diff --quiet -- src/content/osm-parking.json; then
+          if git diff --quiet -- backend/content/osm-parking.json; then
             echo "No change in the lots."
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
-          git add src/content/osm-parking.json
+          git add backend/content/osm-parking.json
           git commit -m "Refresh OpenStreetMap parking lots for Bengaluru"
           git push

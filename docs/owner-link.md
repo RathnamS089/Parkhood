@@ -62,7 +62,7 @@ No new keys and no SQL are needed.
 
 ## Wire format
 
-All routes live in the driver app under `/api/owner-link`, take and return JSON, and answer 404 when the link is off. The types are in `src/lib/owner-link/types.ts`; the request bodies are checked by `src/lib/owner-link/schemas.ts`.
+All routes live in the driver app under `/api/owner-link`, take and return JSON, and answer 404 when the link is off. The types are in `shared/lib/owner-link/types.ts`; the request bodies are checked by `shared/lib/owner-link/schemas.ts`.
 
 | Route | Caller | Body | Returns |
 |---|---|---|---|
@@ -73,6 +73,6 @@ All routes live in the driver app under `/api/owner-link`, take and return JSON,
 | `POST /notes` | driver app | `{ driver, booking_id, kind: "message" \| "issue", text, category? }` | `{ id }` |
 | `GET /version` | both | | `{ epoch, version }` |
 
-Owner actions become numbered events. The driver app applies each one to its booking with the same rule the link uses (`src/lib/owner-link/transitions.ts`), records the last number it applied on the booking, and sends it back with the next push, so an event is never applied twice. `epoch` changes when the link's state is reset, which makes both apps start over.
+Owner actions become numbered events. The driver app applies each one to its booking with the same rule the link uses (`shared/lib/owner-link/transitions.ts`), records the last number it applied on the booking, and sends it back with the next push, so an event is never applied twice. `epoch` changes when the link's state is reset, which makes both apps start over.
 
 The check-in window is the same as the owner app's: from 30 minutes before the start until 10 minutes after it (or the end, if sooner), with the driver's six-digit code or QR. The code reaches the link with the driver's booking but is never sent to the owner app.

@@ -1,10 +1,10 @@
 # Driver app API contract
 
 What the driver app expects from the shared ParkFee backend when
-`NEXT_PUBLIC_APP_MODE=shared`. The mock adapters in `src/driver/services/mock`
-implement exactly this behaviour in the browser, and `tests/unit/driver/services.test.ts`
+`NEXT_PUBLIC_APP_MODE=shared`. The mock adapters in `frontend/driver/services/mock`
+implement exactly this behaviour in the browser, and `frontend/tests/unit/driver/services.test.ts`
 is the executable version of the rules below. TypeScript shapes live in
-`src/driver/types.ts`; the backend should return those field names.
+`shared/driver/types.ts`; the backend should return those field names.
 
 The driver app does not own booking data. It never writes bookings, payments or
 availability anywhere except through these endpoints.
@@ -59,7 +59,7 @@ Otherwise `access` is `null`.
 
 ## Booking rules added on 2026-12-09
 
-- **Booking details step.** Before booking, the driver picks a vehicle (registration number and type), the app checks it fits the bay (length, width, roof/gate height, gate 20 cm wider than the car; same rule as `src/lib/fit.ts`), the driver gives a driving licence number and an ID (type + number), and accepts the owner's terms. The backend must re-check the fit and that licence + ID are on file.
+- **Booking details step.** Before booking, the driver picks a vehicle (registration number and type), the app checks it fits the bay (length, width, roof/gate height, gate 20 cm wider than the car; same rule as `shared/lib/fit.ts`), the driver gives a driving licence number and an ID (type + number), and accepts the owner's terms. The backend must re-check the fit and that licence + ID are on file.
 - **Identity data kept.** Full driving licence number, ID type, and only the **last 4 characters** of the ID number. The browser cuts the ID before sending; the backend must not accept or store more. No document photos. Owners see `licence_masked` (`KA01••••••••345`), the ID type and last 4.
 - **Owner's terms.** `ParkingDetails.site.terms` with `terms_version`. `POST /driver/bookings` and `POST /driver/waitlist` send the `terms_version` the driver accepted; 409 if it isn't the current one.
 - **No-show.** `Booking.check_in_deadline` = start + 10 minutes. A `confirmed` booking not checked in by then becomes `no_show`, with **no refund**, and its time is released to the waiting queue. Check-in is refused after the deadline.
@@ -167,7 +167,7 @@ Razorpay Standard Checkout. Setup, flows and the webhook: [payments.md](payments
 is the cash on that order. ParkFee cash runs in mock mode only for now; see [payments.md](payments.md#parkfee-cash-cashback-rewards).
 
 `POST /driver/bookings/:id/cancel` refunds through Razorpay: the policy amount is
-computed in the database (`refund_due_paise`, same rule as `src/driver/lib/rules.ts`),
+computed in the database (`refund_due_paise`, same rule as `frontend/driver/lib/rules.ts`),
 the refund is opened in the same transaction as the cancellation, then sent to Razorpay
 with our refund id as its receipt (unique per payment, so a retry can't refund twice).
 `GET /cron/payments` (Bearer `CRON_SECRET`) re-sends refunds that couldn't reach Razorpay.
@@ -198,7 +198,7 @@ search (Phases 1 to 3), payments (`/driver/payments/orders`,
 `/driver/payments/verify`, the Razorpay webhook) and every
 `/driver/bookings` route: quote, create, list, active, details, cancel,
 check-in, check-out, extension check, review, issues and messages
-(`src/lib/bookings`, SQL in migration `000013_driver_bookings.sql`).
+(`backend/lib/bookings`, SQL in migration `000013_driver_bookings.sql`).
 
 How the booking routes behave in shared mode:
 
