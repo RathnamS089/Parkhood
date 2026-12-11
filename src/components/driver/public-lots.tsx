@@ -1,9 +1,9 @@
 "use client";
-import { Bike, Car, Navigation, Plus } from "lucide-react";
+import { useState } from "react";
+import { Bike, Car, Navigation } from "lucide-react";
 import type { PublicLot, PublicLotsResponse } from "@/driver/services";
-import { isMockMode } from "@/driver/config";
-import { lotPrefillParams } from "@/lib/lot-prefill";
 import { directionsUrl, lotLabel } from "@/lib/osm-parking";
+import { MAPILLARY_ATTRIBUTION, photoPageUrl } from "@/lib/public-lots";
 import { cn } from "@/lib/utils";
 
 const LAYOUT: Record<NonNullable<PublicLot["layout"]>, string> = {
@@ -40,9 +40,7 @@ export function PublicLotsSection({ data, activeId, onHover, className }: {
           <li key={l.id} id={`lot-${l.id}`}
             onMouseEnter={() => onHover?.(l.id)} onMouseLeave={() => onHover?.(null)}
             className={cn("flex items-center gap-3 rounded-2xl px-2 py-2.5 transition-colors", activeId === l.id && "bg-field")}>
-            <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-xl bg-field text-muted-foreground">
-              {l.vehicle === "two_wheeler" ? <Bike className="size-5" /> : <Car className="size-5" />}
-            </span>
+            <LotPhoto lot={l} />
             <div className="min-w-0 flex-1">
               <p className="truncate text-[15px] font-medium">{lotLabel(l)}</p>
               <p className="truncate text-[13px] text-muted-foreground">{[distance(l.distance_m), lotFacts(l)].filter(Boolean).join(" · ")}</p>
@@ -52,18 +50,29 @@ export function PublicLotsSection({ data, activeId, onHover, className }: {
               aria-label={`Directions to ${lotLabel(l)}`}>
               <Navigation className="size-3.5" aria-hidden /> Directions
             </a>
-            {/* Listing needs a real host account, so the button only shows in shared mode. */}
-            {!isMockMode && <a href={`/host/listings?${lotPrefillParams(l)}`}
-              className="grid size-8 shrink-0 place-items-center rounded-full bg-field hover:bg-[color-mix(in_oklab,var(--field),var(--foreground)_6%)]"
-              aria-label={`Own or run ${lotLabel(l)}? List it on ParkFee`} title="Own or run this lot? List it on ParkFee">
-              <Plus className="size-4" aria-hidden />
-            </a>}
           </li>
         ))}
       </ul>
       <p className="px-2 pt-1 text-[12px] text-muted-foreground">
-        {!isMockMode && <>Run one of these lots? Tap <Plus className="inline size-3 align-[-1px]" aria-label="plus" /> to list it on ParkFee. </>}Lot data <a href={data.attribution.url} target="_blank" rel="noreferrer" className="underline underline-offset-2">{data.attribution.text}</a>.
+        Lot data <a href={data.attribution.url} target="_blank" rel="noreferrer" className="underline underline-offset-2">{data.attribution.text}</a>.
+        {data.lots.some((l) => l.photo) && <> Photos {MAPILLARY_ATTRIBUTION}.</>}
       </p>
     </section>
+  );
+}
+
+/** Street photo of the lot from Mapillary when there is one, otherwise a plain tile. Opens the photo on Mapillary. */
+function LotPhoto({ lot }: { lot: PublicLot }) {
+  const [broken, setBroken] = useState(false);
+  const tile = "grid size-14 shrink-0 place-items-center overflow-hidden rounded-xl bg-field text-muted-foreground";
+  if (!lot.photo || broken) {
+    return <span aria-hidden className={tile}>{lot.vehicle === "two_wheeler" ? <Bike className="size-5" /> : <Car className="size-5" />}</span>;
+  }
+  const by = lot.photo.creator ? ` by ${lot.photo.creator}` : "";
+  return (
+    <a href={photoPageUrl(lot.photo.id)} target="_blank" rel="noreferrer" className={tile} aria-label={`Street photo of ${lotLabel(lot)}${by} on Mapillary`} title={`Photo${by}, Mapillary`}>
+      {/* eslint-disable-next-line @next/next/no-img-element -- redirects to Mapillary's signed thumbnail */}
+      <img src={`/api/public-parking/photo/${lot.photo.id}`} alt="" loading="lazy" className="size-full object-cover" onError={() => setBroken(true)} />
+    </a>
   );
 }

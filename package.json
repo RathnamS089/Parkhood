@@ -3,13 +3,11 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "postinstall": "node scripts/copy-maplibre-worker.mjs",
-    "predev": "node scripts/copy-maplibre-worker.mjs",
     "dev": "next dev",
-    "prebuild": "node scripts/copy-maplibre-worker.mjs",
     "build": "next build",
     "start": "next start",
     "data:osm-parking": "node --no-warnings scripts/fetch-osm-parking.mjs",
+    "data:seed-lots": "node --no-warnings --env-file-if-exists=.env.local scripts/seed-public-lots.mjs",
     "lint": "eslint",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
@@ -18,9 +16,6 @@
     "test:unit": "vitest run tests/unit tests/components"
   },
   "dependencies": {
-    "@deck.gl/core": "9.4.2",
-    "@deck.gl/layers": "9.4.2",
-    "@deck.gl/mapbox": "9.4.2",
     "@hookform/resolvers": "^7.0.12",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.120.0",
@@ -31,7 +26,6 @@
     "framer-motion": "^15.0.2",
     "leaflet": "^1.9.4",
     "lucide-react": "^1.89.0",
-    "maplibre-gl": "6.21.0",
     "next": "16.5.1",
     "next-themes": "^0.4.6",
     "qrcode.react": "^4.2.0",

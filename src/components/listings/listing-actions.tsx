@@ -5,8 +5,7 @@ import { MoreHorizontal, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 
-/** `query` (from prefillQuery) opens the new draft with a real lot already pinned. */
-export function NewListingButton({ label = "Add a parking space", variant = "accent" as const, query = "" }) {
+export function NewListingButton({ label = "Add a parking space", variant = "accent" as const }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   async function create() {
@@ -14,7 +13,7 @@ export function NewListingButton({ label = "Add a parking space", variant = "acc
     const res = await fetch("/api/host/listings", { method: "POST" });
     const body = await res.json().catch(() => null);
     if (!res.ok) { setBusy(false); return toast.error(body?.error?.message ?? "Could not start a listing"); }
-    router.push(`/host/listings/${body.id}?step=1${query}`);
+    router.push(`/host/listings/${body.id}?step=1`);
   }
   return <Button variant={variant} onClick={create} loading={busy}><Plus /> {label}</Button>;
 }

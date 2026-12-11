@@ -4,7 +4,6 @@ import { notFound, redirect } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { ListingWizard } from "@/components/listings/wizard";
 import { requireOnboarded } from "@/lib/auth";
-import { parseLotPrefill } from "@/lib/lot-prefill";
 import { publicEnv } from "@/lib/env";
 import { commissionBps, loadListing } from "@/lib/listing-data";
 import { createClient } from "@/lib/supabase/server";
@@ -35,7 +34,6 @@ export default async function EditListingPage({ params, searchParams }: PageProp
         commissionBps={bps}
         mapsKey={publicEnv.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY}
         supabaseUrl={publicEnv.NEXT_PUBLIC_SUPABASE_URL}
-        lotPrefill={step === 1 ? parseLotPrefill(sp) : null}
       />
     </>
   );

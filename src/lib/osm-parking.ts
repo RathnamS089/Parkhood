@@ -42,6 +42,14 @@ export interface PublicLot {
   opening_hours: string | null;
   /** Set by lotsNear(). */
   distance_m?: number;
+  /** Closest Mapillary street photo, when the lots come from the database and one was found. */
+  photo?: LotPhoto | null;
+}
+
+export interface LotPhoto {
+  /** Mapillary image id. The picture itself is served by /api/public-parking/photo/:id. */
+  id: string;
+  creator: string | null;
 }
 
 /** Tags kept in the snapshot file; everything else is dropped to keep it small. */

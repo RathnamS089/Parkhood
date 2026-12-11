@@ -49,23 +49,18 @@ Map data © OpenStreetMap contributors, available under the Open Database
 License (https://www.openstreetmap.org/copyright). The attribution is shown on
 every map.
 
-## 3D map view and neighbourhood pictures
+## Neighbourhood pictures
 
-The 3D map toggle uses MapLibre GL JS (BSD 3-Clause, licence in
-`node_modules/maplibre-gl/LICENSE.txt`) with deck.gl (MIT, licences in
-`node_modules/@deck.gl/*/LICENSE`) for the columns over each space. Its tiles
-and style come from OpenFreeMap (https://openfreemap.org), which needs no key,
-using OpenMapTiles schema data built from OpenStreetMap. The demo pictures in
-`public/demo/places/` are renders of that same map around each demo listing.
-Map data © OpenStreetMap contributors, Open Database License
-(https://www.openstreetmap.org/copyright); © OpenMapTiles
-(https://openmaptiles.org). The credit is shown on the 3D map and under the
-pictures. `scripts/copy-maplibre-worker.mjs` copies MapLibre's unmodified web
-worker into `public/vendor/maplibre/` so the browser can load it.
+The demo pictures in `public/demo/places/` are renders of the OpenFreeMap
+street map (https://openfreemap.org) around each demo listing, using
+OpenMapTiles schema data built from OpenStreetMap. Map data © OpenStreetMap
+contributors, Open Database License (https://www.openstreetmap.org/copyright);
+© OpenMapTiles (https://openmaptiles.org). The credit is shown under the
+pictures.
 
-The owner app's listing pin picker (`apps/parkfee-owner`) uses the same
-MapLibre GL JS and OpenFreeMap street style, with the same credit on the map.
-Its `scripts/copy-maplibre-worker.mjs` copies the worker into
+The owner app's listing pin picker (`apps/parkfee-owner`) uses MapLibre GL JS
+(BSD 3-Clause) and the OpenFreeMap street style, with the same credit on the
+map. Its `scripts/copy-maplibre-worker.mjs` copies the worker into
 `apps/parkfee-owner/public/vendor/maplibre/`.
 
 ## Vehicle models

@@ -6,7 +6,6 @@ import { Check } from "lucide-react";
 import { Badge, Notice } from "@/components/ui/misc";
 import { MISSING_LABELS, STATUS_LABEL, WIZARD_STEPS } from "@/lib/listing";
 import type { ListingBundle } from "@/lib/listing-data";
-import type { LotPrefill } from "@/lib/lot-prefill";
 import { cn } from "@/lib/utils";
 import { LocationStep } from "./steps/location-step";
 import { SpacesStep } from "./steps/spaces-step";
@@ -24,8 +23,6 @@ export interface WizardContext {
   commissionBps: number;
   mapsKey?: string;
   supabaseUrl?: string;
-  /** A real lot picked in the driver app to start this listing from. */
-  lotPrefill?: LotPrefill | null;
   onMissing: (m: string[]) => void;
   missing: string[];
 }

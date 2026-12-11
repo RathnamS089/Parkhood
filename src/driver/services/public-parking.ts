@@ -9,7 +9,7 @@ import type { PublicLot } from "@/lib/osm-parking";
 export type { PublicLot };
 export interface PublicLotsResponse {
   lots: PublicLot[];
-  source: "snapshot" | "live" | "unavailable";
+  source: "database" | "snapshot" | "live" | "unavailable";
   attribution: { text: string; url: string };
 }
 

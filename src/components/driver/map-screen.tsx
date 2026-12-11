@@ -227,7 +227,7 @@ export function FilterButton({ on, children, icon, ...rest }: { on: boolean; ico
 
 /* ------------------------------ Map controls ------------------------------ */
 
-function MapControls({ controller, onLocate, compact, is3d, onToggle3d }: { controller: React.RefObject<MapController | null>; onLocate?: () => void; compact?: boolean; is3d: boolean; onToggle3d: () => void }) {
+function MapControls({ controller, onLocate, compact }: { controller: React.RefObject<MapController | null>; onLocate?: () => void; compact?: boolean }) {
   const locate = () => (onLocate ? onLocate() : controller.current?.recenter());
   const btn = "grid size-10 place-items-center text-foreground transition-colors hover:bg-field [&_svg]:size-[18px]";
   const group = "flex flex-col overflow-hidden rounded-full bg-card shadow-[0_0_0_1px_rgb(0_0_0/0.04),0_2px_10px_rgb(0_0_0/0.14)]";
@@ -242,9 +242,6 @@ function MapControls({ controller, onLocate, compact, is3d, onToggle3d }: { cont
       )}
       <div className={group}>
         <button type="button" className={btn} aria-label={onLocate ? "Use my location" : "Back to the results"} onClick={locate}><LocateFixed /></button>
-      </div>
-      <div className={group}>
-        <button type="button" className={cn(btn, "text-[13px] font-semibold")} aria-label={is3d ? "Show flat map" : "Show 3D map"} aria-pressed={is3d} onClick={onToggle3d}>{is3d ? "2D" : "3D"}</button>
       </div>
     </div>
   );
@@ -340,7 +337,6 @@ export function MapScreen({ map, formTitle, search, trip, filters, action, title
 }) {
   const desktop = useDesktop();
   const controller = useRef<MapController | null>(null);
-  const [is3d, setIs3d] = useState(false);
   const [vh, setVh] = useState(800);
   useEffect(() => {
     const on = () => setVh(window.innerHeight);
@@ -352,7 +348,7 @@ export function MapScreen({ map, formTitle, search, trip, filters, action, title
   const padding = desktop ? { top: 56, left: 56, right: 88, bottom: 56 } : { top: 150, left: 24, right: 64, bottom: Math.round(vh * 0.52) };
 
   const mapEl = (
-    <MapView {...map} mode={is3d ? "3d" : "2d"} controllerRef={controller} padding={padding} zoomControl={false} className="absolute inset-0"
+    <MapView {...map} controllerRef={controller} padding={padding} zoomControl={false} className="absolute inset-0"
       labelClassName="hidden lg:block lg:top-auto lg:bottom-3" />
   );
 
@@ -382,7 +378,7 @@ export function MapScreen({ map, formTitle, search, trip, filters, action, title
         <div className="relative col-start-2 row-span-2 row-start-1 overflow-hidden rounded-[20px] bg-muted xl:col-start-3 xl:row-span-1">
           {mapEl}
           <div className="absolute bottom-6 right-4 z-30">
-            <MapControls controller={controller} onLocate={onLocate} is3d={is3d} onToggle3d={() => setIs3d((v) => !v)} />
+            <MapControls controller={controller} onLocate={onLocate} />
           </div>
         </div>
       </div>
@@ -403,7 +399,7 @@ export function MapScreen({ map, formTitle, search, trip, filters, action, title
         )}
       </div>
       <div className="absolute right-3 top-[calc(8.25rem+env(safe-area-inset-top))] z-10">
-        <MapControls controller={controller} onLocate={onLocate} compact is3d={is3d} onToggle3d={() => setIs3d((v) => !v)} />
+        <MapControls controller={controller} onLocate={onLocate} compact />
       </div>
       <BottomSheet header={title ? <div className="px-5 pb-3">{title}</div> : null} initial={initialSheet}>{children}</BottomSheet>
     </div>

@@ -1,8 +1,38 @@
 import "server-only";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import snapshot from "@/content/osm-parking.json";
 import { OVERPASS_URL, lotsNear, overpassQuery, toPublicLots, type OsmElement, type PublicLot } from "./osm-parking";
+import { fromLotRow, type PublicLotRow } from "./public-lots";
 
-export type LotsSource = "snapshot" | "live" | "unavailable";
+export type LotsSource = "database" | "snapshot" | "live" | "unavailable";
+
+let db: SupabaseClient | null | undefined;
+/** Read-only client with the public anon key: public_lots is readable by anyone (RLS). */
+function lotsDb(): SupabaseClient | null {
+  if (db !== undefined) return db;
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL, key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  db = url && key ? createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } }) : null;
+  return db;
+}
+
+/**
+ * Lots from the public_lots table (filled by scripts/seed-public-lots.mjs).
+ * null when Supabase isn't set up, the table is missing or empty, so the
+ * caller falls back to the snapshot or Overpass.
+ */
+export async function databaseLotsNear(at: { lat: number; lng: number }, radiusM: number, limit: number, client: SupabaseClient | null = lotsDb()): Promise<PublicLot[] | null> {
+  if (!client) return null;
+  try {
+    const { data, error } = await client.rpc("public_lots_near", { p_lat: at.lat, p_lng: at.lng, p_radius_m: radiusM, p_limit: limit });
+    if (error || !Array.isArray(data)) return null;
+    if (data.length) return (data as PublicLotRow[]).map(fromLotRow);
+    // Nothing nearby: only trust that if the table has been seeded at all.
+    const { count } = await client.from("public_lots").select("id", { count: "exact", head: true });
+    return count ? [] : null;
+  } catch {
+    return null;
+  }
+}
 
 let snapshotLots: PublicLot[] | null = null;
 /** Lots from src/content/osm-parking.json (npm run data:osm-parking), parsed once. */
@@ -43,8 +73,13 @@ export async function liveLotsAround(at: { lat: number; lng: number }, radiusM: 
   }
 }
 
-/** Public lots near a point: the saved snapshot when there is one, otherwise a live Overpass lookup. */
-export async function publicLotsNear(at: { lat: number; lng: number }, radiusM: number, limit: number, fetchImpl: typeof fetch = fetch): Promise<{ lots: PublicLot[]; source: LotsSource }> {
+/**
+ * Public lots near a point: the public_lots table when it has been seeded,
+ * else the saved snapshot, else a live Overpass lookup.
+ */
+export async function publicLotsNear(at: { lat: number; lng: number }, radiusM: number, limit: number, fetchImpl: typeof fetch = fetch, client?: SupabaseClient | null): Promise<{ lots: PublicLot[]; source: LotsSource }> {
+  const fromDb = await databaseLotsNear(at, radiusM, limit, client === undefined ? lotsDb() : client);
+  if (fromDb) return { lots: fromDb, source: "database" };
   const snap = snapshotPublicLots();
   if (snap.length) return { lots: lotsNear(snap, at, radiusM, limit), source: "snapshot" };
   const lots = await liveLotsAround(at, radiusM, fetchImpl);
@@ -54,5 +89,6 @@ export async function publicLotsNear(at: { lat: number; lng: number }, radiusM: 
 /** For tests. */
 export function resetPublicLotsCache() {
   live.clear();
+  db = undefined;
   snapshotLots = null;
 }
