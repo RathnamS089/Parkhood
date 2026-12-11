@@ -1,11 +1,13 @@
 "use client";
 /* eslint-disable @typescript-eslint/no-explicit-any -- Google Maps JS is loaded at runtime without type packages. */
 import { useEffect, useRef, useState } from "react";
-import { Crosshair, Link2, MapPin } from "lucide-react";
+import { Crosshair, Link2, MapPin, Search } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { photonSearch } from "@/lib/photon";
 import { cn } from "@/lib/utils";
+import type { Place } from "@/driver/types";
 
 export interface Pt { lat: number; lng: number }
 const JP_NAGAR: Pt = { lat: 12.9063, lng: 77.5855 };
@@ -34,6 +36,51 @@ function loadMaps(key: string) {
     document.head.appendChild(s);
   });
   return mapsPromise;
+}
+
+/**
+ * Find the street or building by name (free OpenStreetMap search, no key),
+ * then fine-tune the pin. Picking a result moves the selected pin there.
+ */
+function AddressSearch({ near, onPick }: { near: Pt; onPick: (p: Place) => void }) {
+  const [q, setQ] = useState("");
+  const [items, setItems] = useState<Place[]>([]);
+  const [state, setState] = useState<"idle" | "loading" | "empty" | "error">("idle");
+  useEffect(() => {
+    const term = q.trim();
+    if (term.length < 3) return;
+    let alive = true;
+    const t = window.setTimeout(() => {
+      setState("loading");
+      photonSearch(term, { near, limit: 5 })
+        .then((r) => { if (alive) { setItems(r); setState(r.length ? "idle" : "empty"); } })
+        .catch(() => { if (alive) { setItems([]); setState("error"); } });
+    }, 300);
+    return () => { alive = false; window.clearTimeout(t); };
+  }, [q, near]);
+  const list = q.trim().length >= 3 ? items : [];
+  return (
+    <div className="space-y-1.5">
+      <div className="relative">
+        <Search aria-hidden className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+        <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search your street, building or landmark" className="h-9 pl-9" aria-label="Search for your address" />
+      </div>
+      {list.length > 0 && (
+        <ul className="overflow-hidden rounded-xl border border-foreground/15" aria-label="Address results">
+          {list.map((p) => (
+            <li key={p.id}>
+              <button type="button" onClick={() => { onPick(p); setQ(""); setItems([]); }} className="block w-full px-3 py-2 text-left text-sm hover:bg-muted">
+                <span className="font-medium">{p.name}</span>{p.secondary && <span className="text-muted-foreground"> · {p.secondary}</span>}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {q.trim().length >= 3 && state === "empty" && <p className="text-xs text-muted-foreground">No match. Try the area name, then drop the pin yourself.</p>}
+      {q.trim().length >= 3 && state === "error" && <p className="text-xs text-muted-foreground">Address search isn't reachable right now. Use your location or paste a map link.</p>}
+      <p className="text-[11px] text-muted-foreground">Search results © OpenStreetMap contributors. Check the pin is on the exact spot before you continue.</p>
+    </div>
+  );
 }
 
 export function LocationPicker({
@@ -114,6 +161,12 @@ export function LocationPicker({
     );
   }
 
+  function pickAddress(p: Place) {
+    if (target === "space") onChange(p.location); else onEntrance(p.location);
+    map.current?.panTo(p.location);
+    map.current?.setZoom(19);
+  }
+
   function applyPaste() {
     const p = parseCoords(paste);
     if (!p) return toast.error("Couldn't find coordinates in that. Paste a Google Maps link or '12.90, 77.58'.");
@@ -137,9 +190,10 @@ export function LocationPicker({
       ) : (
         <div className="rounded-[22px] border-2 border-dashed border-foreground/25 p-4 text-sm text-muted-foreground">
           <p className="flex items-center gap-2 font-medium text-foreground"><MapPin className="size-4" /> {mapsKey ? "The map didn't load." : "The map isn't set up yet."}</p>
-          <p className="mt-1">Stand at the spot and tap “Use my location”, or open Google Maps, long-press the spot and paste the link here.</p>
+          <p className="mt-1">Search your address below, stand at the spot and tap “Use my location”, or open Google Maps, long-press the spot and paste the link here.</p>
         </div>
       )}
+      <AddressSearch near={value ?? JP_NAGAR} onPick={pickAddress} />
       <div className="flex flex-wrap gap-2">
         <Button type="button" variant="outline" size="sm" onClick={locate}><Crosshair /> Use my location</Button>
         <div className="flex min-w-0 flex-1 gap-2">

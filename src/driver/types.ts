@@ -95,8 +95,8 @@ export interface Place {
   secondary: string | null;
   category: PlaceCategory;
   location: LatLng;
-  /** "google" when it came from Google Places, "offline" from the dev gazetteer. */
-  source: "google" | "offline";
+  /** "google": Google Places; "osm": OpenStreetMap via Photon; "offline": the built-in Bengaluru list. */
+  source: "google" | "osm" | "offline";
 }
 export type PlaceCategory = "restaurant" | "office" | "hospital" | "metro" | "shopping" | "address" | "landmark" | "area";
 

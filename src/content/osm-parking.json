@@ -1,0 +1,7 @@
+{
+  "source": "OpenStreetMap via the Overpass API (amenity=parking, amenity=motorcycle_parking)",
+  "licence": "ODbL 1.0, © OpenStreetMap contributors, https://www.openstreetmap.org/copyright",
+  "bbox": [12.83, 77.45, 13.14, 77.78],
+  "fetched_at": null,
+  "elements": []
+}

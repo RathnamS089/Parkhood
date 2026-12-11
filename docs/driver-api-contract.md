@@ -88,6 +88,7 @@ Sign in, sign up, Google OAuth, password reset and sign out go straight to Supab
 | `GET /driver/parking/:id/availability` | `date=YYYY-MM-DD` | `DayAvailability`: 48 slots for the IST day, each `available`, `unavailable` (closed, past, beyond the advance window), `booked` or `held` (another driver is paying for it right now; it comes back if their hold runs out). Live changes come from the rush stream below. |
 | `GET /driver/parking/recommended` | `lat, lng` | `ParkingSummary[]` |
 | `GET /driver/parking/nearby` | `lat, lng, limit` | `ParkingSummary[]` |
+| `GET /public-parking` | `lat, lng, radius_m?` (default 1500, max 5000), `limit?` (default 20, max 50) | `{ lots: PublicLot[], source, attribution }`. Public lots from OpenStreetMap. They can't be booked and have no live occupancy. No sign-in needed. |
 | `GET /driver/saved` · `GET /driver/saved/ids` | | `ParkingSummary[]` · `string[]` |
 | `PUT /driver/saved/:id` · `DELETE /driver/saved/:id` | | `null` |
 

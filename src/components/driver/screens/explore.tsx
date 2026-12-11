@@ -10,11 +10,12 @@ import { VEHICLE_LABEL } from "@/driver/lib/labels";
 import { formatINR } from "@/driver/lib/money";
 import { SORT_LABELS, activeFilterCount } from "@/driver/lib/search";
 import { fallbackDest, tripFromParams, tripToParams, type Trip } from "@/driver/lib/trip";
-import { parkingService, placesService, errorMessage, vehicleService } from "@/driver/services";
+import { parkingService, placesService, publicParkingService, errorMessage, vehicleService } from "@/driver/services";
 import type { SearchFilters, SortKey, VehicleType } from "@/driver/types";
 import { VEHICLE_TYPES } from "@/driver/types";
 import { FilterButton, MapScreen, PlaceSearch, TripButtons, useDesktop } from "../map-screen";
 import { ParkingRow, ParkingRowSkeleton } from "../parking-card";
+import { PublicLotsSection } from "../public-lots";
 import { TimeRangeSheet } from "../trip-controls";
 import { Button, Chip, EmptyState, ErrorState, Sheet } from "../ui";
 
@@ -76,6 +77,12 @@ export function ExploreScreen() {
     () => (dest ? parkingService.search({ destination: { name: dest.name, location: { lat: dest.lat, lng: dest.lng } }, starts_at: trip.start, ends_at: trip.end, vehicle_type: vehicleType }, filters, sort) : new Promise<never>(() => {})),
     [dest?.lat, dest?.lng, trip.start, trip.end, vehicleType, JSON.stringify(filters), sort],
   );
+  // Real public lots from OpenStreetMap: shown apart from bookable spaces, never blocking the page.
+  const searchRadius = filters.max_distance_m ?? 1500;
+  const publicLots = useAsync(
+    () => (dest ? publicParkingService.near({ lat: dest.lat, lng: dest.lng }, searchRadius, 12).catch(() => null) : Promise.resolve(null)),
+    [dest?.lat, dest?.lng, searchRadius],
+  );
   useEffect(() => { if (session) parkingService.savedIds().then(setSavedIds).catch(() => {}); }, [session]);
 
   function update(next: Partial<Trip>, f: SearchFilters = filters, extra: Record<string, string> = {}) {
@@ -105,7 +112,17 @@ export function ExploreScreen() {
   // Spaces you can actually book for the chosen time come first; booked ones stay listed, below.
   const items = [...(results.data?.items ?? [])].sort((a, b) => Number(a.availability === "unavailable") - Number(b.availability === "unavailable"));
   const nFree = items.filter((p) => p.availability !== "unavailable").length;
-  const pins = items.map((p) => ({ id: p.id, lat: p.approx_location.lat, lng: p.approx_location.lng, label: formatINR(p.hourly_paise), status: p.availability === "unavailable" ? ("booked" as const) : ("free" as const) }));
+  const lots = publicLots.data?.lots ?? [];
+  const pins = [
+    // Public lots first so bookable spaces draw on top of them.
+    ...lots.map((l) => ({ id: l.id, lat: l.lat, lng: l.lng, label: "P", muted: true })),
+    ...items.map((p) => ({ id: p.id, lat: p.approx_location.lat, lng: p.approx_location.lng, label: formatINR(p.hourly_paise), status: p.availability === "unavailable" ? ("booked" as const) : ("free" as const) })),
+  ];
+  const onPinClick = (id: string) => {
+    if (!id.startsWith("osm:")) return router.push(detailHref(id));
+    setHover(id);
+    document.getElementById(`lot-${id}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+  };
   const detailHref = (id: string) => `/parking/${id}?${tripToParams({ ...trip, dest: dest ?? fallbackDest })}`;
   const nFilters = activeFilterCount(filters);
 
@@ -114,7 +131,7 @@ export function ExploreScreen() {
   return (
     <>
       <MapScreen
-        map={{ center: dest ? { lat: dest.lat, lng: dest.lng, label: dest.name } : { lat: fallbackDest.lat, lng: fallbackDest.lng }, pins, activeId: hover, onPinClick: (id) => router.push(detailHref(id)), radiusM: filters.max_distance_m ?? 1500 }}
+        map={{ center: dest ? { lat: dest.lat, lng: dest.lng, label: dest.name } : { lat: fallbackDest.lat, lng: fallbackDest.lng }, pins, activeId: hover, onPinClick, radiusM: searchRadius }}
         initialSheet={view === "map" ? "peek" : "half"}
         search={<PlaceSearch defaultValue={dest?.name ?? ""} onSelect={(p) => update({ dest: { name: p.name, lat: p.location.lat, lng: p.location.lng } })} />}
         trip={<TripButtons start={trip.start} end={trip.end} onTime={() => setTimeOpen(true)} vehicles={vehicles.data} vehicleId={trip.vehicleId} vehicleType={trip.vehicleType} onVehicle={({ id, type }) => update({ vehicleId: id, vehicleType: type })} />}
@@ -152,7 +169,7 @@ export function ExploreScreen() {
           ) : results.loading ? (
             <div>{Array.from({ length: 4 }, (_, i) => <ParkingRowSkeleton key={i} />)}</div>
           ) : items.length === 0 ? (
-            <EmptyState icon={<MapIcon />} title="No parking here for this time" description="Try another time, a wider distance or fewer filters." action={nFilters ? <Button variant="secondary" onClick={() => setFilters({})}>Clear filters</Button> : <Button variant="secondary" onClick={() => setTimeOpen(true)}>Change time</Button>} />
+            <EmptyState icon={<MapIcon />} title="No ParkFee spaces here for this time" description={lots.length ? "Try another time or fewer filters, or use one of the public lots below." : "Try another time, a wider distance or fewer filters."} action={nFilters ? <Button variant="secondary" onClick={() => setFilters({})}>Clear filters</Button> : <Button variant="secondary" onClick={() => setTimeOpen(true)}>Change time</Button>} />
           ) : (
             <motion.ul layout>
               <AnimatePresence initial={false}>
@@ -164,6 +181,7 @@ export function ExploreScreen() {
               </AnimatePresence>
             </motion.ul>
           )}
+          {!results.loading && <PublicLotsSection data={publicLots.data ?? null} activeId={hover} onHover={setHover} />}
         </div>
       </MapScreen>
 

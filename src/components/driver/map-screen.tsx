@@ -74,7 +74,7 @@ export function PlaceSearch({ onSelect, onQueryChange, placeholder = "Where to?"
       setItems(next.slice(0, 7));
       setActive(-1);
       setSearched(typed);
-    }, typed ? 120 : 0);
+    }, typed ? 250 : 0);
     return () => { alive = false; window.clearTimeout(t); };
   }, [q, open, typed]);
 

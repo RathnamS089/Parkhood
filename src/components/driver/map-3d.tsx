@@ -104,7 +104,7 @@ export default function Map3D({ center, pins = [], activeId, onPinClick, radiusM
     markers.current.forEach((v, id) => { if (!seen.has(id)) { v.m.remove(); markers.current.delete(id); } });
   }, [pins, activeId]);
 
-  // deck.gl layers: the search radius, the destination and a column per space.
+  // deck.gl layers: the search radius, the destination and a column per bookable space (muted pins, like public lots, stay flat).
   useEffect(() => {
     const o = overlay.current; if (!o) return;
     const circle = areaCircle ?? (radiusM ? { ...center, radiusM } : null);
@@ -119,7 +119,7 @@ export default function Map3D({ center, pins = [], activeId, onPinClick, radiusM
           getFillColor: [20, 24, 28, 255], stroked: true, getLineColor: [255, 255, 255, 255], lineWidthMinPixels: 3,
         }),
         new ColumnLayer<Pin>({
-          id: "pf-spaces", data: pins, diskResolution: 28, radius: 30, extruded: true, pickable: true,
+          id: "pf-spaces", data: pins.filter((p) => !p.muted), diskResolution: 28, radius: 30, extruded: true, pickable: true,
           getPosition: (p) => [p.lng, p.lat],
           getElevation: (p) => (p.status === "booked" ? 90 : 140),
           getFillColor: (p) => (p.id === activeId ? ACTIVE : p.status === "booked" ? BOOKED : FREE),

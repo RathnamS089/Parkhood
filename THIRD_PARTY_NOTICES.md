@@ -134,3 +134,16 @@ verbatim from Impeccable by Paul Bakaus / Renaissance Geek, Inc.
 under the Apache License 2.0. The full licence text is in
 `.claude/skills/impeccable/LICENSE`. These files are development tooling for
 AI coding agents and are not part of the app or its build.
+
+## OpenStreetMap data (public parking lots and place search)
+
+Public parking lots shown on the driver map (`src/content/osm-parking.json`,
+filled by `npm run data:osm-parking`, and the live fallback in
+`/api/public-parking`) come from OpenStreetMap through the Overpass API.
+© OpenStreetMap contributors, available under the Open Database License
+(ODbL) 1.0: https://www.openstreetmap.org/copyright. The app credits
+OpenStreetMap wherever these lots are listed.
+
+Place and address search without a Google Maps key uses Photon
+(https://photon.komoot.io) by komoot, which serves OpenStreetMap data under
+the same licence.
