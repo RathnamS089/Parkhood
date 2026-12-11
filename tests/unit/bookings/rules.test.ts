@@ -23,7 +23,8 @@ describe("windowProblem (same rules as search_parking)", () => {
     expect(windowProblem({ ...LIMITS, max_minutes: 43200 }, at("2027-01-13T10:00:00"), at("2027-01-14T10:30:00"), NOW)).toBe("A booking can be up to 24 hours long.");
   });
   it("lets a start inside the notice's last minute through, like search_parking", () => {
-    expect(windowProblem({ ...LIMITS, min_notice_minutes: 55 }, at("2027-01-13T10:00:00"), at("2027-01-13T11:00:00"), NOW)).toBeNull();
+    expect(windowProblem({ ...LIMITS, min_notice_minutes: 56 }, at("2027-01-13T10:00:00"), at("2027-01-13T11:00:00"), NOW)).toBeNull();
+    expect(windowProblem({ ...LIMITS, min_notice_minutes: 57 }, at("2027-01-13T10:00:00"), at("2027-01-13T11:00:00"), NOW)).not.toBeNull();
   });
 });
 

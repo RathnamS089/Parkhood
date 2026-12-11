@@ -8,7 +8,7 @@ import {
   activeBooking, BookingFlowError, checkExtension, checkIn, checkOut, createBooking, listBookings, messageOwner, quoteBooking, releaseHold, reportIssue,
   submitReview, type BookingDeps, type CreateBookingBody,
 } from "@/lib/bookings/flow";
-import { toDriverBooking } from "@/lib/payments/booking-dto";
+import { toDriverBooking, type DriverBookingRow } from "@/lib/payments/booking-dto";
 import type { PaymentsDb } from "@/lib/payments/flow";
 import { asUser, createUser, insertBooking, makeHostWithListing, pool } from "./helpers";
 
@@ -233,7 +233,7 @@ describe("extensions", () => {
     await pgDb.call("payment_record_order", { p_booking: s.bookingId, p_purpose: "extension", p_extension: prep.extension_id, p_order_id: `order_ext${n++}`, p_amount_paise: 4590 });
     const orderId = (await one("select provider_order_id from public.payments where extension_id = $1", [prep.extension_id])).provider_order_id;
     expect(await pgDb.call("payment_capture", { p_order_id: orderId, p_payment_id: `pay_ext${n++}`, p_amount_paise: 4590, p_method: "upi" })).toMatchObject({ outcome: "extended" });
-    const b = await deps.toBooking(await pgDb.call("driver_booking_json", { p_booking: s.bookingId, p_driver: s.driver.id }));
+    const b = deps.toBooking(await pgDb.call<DriverBookingRow>("driver_booking_json", { p_booking: s.bookingId, p_driver: s.driver.id }));
     expect(iso(Date.parse(b.ends_at))).toBe(newEnd);
     expect(b.extensions).toHaveLength(1);
   });
@@ -265,7 +265,7 @@ describe("after the stay", () => {
     expect(await one("select overall, ratings, direction, subject_id from public.reviews where id = $1", [r.id]))
       .toEqual({ overall: 5, ratings: { parking: 5, communication: 4 }, direction: "driver_to_host", subject_id: s.hostId });
     expect(await refusal(submitReview(deps, input))).toMatchObject({ status: 409, code: "already_reviewed" });
-    expect((await deps.toBooking(await pgDb.call("driver_booking_json", { p_booking: s.bookingId, p_driver: s.driver.id }))).reviewed).toBe(true);
+    expect((deps.toBooking(await pgDb.call<DriverBookingRow>("driver_booking_json", { p_booking: s.bookingId, p_driver: s.driver.id }))).reviewed).toBe(true);
   });
 
   it("turns a reported problem into a dispute for the admin queue and tells the owner", async () => {
