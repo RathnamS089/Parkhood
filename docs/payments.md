@@ -46,7 +46,7 @@ because demo bookings aren't in a database.
 - `NEXT_PUBLIC_APP_MODE=shared`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`
 - `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`
 - `CRON_SECRET`, and a daily (or more frequent, on Vercel Pro) cron calling `GET /api/cron/payments` with `Authorization: Bearer $CRON_SECRET`. It re-sends refunds that couldn't reach Razorpay.
-- Paste `supabase/migrations/20261210000010_payments.sql` in the Supabase SQL editor (safe to re-run), or use `supabase/setup/dev-reset-and-setup.sql` on a fresh dev project.
+- Paste `backend/supabase/migrations/20261210000010_payments.sql` in the Supabase SQL editor (safe to re-run), or use `backend/supabase/setup/dev-reset-and-setup.sql` on a fresh dev project.
 - Payments capture automatically by default in Razorpay. If you turn auto-capture off, the server captures on verify and on `payment.authorized`.
 - Live keys need Razorpay KYC. Payouts to hosts (Razorpay Route) are Phase 6.
 
@@ -79,7 +79,7 @@ Driver           Next.js server                         Supabase                
 
 ## ParkFee cash (cashback rewards)
 
-Every paid booking earns a scratch card. Rules live in `src/driver/lib/rewards.ts`:
+Every paid booking earns a scratch card. Rules live in `frontend/driver/lib/rewards.ts`:
 
 - The card holds 3 to 10 % of the parking charge, whole rupees, ₹2 to ₹50, fixed per booking. The amount stays hidden until the driver scratches it.
 - It unlocks when the driver checks out, so booking and cancelling can't farm it, and expires 180 days later. A booking cancelled or missed before check-out loses its card.
@@ -89,26 +89,26 @@ Every paid booking earns a scratch card. Rules live in `src/driver/lib/rewards.t
 
 Where it shows: a scratch card on the booking straight after payment, a Rewards page (`/rewards`: balance, cards, history), the checkout toggle, and the booking, receipt and cancel screens.
 
-For now rewards run in the mock/demo app only (`src/driver/services/rewards.ts`, ledger in `src/driver/services/mock/rewards.ts`). The shared backend has no rewards tables yet, so in shared mode the Rewards tab and the checkout toggle are hidden. Moving it to the database means a `cashback` table (one row per card or returned amount) and a `cash_spends` table (held/used/released, with allocations), with the same rules as the mock.
+For now rewards run in the mock/demo app only (`frontend/driver/services/rewards.ts`, ledger in `frontend/driver/services/mock/rewards.ts`). The shared backend has no rewards tables yet, so in shared mode the Rewards tab and the checkout toggle are hidden. Moving it to the database means a `cashback` table (one row per card or returned amount) and a `cash_spends` table (held/used/released, with allocations), with the same rules as the mock.
 
 ## Code map
 
 | Path | What |
 |---|---|
-| `src/lib/payments/razorpay.ts` | REST client (orders, payments, capture, refunds) and signature checks. No SDK. |
-| `src/lib/payments/settings.ts`, `config.ts` | Which provider and flow this deployment uses |
-| `src/lib/payments/flow.ts` | Shared-mode flow: order, verify, capture, webhook events, cancel, refund retry |
-| `src/lib/payments/demo.ts` | Demo-app flow (test keys only) |
-| `src/app/api/payments/config` | Public settings for the browser |
-| `src/app/api/driver/payments/{orders,verify}`, `src/app/api/driver/bookings/[id]{,/cancel}` | Shared-mode driver endpoints (contract in `docs/driver-api-contract.md`) |
-| `src/app/api/payments/demo/{orders,verify,refunds}` | Demo-app endpoints |
-| `src/app/api/webhooks/razorpay` | Webhook |
-| `src/app/api/cron/payments` | Refund retry |
-| `supabase/migrations/20261210000010_payments.sql` | Database side, all functions service-role only |
-| `src/driver/services/payment.ts` | Browser side: picks mock sheet or Checkout, opens Checkout |
+| `backend/lib/payments/razorpay.ts` | REST client (orders, payments, capture, refunds) and signature checks. No SDK. |
+| `backend/lib/payments/settings.ts`, `config.ts` | Which provider and flow this deployment uses |
+| `backend/lib/payments/flow.ts` | Shared-mode flow: order, verify, capture, webhook events, cancel, refund retry |
+| `backend/lib/payments/demo.ts` | Demo-app flow (test keys only) |
+| `backend/routes/api/payments/config` | Public settings for the browser |
+| `backend/routes/api/driver/payments/{orders,verify}`, `backend/routes/api/driver/bookings/[id]{,/cancel}` | Shared-mode driver endpoints (contract in `docs/driver-api-contract.md`) |
+| `backend/routes/api/payments/demo/{orders,verify,refunds}` | Demo-app endpoints |
+| `backend/routes/api/webhooks/razorpay` | Webhook |
+| `backend/routes/api/cron/payments` | Refund retry |
+| `backend/supabase/migrations/20261210000010_payments.sql` | Database side, all functions service-role only |
+| `frontend/driver/services/payment.ts` | Browser side: picks mock sheet or Checkout, opens Checkout |
 
 ## Tests
 
-- `npm run test:unit`: signatures (checked against `openssl` output), REST client against an in-memory Razorpay (`tests/unit/payments/fake-razorpay.ts`), provider selection, the demo app paying, failing, cancelling and paying late through the real demo routes.
-- `tests/unit/driver/rewards.test.ts`: cashback amounts, spending and holds, unlock at check-out, expiry, cancellation. `tests/components/scratch-card.test.tsx`: the card keeps the amount out of the page until it's opened, and opens from the keyboard.
+- `npm run test:unit`: signatures (checked against `openssl` output), REST client against an in-memory Razorpay (`backend/tests/unit/payments/fake-razorpay.ts`), provider selection, the demo app paying, failing, cancelling and paying late through the real demo routes.
+- `frontend/tests/unit/driver/rewards.test.ts`: cashback amounts, spending and holds, unlock at check-out, expiry, cancellation. `frontend/tests/components/scratch-card.test.tsx`: the card keeps the amount out of the page until it's opened, and opens from the keyboard.
 - `npm run test:db`: every SQL function (capture idempotency, 15% earnings split, late-payment refund, extension clash, cancellation refunds for each policy, refund status, webhook de-duplication, permissions) and the flow end to end, including the webhook route.

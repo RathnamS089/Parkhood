@@ -37,7 +37,7 @@ served through `next/font/google`.
 
 ## Landing page pictures
 
-The landing page shows two of the 3D map views from `public/demo/places/`
+The landing page shows two of the 3D map views from `frontend/public/demo/places/`
 (see "3D map view and neighbourhood pictures" below for their credit, which is also printed in each
 picture's corner).
 
@@ -56,12 +56,12 @@ The 3D map toggle uses MapLibre GL JS (BSD 3-Clause, licence in
 `node_modules/@deck.gl/*/LICENSE`) for the columns over each space. Its tiles
 and style come from OpenFreeMap (https://openfreemap.org), which needs no key,
 using OpenMapTiles schema data built from OpenStreetMap. The demo pictures in
-`public/demo/places/` are renders of that same map around each demo listing.
+`frontend/public/demo/places/` are renders of that same map around each demo listing.
 Map data © OpenStreetMap contributors, Open Database License
 (https://www.openstreetmap.org/copyright); © OpenMapTiles
 (https://openmaptiles.org). The credit is shown on the 3D map and under the
-pictures. `scripts/copy-maplibre-worker.mjs` copies MapLibre's unmodified web
-worker into `public/vendor/maplibre/` so the browser can load it.
+pictures. `frontend/scripts/copy-maplibre-worker.mjs` copies MapLibre's unmodified web
+worker into `frontend/public/vendor/maplibre/` so the browser can load it.
 
 The owner app's listing pin picker (`apps/parkfee-owner`) uses the same
 MapLibre GL JS and OpenFreeMap street style, with the same credit on the map.
@@ -70,11 +70,11 @@ Its `scripts/copy-maplibre-worker.mjs` copies the worker into
 
 ## Vehicle models
 
-The 3D vehicles in `public/models/vehicles/` are third-party models under the
+The 3D vehicles in `frontend/public/models/vehicles/` are third-party models under the
 Creative Commons Attribution 4.0 International licence
 (https://creativecommons.org/licenses/by/4.0/). They show no brand logos or
 badges. Changes made for ParkFee: textures embedded and resized to 512 px
-(`scripts/vehicles/pack_models.py`); at run time each model is rotated, scaled
+(`frontend/scripts/vehicles/pack_models.py`); at run time each model is rotated, scaled
 to the driver's vehicle size, and car bodies are repainted to the vehicle's
 colour.
 
@@ -88,11 +88,11 @@ colour.
   (re-scaled and re-oriented copy, textures re-saved as JPEG).
 
 If any of these models can't load, the app falls back to simple vehicles drawn
-in code (`src/components/driver/car3d/build.ts`).
+in code (`frontend/components/driver/car3d/build.ts`).
 
 ## Liquid Glass components
 
-`src/components/liquid-glass/` holds files copied verbatim, unchanged, from
+`frontend/components/liquid-glass/` holds files copied verbatim, unchanged, from
 [Liquid Glass](https://github.com/bilalgursen/liquid-glass) (commit `476bd84`):
 the search field, buttons, button group, badge, card, tabs and the glass engine
 they share. Update them by copying the files again, never by editing them.

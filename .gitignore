@@ -13,12 +13,15 @@
 # testing
 /coverage
 
-# next.js
+# next.js (the app is in frontend/)
 /.next/
 /out/
+/frontend/.next/
+/frontend/out/
 
 # production
 /build
+/frontend/build
 
 # misc
 .DS_Store
@@ -45,8 +48,8 @@ next-env.d.ts
 /test-results/
 /playwright-report/
 
-# copied from node_modules by scripts/copy-maplibre-worker.mjs
-/public/vendor/maplibre/
+# copied from node_modules by frontend/scripts/copy-maplibre-worker.mjs
+/frontend/public/vendor/maplibre/
 
 # Impeccable design skill (.claude/skills/impeccable): engine binary and runtime state.
 # Shared artifacts stay tracked: config.json, live/config.json, design.json,
