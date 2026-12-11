@@ -299,6 +299,12 @@ export interface Booking {
   /** What the owner sees about the driver: masked. */
   driver_details: DriverDetailsPublic | null;
   terms_version: string | null;
+  /** Set once a payment was attempted. Older mock bookings don't have it. */
+  payment?: BookingPayment | null;
+  /** ParkFee cash used on this booking (the rest was paid by card/UPI). */
+  cashback_used_paise?: Paise;
+  /** Part of refund_paise that went back as ParkFee cash instead of to the card/UPI. */
+  cashback_returned_paise?: Paise;
   created_at: ISODateTime;
   /** Server clock when this object was produced, for countdowns. */
   server_now: ISODateTime;
@@ -320,6 +326,22 @@ export interface PaymentOrder {
   /** Razorpay key id (public) when provider is razorpay. */
   key_id: string | null;
   purpose: "booking" | "extension";
+  /** True for Razorpay test keys (rzp_test_…): no real money moves. */
+  test_mode?: boolean;
+  /** Booking holds: Checkout closes itself when the hold runs out. */
+  hold_expires_at?: ISODateTime | null;
+  /** ParkFee cash taken off this order (amount_paise is what's left to pay). */
+  cashback_paise?: Paise;
+}
+
+/** How a booking was paid, for the booking page and receipt. */
+export interface BookingPayment {
+  provider: "mock" | "razorpay";
+  /** Razorpay payment id (pay_…), or the mock id. */
+  payment_id: string | null;
+  /** card, upi, netbanking, wallet… when Razorpay reports it. */
+  method: string | null;
+  test_mode: boolean;
 }
 
 export interface PaymentResult {
@@ -392,4 +414,55 @@ export interface WaitlistEntry {
   offer_expires_at: ISODateTime | null;
   booking_id: UUID | null;
   created_at: ISODateTime;
+}
+
+/* Rewards (ParkFee cash) ------------------------------------------------------ */
+
+/**
+ * A scratch card earned by paying for a booking (or the welcome gift). The amount stays hidden
+ * (null) until it's scratched. pending: unlocks when the driver checks out.
+ * available: counts toward the balance until expires_at. void: the booking
+ * was cancelled or missed before it unlocked.
+ */
+export type CashbackStatus = "pending" | "available" | "used" | "expired" | "void";
+export interface ScratchCard {
+  id: UUID;
+  kind: "cashback" | "welcome";
+  booking_id: UUID | null;
+  booking_reference: string | null;
+  /** The parking space, or "Welcome to ParkFee" for the sign-up gift. */
+  title: string;
+  scratched: boolean;
+  amount_paise: Paise | null;
+  status: CashbackStatus;
+  created_at: ISODateTime;
+  unlocked_at: ISODateTime | null;
+  expires_at: ISODateTime | null;
+}
+
+export interface RewardsActivity {
+  id: string;
+  /** cashback: from a booking. welcome: sign-up gift. returned: given back after a cancellation. used: spent at checkout. */
+  kind: "cashback" | "welcome" | "returned" | "used";
+  title: string;
+  detail: string;
+  /** Positive adds to the balance, negative takes from it. */
+  amount_paise: Paise;
+  status: CashbackStatus;
+  at: ISODateTime;
+  expires_at: ISODateTime | null;
+  booking_id: UUID | null;
+}
+
+export interface RewardsSummary {
+  balance_paise: Paise;
+  lifetime_paise: Paise;
+  used_paise: Paise;
+  expired_paise: Paise;
+  /** Scratched cashback that unlocks after the driver checks out. */
+  pending_paise: Paise;
+  unscratched: number;
+  next_expiry: { amount_paise: Paise; expires_at: ISODateTime } | null;
+  cards: ScratchCard[];
+  activity: RewardsActivity[];
 }

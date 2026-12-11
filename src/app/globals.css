@@ -280,6 +280,14 @@ body {
 .pf-rise { animation: pf-rise 700ms var(--ease-out) backwards; }
 @media (prefers-reduced-motion: reduce) { .pf-screen-in, .pf-rise { animation: none; } }
 
+/* Scratch card: a slow sheen across the cover until it's touched. */
+.pf-scratch-shine {
+  background: linear-gradient(115deg, transparent 35%, rgb(255 255 255 / 0.13) 50%, transparent 65%) no-repeat;
+  background-size: 250% 100%;
+  animation: pf-shine 2.8s var(--ease-out) 0.6s infinite;
+}
+@keyframes pf-shine { from { background-position: 130% 0; } to { background-position: -30% 0; } }
+
 html:has(.pf-app) { scroll-padding-top: 5rem; scroll-padding-bottom: 7.5rem; }
 
 /* Map-first screens: on phones the map credit sits under the search field. */

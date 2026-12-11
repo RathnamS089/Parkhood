@@ -108,8 +108,11 @@ Legend: ✅ done · 🔜 next · ⏳ later
 - No-show: not checked in 10 minutes after start → `no_show`, no refund (owner's decision), slot released to the waiting queue; first driver waiting gets 5 minutes to accept. Queue on the Upcoming tab, with a mock-only "simulate no-show" button
 - Contract additions in [driver-api-contract.md](driver-api-contract.md) (identity, waitlist, terms_version, check_in_deadline)
 
-### Phase 4: Booking and payments ⏳
-As above, plus cancellation policy engine, refunds, receipts, reconciliation job.
+### Phase 4: Booking and payments 🔜 (payments done 2026-12-10)
+- ✅ Razorpay payments ([payments.md](payments.md)): server-side orders for the stored total, Checkout signature + Razorpay record check, idempotent capture shared by verify and the webhook (de-duplicated by event id), late-payment and duplicate-payment refunds, failed attempts, paid extensions (exclusion constraint re-checked), host earnings at 15% commission, driver cancellation with the policy refund sent to Razorpay, refund retry cron. SQL in `000010_payments.sql` (service-role only, safe to re-run)
+- ✅ Demo app: with `rzp_test_` keys the mock bookings pay through real Razorpay Checkout in test mode (refused with live keys); without keys the mock sheet stays
+- ⏳ Still to do: booking creation/quote endpoints on the database (`POST /driver/bookings`), hold-expiry cron, receipts as tax invoices, payment reconciliation against Razorpay settlements
+- Tests: 18 SQL tests, 9 flow tests against the database (incl. the webhook route), 13 client/signature tests, 5 demo-app payment tests
 
 ### Phase 5: Physical operations ⏳
 OTP check-in (hashed, expiring, attempt-limited), signed single-use QR, self check-in with optional location and photo, check-out, extensions (re-checked against the exclusion constraint), overstay detection, incident reports, offline fallback (cached confirmation + OTP shown offline).

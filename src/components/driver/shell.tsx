@@ -3,12 +3,12 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
-import { Bell, Bookmark, CalendarDays, Search, Timer, User } from "lucide-react";
+import { Bell, Bookmark, CalendarDays, Gift, Search, Timer, User } from "lucide-react";
 import { toast } from "sonner";
 import { APP_MODE, isMockMode } from "@/driver/config";
 import { useSession } from "@/driver/hooks/session";
 import { useCountdown } from "@/driver/hooks/use-countdown";
-import { bookingService, notificationService } from "@/driver/services";
+import { bookingService, notificationService, rewardsService } from "@/driver/services";
 import type { Booking } from "@/driver/types";
 import { cn } from "@/lib/utils";
 import { AppLogo } from "./brand";
@@ -18,8 +18,9 @@ export const DRIVER_TABS = [
   { href: "/", label: "Find parking", short: "Explore", Icon: Search, match: (p: string) => p === "/" || ["/explore", "/parking", "/checkout"].some((x) => p.startsWith(x)) },
   { href: "/bookings", label: "Bookings", short: "Bookings", Icon: CalendarDays, match: (p: string) => p.startsWith("/bookings") },
   { href: "/saved", label: "Saved", short: "Saved", Icon: Bookmark, match: (p: string) => p.startsWith("/saved") },
+  { href: "/rewards", label: "Rewards", short: "Rewards", Icon: Gift, match: (p: string) => p.startsWith("/rewards") },
   { href: "/profile", label: "Account", short: "Account", Icon: User, match: (p: string) => ["/profile", "/vehicles", "/settings", "/help", "/notifications"].some((x) => p.startsWith(x)) },
-] as const;
+].filter((t) => t.href !== "/rewards" || rewardsService.enabled);
 
 /** Flow screens (details, booking, checkout, active parking) use a sticky action bar instead of the tab bar. */
 export const isFlowRoute = (p: string) => /^\/(parking\/|checkout|bookings\/[^/]+)/.test(p);
@@ -65,7 +66,7 @@ function TopBar({ pathname, signedIn, unread, initial, wide }: { pathname: strin
         <AppLogo />
         <nav aria-label="Main">
           <ul className="flex items-center gap-1">
-            {DRIVER_TABS.slice(0, 3).map(({ href, label, match }) => {
+            {DRIVER_TABS.filter((t) => t.href !== "/profile").map(({ href, label, match }) => {
               const on = match(pathname);
               return (
                 <li key={href}>
@@ -122,7 +123,7 @@ export function DriverShell({ children }: { children: React.ReactNode }) {
       {/* Phone tab bar */}
       {!flow && (
         <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-50 border-t border-border bg-background/85 pb-safe backdrop-blur-xl backdrop-saturate-150 md:hidden">
-          <ul className="mx-auto grid max-w-md grid-cols-4">
+          <ul className="mx-auto grid max-w-md" style={{ gridTemplateColumns: `repeat(${DRIVER_TABS.length}, minmax(0, 1fr))` }}>
             {DRIVER_TABS.map(({ href, short, Icon, match }) => {
               const on = match(pathname);
               return (

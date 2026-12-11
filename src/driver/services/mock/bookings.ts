@@ -26,6 +26,9 @@ export function toBooking(b: MockBooking, now = Date.now()): Booking {
     extensions: b.extensions, reviewed: b.reviewed, created_at: b.created_at, server_now: new Date(now).toISOString(),
     check_in_deadline: new Date(Date.parse(b.starts_at) + RULES.noShowGraceMinutes * 60_000).toISOString(),
     driver_details: b.driver_details ?? null, terms_version: b.terms_version ?? null,
+    payment: b.payment ?? null,
+    cashback_used_paise: b.cashback_used_paise ?? 0,
+    cashback_returned_paise: b.cashback_returned_paise ?? 0,
   };
 }
 

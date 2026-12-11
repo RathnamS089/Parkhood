@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useTheme } from "next-themes";
 import { AnimatePresence, motion } from "framer-motion";
-import { Bell, BellOff, Bookmark, Car, ChevronRight, CircleHelp, LogOut, Mail, Monitor, Moon, RotateCcw, Settings, Sun, User } from "lucide-react";
+import { Bell, BellOff, Bookmark, Car, ChevronRight, CircleHelp, Gift, LogOut, Mail, Monitor, Moon, RotateCcw, Settings, Sun, User } from "lucide-react";
 import { toast } from "sonner";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -14,7 +14,7 @@ import { useSession } from "@/driver/hooks/session";
 import { useAsync } from "@/driver/hooks/use-async";
 import { fmtDateTime } from "@/driver/lib/time";
 import { indianPhone } from "@/driver/schemas";
-import { authService, errorMessage, notificationService, parkingService, resetMockStore } from "@/driver/services";
+import { authService, errorMessage, notificationService, parkingService, resetMockStore, rewardsService } from "@/driver/services";
 import type { NotificationPrefs } from "@/driver/types";
 import { cn } from "@/lib/utils";
 import { ParkingCard, ParkingCardSkeleton } from "../parking-card";
@@ -108,6 +108,7 @@ export function ProfileScreen() {
   const links = [
     { href: "/vehicles", label: "My vehicles", Icon: Car },
     { href: "/saved", label: "Saved parking", Icon: Bookmark },
+    ...(rewardsService.enabled ? [{ href: "/rewards", label: "Rewards and ParkFee cash", Icon: Gift }] : []),
     { href: "/notifications", label: "Notifications", Icon: Bell },
     { href: "/settings", label: "Settings", Icon: Settings },
     { href: "/help", label: "Help and support", Icon: CircleHelp },
