@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
+import { baseSlotState, findListing } from "@shared/mock/slots";
 import { resetRush, signInDemo, watchErrors } from "./helpers";
 
 /**
@@ -9,9 +10,19 @@ import { resetRush, signInDemo, watchErrors } from "./helpers";
 const SPACE = "6b1f0c2e-8a4d-4c7e-9f00-000000000001"; // instant book
 const TERMS = "01-2026-12-01";
 
-function tomorrowIST() {
-  const d = new Date(Date.now() + 5.5 * 3600_000 + 24 * 3600_000);
-  return d.toISOString().slice(0, 10);
+/**
+ * The first day from tomorrow (IST) where 6–7 PM is open and not taken by the
+ * demo's invented bookings, which change from day to day. A fixed "tomorrow"
+ * failed whenever those filled that hour.
+ */
+function freeEveningIST() {
+  const listing = findListing(SPACE)!;
+  for (let days = 1; days <= 14; days++) {
+    const date = new Date(Date.now() + 5.5 * 3600_000 + days * 24 * 3600_000).toISOString().slice(0, 10);
+    const slots = ["18:00", "18:30"].map((hm) => new Date(`${date}T${hm}:00+05:30`).getTime());
+    if (slots.every((t) => baseSlotState(listing, t) === "free")) return date;
+  }
+  throw new Error("no free 6–7 PM in the next two weeks");
 }
 
 function url(date: string) {
@@ -35,7 +46,7 @@ test.beforeEach(async ({ request }) => {
 });
 
 test("rush hour: the line, a live hold and no double booking", async ({ browser, request, page }) => {
-  const date = tomorrowIST();
+  const date = freeEveningIST();
   const viewport = page.viewportSize() ?? { width: 1366, height: 900 };
   const r = await request.post("/api/rush/testing", { data: { action: "configure", config: { parking_id: SPACE, date, capacity: 2, admit_seconds: 120, hold_seconds: 120 } } });
   expect(r.ok()).toBeTruthy();
