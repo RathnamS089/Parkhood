@@ -18,6 +18,26 @@
 -- anon and authenticated. Safe to re-run: columns and indexes "if not exists",
 -- config rows "on conflict do nothing", functions "create or replace".
 
+-- This file builds on 000010 (payments: booking_payment_status() and the
+-- first driver_booking_json()) and 000011 (booking rush: booking_hold_create()).
+-- Stop here with a clear message when either is missing, instead of failing
+-- halfway through with "function ... does not exist".
+do $$
+declare
+  missing text[] := '{}';
+begin
+  if not exists (select 1 from pg_proc where pronamespace = 'public'::regnamespace and proname = 'booking_payment_status') then
+    missing := missing || '20261210000010_payments.sql'::text;
+  end if;
+  if not exists (select 1 from pg_proc where pronamespace = 'public'::regnamespace and proname = 'booking_hold_create') then
+    missing := missing || '20261210000011_booking_rush.sql'::text;
+  end if;
+  if cardinality(missing) > 0 then
+    raise exception 'Run % first, then run 20261211000013_driver_bookings.sql again.', array_to_string(missing, ' and then ')
+      using hint = 'They are in backend/supabase/migrations and are safe to re-run. backend/supabase/scripts/migration-status.sql lists which migrations this database has.';
+  end if;
+end $$;
+
 alter table public.bookings add column if not exists idempotency_key text
   check (char_length(idempotency_key) between 8 and 100);
 alter table public.bookings add column if not exists terms_version text
@@ -203,6 +223,65 @@ begin
   update public.bookings set idempotency_key = p_idempotency_key, terms_version = p_terms_version where id = bid;
   return r;
 end $$;
+
+-- ---------------------------------------------------------------------------
+-- driver_booking_json() from 000010, plus the terms version the driver
+-- accepted and the overstay charge from check-out. Defined before
+-- driver_bookings_json() and driver_booking_active_json(), which call it:
+-- Postgres checks a SQL function's body when it is created.
+-- ---------------------------------------------------------------------------
+create or replace function public.driver_booking_json(p_booking uuid, p_driver uuid)
+returns jsonb language sql stable security definer set search_path = public, extensions as $$
+  select jsonb_build_object(
+    'id', b.id,
+    'reference', b.code,
+    'db_status', b.status,
+    'payment_status', public.booking_payment_status(b.id),
+    'parking', jsonb_build_object(
+      'id', pr.id, 'title', pr.title, 'approx_area', coalesce(pr.locality, pr.city), 'is_mock', pr.is_demo,
+      'approx_location', case when pr.approx_location is null then null else jsonb_build_object(
+        'lat', st_y(pr.approx_location::geometry), 'lng', st_x(pr.approx_location::geometry)) end,
+      'cover_photo_path', (select storage_path from public.parking_images i where i.property_id = pr.id order by (kind = 'space') desc, sort_order limit 1)),
+    'owner', jsonb_build_object('id', b.host_id, 'first_name', split_part(coalesce(hp.full_name, 'Host'), ' ', 1), 'avatar_url', hp.avatar_url),
+    'vehicle', jsonb_build_object(
+      'id', b.vehicle_id,
+      'type', coalesce(b.vehicle_snapshot ->> 'vehicle_class', v.vehicle_class::text),
+      'registration_number', coalesce(b.vehicle_snapshot ->> 'registration_number', v.registration_number),
+      'make_model', coalesce(b.vehicle_snapshot ->> 'make_model', v.make_model)),
+    'starts_at', b.starts_at, 'ends_at', b.ends_at,
+    'checked_in_at', s.checked_in_at, 'checked_out_at', s.checked_out_at,
+    'hold_expires_at', b.hold_expires_at,
+    'parking_fee_paise', b.parking_fee_paise, 'platform_fee_paise', b.service_fee_paise,
+    'tax_paise', b.tax_paise, 'total_paise', b.total_paise,
+    'refund_paise', (select coalesce(sum(amount_paise), 0) from public.refunds r where r.booking_id = b.id and r.status <> 'failed'),
+    'cancellation_policy', b.cancellation_policy,
+    'access_method', pr.access_method,
+    'access', case when b.status in ('confirmed', 'checked_in', 'active', 'extension_requested', 'overstayed', 'completed', 'disputed') then
+      jsonb_build_object(
+        'address', pp.address_line || coalesce(', ' || pp.landmark, ''),
+        'lat', st_y(pp.location::geometry), 'lng', st_x(pp.location::geometry),
+        'instructions', coalesce(pp.entry_instructions, ''),
+        'entrance_photo_path', (select storage_path from public.parking_images i where i.property_id = pr.id and kind = 'entrance' order by sort_order limit 1))
+      end,
+    'extensions', coalesce((select jsonb_agg(jsonb_build_object('id', x.id, 'previous_ends_at', x.previous_ends_at, 'new_ends_at', x.requested_ends_at,
+        'amount_paise', x.extra_total_paise, 'created_at', x.created_at) order by x.created_at)
+      from public.booking_extensions x where x.booking_id = b.id and x.status = 'approved'), '[]'::jsonb),
+    'reviewed', exists (select 1 from public.reviews rv where rv.booking_id = b.id and rv.direction = 'driver_to_host'),
+    'payment', (select jsonb_build_object('provider', pm.provider, 'payment_id', pm.provider_payment_id, 'method', pm.method)
+                  from public.payments pm where pm.booking_id = b.id and pm.purpose = 'booking' and pm.status <> 'created'
+                 order by (pm.status in ('captured', 'refunded', 'partially_refunded')) desc, pm.created_at desc limit 1),
+    'terms_version', b.terms_version,
+    'overstay_minutes', coalesce(s.overstay_minutes, 0),
+    'overstay_paise', coalesce(s.overstay_paise, 0),
+    'created_at', b.created_at)
+  from public.bookings b
+  join public.properties pr on pr.id = b.property_id
+  left join public.property_private pp on pp.property_id = pr.id
+  left join public.profiles hp on hp.id = b.host_id
+  left join public.vehicles v on v.id = b.vehicle_id
+  left join public.parking_sessions s on s.booking_id = b.id
+  where b.id = p_booking and b.driver_id = p_driver;
+$$;
 
 -- ---------------------------------------------------------------------------
 -- The driver's bookings, newest start first, and the one to show on the home
@@ -523,63 +602,6 @@ begin
   values (b.host_id, 'message', 'Message from ' || coalesce(who, 'your guest') || ' (' || b.code || ')', btrim(p_message), '/host/bookings', b.id);
   return jsonb_build_object('sent', true);
 end $$;
-
--- ---------------------------------------------------------------------------
--- driver_booking_json() from 000010, plus the terms version the driver
--- accepted and the overstay charge from check-out.
--- ---------------------------------------------------------------------------
-create or replace function public.driver_booking_json(p_booking uuid, p_driver uuid)
-returns jsonb language sql stable security definer set search_path = public, extensions as $$
-  select jsonb_build_object(
-    'id', b.id,
-    'reference', b.code,
-    'db_status', b.status,
-    'payment_status', public.booking_payment_status(b.id),
-    'parking', jsonb_build_object(
-      'id', pr.id, 'title', pr.title, 'approx_area', coalesce(pr.locality, pr.city), 'is_mock', pr.is_demo,
-      'approx_location', case when pr.approx_location is null then null else jsonb_build_object(
-        'lat', st_y(pr.approx_location::geometry), 'lng', st_x(pr.approx_location::geometry)) end,
-      'cover_photo_path', (select storage_path from public.parking_images i where i.property_id = pr.id order by (kind = 'space') desc, sort_order limit 1)),
-    'owner', jsonb_build_object('id', b.host_id, 'first_name', split_part(coalesce(hp.full_name, 'Host'), ' ', 1), 'avatar_url', hp.avatar_url),
-    'vehicle', jsonb_build_object(
-      'id', b.vehicle_id,
-      'type', coalesce(b.vehicle_snapshot ->> 'vehicle_class', v.vehicle_class::text),
-      'registration_number', coalesce(b.vehicle_snapshot ->> 'registration_number', v.registration_number),
-      'make_model', coalesce(b.vehicle_snapshot ->> 'make_model', v.make_model)),
-    'starts_at', b.starts_at, 'ends_at', b.ends_at,
-    'checked_in_at', s.checked_in_at, 'checked_out_at', s.checked_out_at,
-    'hold_expires_at', b.hold_expires_at,
-    'parking_fee_paise', b.parking_fee_paise, 'platform_fee_paise', b.service_fee_paise,
-    'tax_paise', b.tax_paise, 'total_paise', b.total_paise,
-    'refund_paise', (select coalesce(sum(amount_paise), 0) from public.refunds r where r.booking_id = b.id and r.status <> 'failed'),
-    'cancellation_policy', b.cancellation_policy,
-    'access_method', pr.access_method,
-    'access', case when b.status in ('confirmed', 'checked_in', 'active', 'extension_requested', 'overstayed', 'completed', 'disputed') then
-      jsonb_build_object(
-        'address', pp.address_line || coalesce(', ' || pp.landmark, ''),
-        'lat', st_y(pp.location::geometry), 'lng', st_x(pp.location::geometry),
-        'instructions', coalesce(pp.entry_instructions, ''),
-        'entrance_photo_path', (select storage_path from public.parking_images i where i.property_id = pr.id and kind = 'entrance' order by sort_order limit 1))
-      end,
-    'extensions', coalesce((select jsonb_agg(jsonb_build_object('id', x.id, 'previous_ends_at', x.previous_ends_at, 'new_ends_at', x.requested_ends_at,
-        'amount_paise', x.extra_total_paise, 'created_at', x.created_at) order by x.created_at)
-      from public.booking_extensions x where x.booking_id = b.id and x.status = 'approved'), '[]'::jsonb),
-    'reviewed', exists (select 1 from public.reviews rv where rv.booking_id = b.id and rv.direction = 'driver_to_host'),
-    'payment', (select jsonb_build_object('provider', pm.provider, 'payment_id', pm.provider_payment_id, 'method', pm.method)
-                  from public.payments pm where pm.booking_id = b.id and pm.purpose = 'booking' and pm.status <> 'created'
-                 order by (pm.status in ('captured', 'refunded', 'partially_refunded')) desc, pm.created_at desc limit 1),
-    'terms_version', b.terms_version,
-    'overstay_minutes', coalesce(s.overstay_minutes, 0),
-    'overstay_paise', coalesce(s.overstay_paise, 0),
-    'created_at', b.created_at)
-  from public.bookings b
-  join public.properties pr on pr.id = b.property_id
-  left join public.property_private pp on pp.property_id = pr.id
-  left join public.profiles hp on hp.id = b.host_id
-  left join public.vehicles v on v.id = b.vehicle_id
-  left join public.parking_sessions s on s.booking_id = b.id
-  where b.id = p_booking and b.driver_id = p_driver;
-$$;
 
 -- Server-only.
 do $$
