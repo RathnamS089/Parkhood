@@ -50,8 +50,17 @@ export interface PublicLot {
 }
 
 export interface LotPhoto {
-  /** Mapillary image id, for the credit link. */
+  /** Mapillary image id, or the Wikimedia Commons page id for a Commons photo. */
   id: string;
+  /** Where the photo came from. Missing means Mapillary (lots seeded before Commons photos existed). */
+  source?: "mapillary" | "commons";
+  /** Page to credit, for Commons photos (Mapillary pages are built from the id). */
+  page_url?: string | null;
+  /** Licence short name and link, for Commons photos (Mapillary is always CC BY-SA 4.0). */
+  licence?: string | null;
+  licence_url?: string | null;
+  /** True when the stored copy was enlarged with an AI upscaler. */
+  upscaled?: boolean;
   /** The picture: a copy in Supabase Storage, or /api/public-parking/photo/:id for lots seeded before copies were kept. */
   url: string;
   creator: string | null;

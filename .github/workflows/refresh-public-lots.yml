@@ -2,7 +2,8 @@
 # to backend/content/osm-parking.json (committed to the branch you ran it on),
 # and, when the Supabase secrets are set, loads them into the public_lots
 # table and copies up to 3 Mapillary street photos taken at each lot into the
-# public-lot-photos Storage bucket (apply migrations 000014 and 000015 first).
+# public-lot-photos Storage bucket, with Wikimedia Commons photos for lots
+# Mapillary has none of (apply migrations 000014, 000015 and 000016 first).
 #
 # Run it from GitHub: Actions > "Refresh public parking lots" > Run workflow.
 # It runs only when you start it. Re-run every few weeks; OSM changes daily.

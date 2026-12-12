@@ -28,6 +28,15 @@ export interface StoredLotPhoto {
   captured_at: string | null;
   heading: number | null;
   distance_m: number;
+  /** Missing means Mapillary. */
+  source?: "mapillary" | "commons";
+  page_url?: string | null;
+  licence?: string | null;
+  licence_url?: string | null;
+  /** Pixel width of the stored copy. */
+  width?: number | null;
+  /** True when the stored copy was enlarged with an AI upscaler (Real-ESRGAN). */
+  upscaled?: boolean;
 }
 
 export interface PublicLotRow {
@@ -64,7 +73,9 @@ export function lotPhotoUrl(supabaseUrl: string, path: string) {
   return `${supabaseUrl.replace(/\/$/, "")}/storage/v1/object/public/${LOT_PHOTO_BUCKET}/${path.split("/").map(encodeURIComponent).join("/")}`;
 }
 
-const SAFE_PATH = /^(node|way|relation)-[0-9]{1,15}\/[0-9]{1,30}\.jpg$/;
+const SAFE_PATH = /^(node|way|relation)-[0-9]{1,15}\/(commons-)?[0-9]{1,30}\.jpg$/;
+const SAFE_PAGE = /^https:\/\/commons\.wikimedia\.org\/wiki\/File:[^\s"<>]{1,300}$/;
+const SAFE_LICENCE_URL = /^https:\/\/creativecommons\.org\/[^\s"<>]{1,200}$/;
 
 /**
  * Row to lot. Stored photos become Storage URLs (needs the project URL); a
@@ -74,10 +85,20 @@ const SAFE_PATH = /^(node|way|relation)-[0-9]{1,15}\/[0-9]{1,30}\.jpg$/;
 export function fromLotRow(r: PublicLotRow, supabaseUrl?: string | null): PublicLot {
   const stored = Array.isArray(r.photos) ? r.photos : [];
   let photos: LotPhoto[] = supabaseUrl
-    ? stored.filter((p) => p && /^[0-9]{1,30}$/.test(String(p.id)) && SAFE_PATH.test(String(p.path))).map((p) => ({
-      id: String(p.id), url: lotPhotoUrl(supabaseUrl, p.path), creator: p.creator ?? null,
-      captured_at: p.captured_at ?? null, heading: p.heading ?? null, distance_m: p.distance_m ?? null,
-    }))
+    ? stored.filter((p) => p && /^[0-9]{1,30}$/.test(String(p.id)) && SAFE_PATH.test(String(p.path))).map((p): LotPhoto => {
+      const base: LotPhoto = {
+        id: String(p.id), url: lotPhotoUrl(supabaseUrl, p.path), creator: p.creator ?? null,
+        captured_at: p.captured_at ?? null, heading: p.heading ?? null, distance_m: p.distance_m ?? null,
+      };
+      if (p.upscaled === true) base.upscaled = true;
+      if (p.source !== "commons") return base;
+      return {
+        ...base, source: "commons",
+        page_url: typeof p.page_url === "string" && SAFE_PAGE.test(p.page_url) ? p.page_url : null,
+        licence: typeof p.licence === "string" ? p.licence.slice(0, 40) : null,
+        licence_url: typeof p.licence_url === "string" && SAFE_LICENCE_URL.test(p.licence_url) ? p.licence_url : null,
+      };
+    })
     : [];
   if (!photos.length && r.photo_id) photos = [{ id: r.photo_id, url: `/api/public-parking/photo/${r.photo_id}`, creator: r.photo_creator ?? null }];
   return {
@@ -114,7 +135,7 @@ export function photoBbox(at: Pt, radiusM = PHOTO_MAX_DISTANCE_M) {
 
 /** URL for Mapillary's image search around a lot. The token goes in the Authorization header, not here. */
 export function photoSearchUrl(at: Pt) {
-  const fields = "id,computed_geometry,geometry,creator,compass_angle,computed_compass_angle,captured_at,is_pano,thumb_1024_url";
+  const fields = "id,computed_geometry,geometry,creator,compass_angle,computed_compass_angle,captured_at,is_pano,thumb_1024_url,thumb_2048_url";
   return `${MAPILLARY_GRAPH}/images?fields=${fields}&limit=100&bbox=${photoBbox(at)}`;
 }
 
@@ -129,6 +150,7 @@ export interface MapillaryImage {
   captured_at?: number;
   is_pano?: boolean;
   thumb_1024_url?: string;
+  thumb_2048_url?: string;
 }
 
 export interface PickedPhoto {
@@ -137,8 +159,12 @@ export interface PickedPhoto {
   captured_at: string | null;
   heading: number | null;
   distance_m: number;
-  /** Mapillary's signed 1024 px picture link, to copy into Storage. Expires, so never stored. */
+  /** Mapillary's signed picture link (2048 px when there is one, else 1024 px), to copy into Storage. Expires, so never stored. */
   thumb_url: string;
+  /** The 1024 px link, to fall back on if the 2048 px copy can't be stored. */
+  thumb_small_url: string;
+  /** Width of thumb_url in pixels. */
+  width: number;
 }
 
 /** How far off the line to the lot the camera may point and still count as facing it. */
@@ -167,7 +193,9 @@ export function pickLotPhotos(images: MapillaryImage[], lot: Pt, max = PHOTOS_PE
     scored.push({
       id, creator: img.creator?.username?.slice(0, 100) ?? null,
       captured_at: img.captured_at ? new Date(img.captured_at).toISOString() : null,
-      heading: heading == null ? null : Math.round(heading), distance_m: Math.round(d), thumb_url: img.thumb_1024_url,
+      heading: heading == null ? null : Math.round(heading), distance_m: Math.round(d),
+      thumb_url: img.thumb_2048_url?.startsWith("https://") ? img.thumb_2048_url : img.thumb_1024_url,
+      thumb_small_url: img.thumb_1024_url, width: img.thumb_2048_url?.startsWith("https://") ? 2048 : 1024,
       score: d + (facing ? 0 : 80) + Math.min(ageYears, 8) * 4, at,
     });
   }
@@ -178,7 +206,10 @@ export function pickLotPhotos(images: MapillaryImage[], lot: Pt, max = PHOTOS_PE
     const dup = out.some((q) => metres(p.at, q.at) < 6 && (p.heading == null || q.heading == null || angleGap(p.heading, q.heading) < 35));
     if (!dup) out.push(p);
   }
-  return out.map((p) => ({ id: p.id, creator: p.creator, captured_at: p.captured_at, heading: p.heading, distance_m: p.distance_m, thumb_url: p.thumb_url }));
+  return out.map((p) => ({
+    id: p.id, creator: p.creator, captured_at: p.captured_at, heading: p.heading, distance_m: p.distance_m,
+    thumb_url: p.thumb_url, thumb_small_url: p.thumb_small_url, width: p.width,
+  }));
 }
 
 /** Where a lot's photo goes in the bucket. */
@@ -189,4 +220,146 @@ export function lotPhotoPath(lotSlug: string, imageId: string) {
 /** Page for a photo on Mapillary, for the credit link. */
 export function photoPageUrl(id: string) {
   return `https://www.mapillary.com/app/?pKey=${encodeURIComponent(id)}`;
+}
+
+/* ---------------------------------------------------------------------------
+ * Mapillary answers
+ * ------------------------------------------------------------------------- */
+
+/**
+ * What a Mapillary search answer means for the seed script.
+ * Mapillary sends HTTP 403 both for a bad token and when the app or the
+ * machine has made too many requests ("Application request limit reached",
+ * in the www-authenticate header or the body, sometimes as an HTML login
+ * page). Only a bad token should stop the script.
+ */
+export type MapillaryVerdict = "ok" | "rate_limited" | "bad_token" | "retry" | "skip";
+
+export function mapillaryVerdict(status: number, wwwAuthenticate: string | null, body: string, contentType: string | null = null): MapillaryVerdict {
+  const html = /text\/html/i.test(contentType ?? "") || /^\s*<(!doctype|html)/i.test(body.slice(0, 200));
+  if (status >= 200 && status < 300) return html ? "rate_limited" : "ok";
+  const text = `${wwwAuthenticate ?? ""} ${body.slice(0, 2000)}`;
+  if (status === 429 || html || /request limit|rate limit|too many|"code"\s*:\s*(4|17|32|613)\b/i.test(text)) return "rate_limited";
+  if (status === 401) return "bad_token";
+  if (status === 403) return /"code"\s*:\s*190\b|invalid oauth|access token|expired|malformed/i.test(text) ? "bad_token" : "rate_limited";
+  if (status >= 500 || status === 408) return "retry";
+  return "skip";
+}
+
+/* ---------------------------------------------------------------------------
+ * Wikimedia Commons fallback, for lots Mapillary has no photo of
+ * ------------------------------------------------------------------------- */
+
+export const COMMONS_API = "https://commons.wikimedia.org/w/api.php";
+/** How far from a lot a Commons photo may be. Wider than Mapillary's: Commons photos are fewer and taken from further back. */
+export const COMMONS_MAX_DISTANCE_M = 200;
+/** Width asked of Commons. It only scales down, so a smaller original comes back at its own size. */
+export const COMMONS_WIDTH = 2048;
+/** Narrower photos are left out: too small to show well even after upscaling. */
+export const COMMONS_MIN_WIDTH = 640;
+
+/** Commons geosearch for photos (File: pages) around a lot, with licence details and a link at most 2048 px wide. */
+export function commonsSearchUrl(at: Pt, radiusM = COMMONS_MAX_DISTANCE_M) {
+  const q = new URLSearchParams({
+    action: "query", format: "json", formatversion: "2", generator: "geosearch",
+    ggscoord: `${at.lat.toFixed(6)}|${at.lng.toFixed(6)}`, ggsradius: String(radiusM), ggsnamespace: "6", ggslimit: "30",
+    prop: "imageinfo|coordinates", iiprop: "url|size|mime|extmetadata",
+    iiextmetadatafilter: "LicenseShortName|LicenseUrl|Artist|Credit|DateTimeOriginal|Restrictions",
+    iiurlwidth: String(COMMONS_WIDTH), maxlag: "5",
+  });
+  return `${COMMONS_API}?${q}`;
+}
+
+interface CommonsMeta { value?: unknown }
+export interface CommonsPage {
+  pageid?: number;
+  title?: string;
+  coordinates?: { lat: number; lon: number }[];
+  imageinfo?: {
+    url?: string; descriptionurl?: string; thumburl?: string; thumbwidth?: number; thumbheight?: number;
+    width?: number; height?: number; mime?: string;
+    extmetadata?: Record<string, CommonsMeta | undefined>;
+  }[];
+}
+
+export interface PickedCommonsPhoto {
+  id: string;
+  title: string;
+  creator: string | null;
+  captured_at: string | null;
+  distance_m: number;
+  page_url: string;
+  licence: string;
+  licence_url: string | null;
+  /** Link to the picture, at most 2048 px wide. */
+  thumb_url: string;
+  width: number;
+}
+
+const metaText = (m?: CommonsMeta) => (typeof m?.value === "string" ? m.value : "");
+
+/** Commons artist fields are HTML: keep the words. */
+export function plainText(html: string, max = 100): string | null {
+  const t = html.replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#0?39;/g, "'")
+    .replace(/&[a-z#0-9]+;/gi, " ").replace(/\s+/g, " ").trim();
+  return t.slice(0, max) || null;
+}
+
+/** Free licences the app can show with a credit line: CC0, public domain, CC BY and CC BY-SA. Never NC or ND. */
+export function commonsLicenceOk(shortName: string) {
+  const n = shortName.toLowerCase().trim();
+  if (/\b(nc|nd)\b|non-?commercial|no ?deriv|fair use|copyright/.test(n)) return false;
+  return /^cc0\b|^public domain\b|^pd(\b|-)|^cc[ -]by(-sa)?[ -]\d/.test(n);
+}
+
+/** Words in a file name that say it isn't a street view of the place. */
+const NOT_A_STREET = /\b(map|logo|locator|diagram|plan|chart|svg|icon|flag|seal|emblem|portrait|selfie|signature|document|scan)\b/i;
+
+/**
+ * The best Commons photos of a lot, up to `max`: JPEG photos under a free
+ * licence, at least COMMONS_MIN_WIDTH wide, within COMMONS_MAX_DISTANCE_M,
+ * closest first, with bigger pictures winning among close ones.
+ */
+export function pickCommonsPhotos(answer: { query?: { pages?: CommonsPage[] | Record<string, CommonsPage> } } | null, lot: Pt, max = PHOTOS_PER_LOT): PickedCommonsPhoto[] {
+  const raw = answer?.query?.pages;
+  const pages = Array.isArray(raw) ? raw : raw ? Object.values(raw) : [];
+  const out: (PickedCommonsPhoto & { score: number })[] = [];
+  for (const p of pages) {
+    const info = p.imageinfo?.[0];
+    const c = p.coordinates?.[0];
+    if (!info || !c || typeof p.pageid !== "number" || !p.title) continue;
+    if (info.mime !== "image/jpeg" || NOT_A_STREET.test(p.title)) continue;
+    const meta = info.extmetadata ?? {};
+    const licence = plainText(metaText(meta.LicenseShortName), 40);
+    if (!licence || !commonsLicenceOk(licence) || metaText(meta.Restrictions).trim()) continue;
+    const thumb = info.thumburl ?? info.url;
+    const width = info.thumburl ? info.thumbwidth ?? 0 : info.width ?? 0;
+    if (!thumb?.startsWith("https://upload.wikimedia.org/") || width < COMMONS_MIN_WIDTH) continue;
+    if ((info.height ?? 0) > (info.width ?? 0) * 1.6) continue; // tall slivers don't fill a 4:3 card
+    const d = metres({ lat: c.lat, lng: c.lon }, lot);
+    if (d > COMMONS_MAX_DISTANCE_M) continue;
+    const licenceUrl = metaText(meta.LicenseUrl).replace(/^http:/, "https:");
+    const date = plainText(metaText(meta.DateTimeOriginal), 40);
+    const when = date ? Date.parse(date.replace(/^(\d{4}):(\d{2}):(\d{2})/, "$1-$2-$3")) : NaN;
+    out.push({
+      id: String(p.pageid), title: p.title, creator: plainText(metaText(meta.Artist)) ?? plainText(metaText(meta.Credit)),
+      captured_at: Number.isNaN(when) ? null : new Date(when).toISOString(), distance_m: Math.round(d),
+      page_url: info.descriptionurl?.startsWith("https://commons.wikimedia.org/wiki/File:") ? info.descriptionurl : commonsPageUrl(p.title),
+      licence, licence_url: /^https:\/\/creativecommons\.org\//.test(licenceUrl) ? licenceUrl : null,
+      thumb_url: thumb, width,
+      score: d - Math.min(width, COMMONS_WIDTH) / 40,
+    });
+  }
+  out.sort((a, b) => a.score - b.score);
+  return out.slice(0, max).map(({ score: _score, ...p }) => p);
+}
+
+/** Commons page of a file title. */
+export function commonsPageUrl(title: string) {
+  return `https://commons.wikimedia.org/wiki/${encodeURIComponent(title.replace(/ /g, "_")).replace(/%3A/gi, ":")}`;
+}
+
+/** Where a Commons photo of a lot goes in the bucket. */
+export function commonsPhotoPath(lotSlug: string, pageId: string) {
+  return `${lotSlug}/commons-${pageId}.jpg`;
 }

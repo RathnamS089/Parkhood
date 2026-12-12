@@ -52,10 +52,21 @@ shown under every list of lots and on each lot's page.
 
 Photos of public parking lots come from Mapillary (https://www.mapillary.com)
 and are licensed CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/).
-`backend/scripts/seed-public-lots.mjs` copies up to three per lot, unchanged, into the
-`public-lot-photos` Supabase Storage bucket. Each lot's page credits the
+`backend/scripts/seed-public-lots.mjs` copies up to three per lot, at up to 2048 px
+wide, into the `public-lot-photos` Supabase Storage bucket. Each lot's page credits the
 photographer, links to the original photo on Mapillary and names the licence;
 lists of lots carry the general credit.
+
+Lots Mapillary has no photo of get photos from Wikimedia Commons
+(https://commons.wikimedia.org) taken within 200 m, and only under CC0, public
+domain, CC BY or CC BY-SA licences. Each one's author, licence and Commons page
+are stored with it and shown on the lot's page.
+
+With `--upscale`, photos narrower than 2048 px are enlarged with Real-ESRGAN
+(https://github.com/xinntao/Real-ESRGAN, BSD-3-Clause) before they are stored.
+That is AI upscaling: it adds detail the original didn't record, and the lot's
+page says "AI-upscaled" under such photos. CC BY-SA photos changed this way stay
+under CC BY-SA.
 
 ## Neighbourhood pictures
 
