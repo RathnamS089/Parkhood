@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  commonsLicenceOk, commonsPhotoPath, commonsSearchUrl, fromLotRow, mapillaryVerdict, pickCommonsPhotos, pickLotPhotos, plainText, toLotRow,
+  commonsDate, commonsLicenceOk, commonsPhotoPath, commonsSearchUrl, fromLotRow, mapillaryVerdict, pickCommonsPhotos, pickLotPhotos, plainText, toLotRow,
   type CommonsPage, type MapillaryImage, type PublicLotRow,
 } from "@shared/lib/public-lots";
 import type { PublicLot } from "@shared/lib/osm-parking";
@@ -97,6 +97,14 @@ describe("Wikimedia Commons fallback", () => {
     expect(pickCommonsPhotos({}, lot)).toEqual([]);
     expect(pickCommonsPhotos({ query: { pages: { "2": commonsPage({ pageid: 2 }) } } }, lot)).toHaveLength(1);
     expect(plainText("<b>  </b>")).toBeNull();
+  });
+
+  it("reads Commons dates the same way whatever the computer's time zone", () => {
+    expect(new Date(commonsDate("2023:05:01 10:00:00")).toISOString()).toBe("2023-05-01T10:00:00.000Z");
+    expect(new Date(commonsDate("2023-05-01 10:00")).toISOString()).toBe("2023-05-01T10:00:00.000Z");
+    expect(new Date(commonsDate("2023-05-01")).toISOString()).toBe("2023-05-01T00:00:00.000Z");
+    expect(new Date(commonsDate("2023-05-01T10:00:00+05:30")).toISOString()).toBe("2023-05-01T04:30:00.000Z");
+    expect(Number.isNaN(commonsDate("circa 1990"))).toBe(true);
   });
 
   it("reads stored Commons photos back with their own credit, and never trusts odd links", () => {

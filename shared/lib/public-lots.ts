@@ -251,6 +251,17 @@ export function mapillaryVerdict(status: number, wwwAuthenticate: string | null,
  * ------------------------------------------------------------------------- */
 
 export const COMMONS_API = "https://commons.wikimedia.org/w/api.php";
+/**
+ * Commons dates carry no time zone ("2023:05:01 10:00:00"), so read them as UTC.
+ * Otherwise the same photo would get a different date on each computer.
+ */
+export function commonsDate(text: string): number {
+  const iso = text.trim().replace(/^(\d{4}):(\d{2}):(\d{2})/, "$1-$2-$3").replace(/^(\d{4}-\d{2}-\d{2}) (\d)/, "$1T$2");
+  if (!/^\d{4}-\d{2}-\d{2}(T|$)/.test(iso)) return NaN; // "circa 1990" and the like
+  const zoned = /T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(iso) ? `${iso}Z` : iso;
+  return Date.parse(zoned);
+}
+
 /** How far from a lot a Commons photo may be. Wider than Mapillary's: Commons photos are fewer and taken from further back. */
 export const COMMONS_MAX_DISTANCE_M = 200;
 /** Width asked of Commons. It only scales down, so a smaller original comes back at its own size. */
@@ -340,7 +351,7 @@ export function pickCommonsPhotos(answer: { query?: { pages?: CommonsPage[] | Re
     if (d > COMMONS_MAX_DISTANCE_M) continue;
     const licenceUrl = metaText(meta.LicenseUrl).replace(/^http:/, "https:");
     const date = plainText(metaText(meta.DateTimeOriginal), 40);
-    const when = date ? Date.parse(date.replace(/^(\d{4}):(\d{2}):(\d{2})/, "$1-$2-$3")) : NaN;
+    const when = date ? commonsDate(date) : NaN;
     out.push({
       id: String(p.pageid), title: p.title, creator: plainText(metaText(meta.Artist)) ?? plainText(metaText(meta.Credit)),
       captured_at: Number.isNaN(when) ? null : new Date(when).toISOString(), distance_m: Math.round(d),
