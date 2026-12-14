@@ -6,6 +6,7 @@ import { PageHeader } from "@/components/layout/page-header";
 import { Card } from "@/components/ui/card";
 import { Badge, Notice } from "@/components/ui/misc";
 import { NewListingButton } from "@/components/listings/listing-actions";
+import { BookingRequests } from "@/components/host/booking-requests";
 import { requireOnboarded } from "@backend/lib/auth";
 import { createClient } from "@backend/lib/supabase/server";
 import { formatINR } from "@/lib/utils";
@@ -20,7 +21,7 @@ export default async function HostDashboard() {
     supabase.from("hosts").select("*").eq("user_id", s.userId).single(),
     supabase.from("properties").select("id", { count: "exact", head: true }).eq("host_id", s.userId).neq("status", "archived"),
     supabase.from("bookings").select("id", { count: "exact", head: true }).eq("host_id", s.userId).in("status", ["confirmed", "checked_in", "active"]),
-    supabase.from("host_earnings").select("net_paise, status").eq("host_id", s.userId),
+    supabase.from("host_earnings").select("net_paise, status").eq("host_id", s.userId).neq("status", "reversed"),
   ]);
   const earned = (earnings ?? []).reduce((sum, e) => sum + e.net_paise, 0);
   const stats = [
@@ -32,6 +33,7 @@ export default async function HostDashboard() {
     <>
       <PageHeader title="Host dashboard" description={`Welcome, ${s.profile.full_name?.split(" ")[0] ?? "host"}.`} />
       {host?.vacation_mode && <div className="mb-4"><Notice tone="warning" title="Vacation mode is on">Your listings are hidden from new searches.</Notice></div>}
+      <BookingRequests />
       <div className="mb-6 grid gap-3 sm:grid-cols-3">
         {stats.map(({ label, value, Icon, href }) => (
           <Link key={label} href={href}>
@@ -46,11 +48,15 @@ export default async function HostDashboard() {
       <Card className="mb-6 flex flex-wrap items-center justify-between gap-3 p-4">
         <div>
           <p className="font-medium">Payouts</p>
-          <p className="text-sm text-muted-foreground">Link a bank account through Razorpay to receive earnings.</p>
+          <p className="text-sm text-muted-foreground">
+            {host?.payout_account_status === "active" ? "Request a payout from Earnings." : "Request a payout from Earnings and ParkFee pays it by bank transfer. Automatic Razorpay payouts come later."}
+          </p>
         </div>
-        <Badge tone={host?.payout_account_status === "active" ? "success" : "warning"}>
-          {host?.payout_account_status === "active" ? "Connected" : "Not connected"}
-        </Badge>
+        <Link href="/host/earnings">
+          <Badge tone={host?.payout_account_status === "active" ? "success" : "neutral"}>
+            {host?.payout_account_status === "active" ? "Razorpay connected" : "Paid by bank transfer"}
+          </Badge>
+        </Link>
       </Card>
       <Card className="relative overflow-hidden bg-deep p-6 text-paper">
         <p className="font-mono text-xs text-paper/70">About 10 minutes</p>

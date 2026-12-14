@@ -149,8 +149,9 @@ export function BookingDetails({ booking, data, run, busy }: { booking: Booking;
   const notes = (data.link?.notes ?? []).filter(note => note.bookingId === booking.id);
   const path = "/bookings/" + booking.id;
   const actions: { name: BookingAction; label: string; success: string; confirm?: string }[] = [
-    { name: "approve", label: "Approve booking", success: "Booking approved. Awaiting driver payment." },
-    { name: "reject", label: "Decline booking", success: "Booking request declined.", confirm: "Decline this booking request?" },
+    { name: "approve", label: "Accept booking", success: booking.paymentStatus === "paid" ? "Booking accepted. The driver has been told." : "Booking approved. Awaiting driver payment." },
+    { name: "reject", label: "Decline booking", success: booking.paymentStatus === "paid" ? "Request declined. The driver gets a full refund." : "Booking request declined.",
+      confirm: booking.paymentStatus === "paid" ? "Decline this request? The driver has paid and gets everything back." : "Decline this booking request?" },
     { name: "depart", label: "Confirm departure", success: "Vehicle departure confirmed.", confirm: "Confirm the vehicle has left the property?" },
   ];
   return <>
@@ -176,6 +177,7 @@ export function BookingDetails({ booking, data, run, busy }: { booking: Booking;
         {notes.length > 0 && <><SectionTitle title="From the driver" /><ul className="link-notes">{notes.map(note => <li key={note.id}>
           <strong>{note.kind === "issue" ? "Issue reported" + (note.category ? " · " + note.category.replace(/_/g, " ") : "") : "Message"}</strong>
           <span>{note.text}</span><small>{formatDate(note.at)} · {formatTime(note.at)}</small></li>)}</ul></>}
+        {status === "pending_approval" && booking.answerBy && <InlineMessage>{booking.customer.name.split(" ")[0]} has paid. Accept or decline by {formatTime(booking.answerBy)} IST, or the request expires and they get a full refund.</InlineMessage>}
         {booking.cancellation && <InlineMessage>Cancellation reason · {booking.cancellation.reason}{booking.cancellation.details ? " · " + booking.cancellation.details : ""}</InlineMessage>}
         {booking.extension && canAct(booking, "approve_extension") && <div className="suggestion-box"><h3>Extension request</h3>
           <p>{booking.customer.name} requested to stay until {formatDate(booking.extension.endsAt)} at {formatTime(booking.extension.endsAt)}.</p>

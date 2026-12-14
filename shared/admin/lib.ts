@@ -3,9 +3,10 @@
  * Commission matches the database default (`platform_config.commission_bps`,
  * 15% of the parking fee, taken from the host side).
  */
+import { COMMISSION_BPS } from "@shared/lib/commission";
 import type { AdminBooking, HostPayoutRow, MoneyTotals, PaymentRow } from "./types";
 
-export const COMMISSION_BPS = 1500;
+export { COMMISSION_BPS };
 export const GST_BPS = 1800;
 /** A booking's earnings can be paid out a day after it ends. */
 export const PAYOUT_DELAY_MS = 24 * 3_600_000;

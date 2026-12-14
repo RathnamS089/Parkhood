@@ -36,6 +36,9 @@ export interface DriverBookingRow {
   /** Overstay recorded at check-out (migration 000013). */
   overstay_minutes?: number;
   overstay_paise?: number;
+  /** Request-to-book: paid first, then the owner answers (migration 000016). */
+  needs_approval?: boolean;
+  cancelled_by?: string | null;
   created_at: string;
 }
 
@@ -53,6 +56,8 @@ export function appStatus(db: string): BookingStatus {
       return db as BookingStatus;
   }
 }
+
+const CANCELLED_BY: Record<string, NonNullable<Booking["cancelled_by"]>> = { driver: "driver", host: "owner", admin: "admin", system: "system" };
 
 const VEHICLE: Record<string, VehicleType> = { two_wheeler: "two_wheeler", hatchback: "hatchback", sedan: "sedan", suv: "suv", muv: "other" };
 
@@ -89,6 +94,8 @@ export function toDriverBooking(row: DriverBookingRow, opts: { supabaseUrl: stri
     } as Booking["vehicle"],
     starts_at: row.starts_at, ends_at: row.ends_at, checked_in_at: row.checked_in_at, checked_out_at: row.checked_out_at,
     hold_expires_at: row.hold_expires_at,
+    needs_approval: row.needs_approval ?? false,
+    cancelled_by: CANCELLED_BY[row.cancelled_by ?? ""] ?? null,
     parking_fee_paise: row.parking_fee_paise, platform_fee_paise: row.platform_fee_paise, tax_paise: row.tax_paise, total_paise: row.total_paise,
     additional_charges: overstayCharges(row),
     refund_paise: row.refund_paise,

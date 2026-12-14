@@ -91,6 +91,10 @@ export interface Booking {
   bay: number;
   extension?: { endsAt: string };
   cancellation?: { reason: string; details: string };
+  /** A paid request (pending_approval): accept or decline by then, or the driver is refunded in full. */
+  answerBy?: string | null;
+  /** Refunded to the driver, fees included. */
+  refundPaise?: number;
   /** Made by a driver in the ParkFee app and kept in step through the owner link (mock mode, see link.ts). */
   linked?: boolean;
   parkingFeePaise?: number;
@@ -133,7 +137,13 @@ export interface Entry {
   grossPaise: number;
   commissionPaise: number;
   refundPaise: number;
-  status: "available" | "pending" | "settled";
+  /**
+   * pending: the stay isn't over, or is less than PAYOUT_HOLD_HOURS old.
+   * available: ready to pay out. in_payout: in a payout request.
+   * settled: paid out. reversed: the driver got everything back.
+   */
+  status: "available" | "pending" | "in_payout" | "settled" | "reversed";
+  payoutId?: string | null;
 }
 
 export interface Payout {
@@ -141,15 +151,29 @@ export interface Payout {
   amountPaise: number;
   at: string;
   status: "processing" | "settled" | "failed";
+  /** The bank transfer's reference (UTR), once paid. */
+  reference?: string | null;
+  bookings?: number;
 }
 
 export interface PayoutSummary {
   eligiblePaise: number;
+  /** Earned but not ready yet (the stay is under PAYOUT_HOLD_HOURS old). */
   pendingPaise: number;
+  /** In a payout request that hasn't been paid yet. */
+  inPayoutPaise?: number;
+  paidPaise?: number;
   account?: { label: string; masked: string };
   history: Payout[];
   canRequest: boolean;
   accountManagementUrl?: string;
+  /**
+   * Payouts are records: ParkFee pays them by bank transfer and marks them
+   * paid. Automatic payouts need Razorpay Route and the owner's KYC.
+   */
+  manual?: boolean;
+  commissionBps?: number;
+  payoutHoldHours?: number;
 }
 
 export interface Notice {
@@ -281,6 +305,76 @@ export function entriesBetween(entries: Entry[], from: string, to: string) {
 }
 
 export const net = (entry: Entry) => entry.grossPaise - entry.commissionPaise - entry.refundPaise;
+
+/**
+ * ParkFee's commission on the parking fee, in basis points. A copy of
+ * COMMISSION_BPS in shared/lib/commission.ts at the repository root (this app
+ * is its own package); shared/tests/unit/commission.test.ts fails if they differ.
+ */
+export const COMMISSION_BPS = 1500;
+/** Earnings are ready to pay out this long after the stay ends (platform_config.payout_hold_hours). */
+export const PAYOUT_HOLD_HOURS = 24;
+/** ParkFee's commission on a parking fee, rounded to the paisa. */
+export const commissionOf = (feePaise: number) => Math.round((feePaise * COMMISSION_BPS) / 10_000);
+/** What the owner keeps from a parking fee. */
+export const takeHome = (feePaise: number) => feePaise - commissionOf(feePaise);
+/** The parking fee behind a take-home amount (for bookings that only carry what the owner earns). */
+export const feeFromTakeHome = (paise: number) => Math.round((paise * 10_000) / (10_000 - COMMISSION_BPS));
+
+/** Bookings that earn the owner money once paid. */
+const earning = new Set<BookingStatus>(["confirmed", "active", "completed", "no_show", "disputed"]);
+const holdMs = PAYOUT_HOLD_HOURS * 3_600_000;
+
+/**
+ * The booking's ledger entry, kept in step with the booking (the shared
+ * backend does the same with host_earnings). Pay first: an entry appears once
+ * a paid booking is confirmed, ready to pay out PAYOUT_HOLD_HOURS after the
+ * stay. A partial refund (a late driver cancellation) comes off the fee; a
+ * full refund reverses the entry. Entries already in a payout or paid out are
+ * left alone. Returns the entry (new ones aren't added to `entries`).
+ */
+export function ledgerFor(entries: Entry[], booking: Booking, now = Date.now()): Entry | null {
+  const existing = entries.find(entry => entry.bookingId === booking.id);
+  if (existing && (existing.status === "in_payout" || existing.status === "settled")) return existing;
+  const fee = booking.parkingFeePaise ?? feeFromTakeHome(booking.expectedPaise);
+  const paid = booking.paymentStatus !== "unpaid";
+  const refunded = booking.refundPaise ?? (booking.paymentStatus === "refunded" || booking.paymentStatus === "refund_pending" ? fee : 0);
+  const kept = !paid ? 0 : earning.has(booking.status) ? fee : booking.status === "cancelled" ? Math.max(0, fee - refunded) : 0;
+  if (!existing && kept === 0) return null;
+  const ends = booking.checkedOutAt ?? booking.endsAt;
+  const entry: Entry = existing ?? {
+    id: "earn-" + booking.id, bookingId: booking.id, reference: booking.reference, listingId: booking.listingId,
+    description: booking.linked ? "Parking booking (ParkFee app)" : "Parking booking", at: ends, grossPaise: fee, commissionPaise: 0, refundPaise: 0, status: "pending",
+  };
+  entry.at = ends;
+  entry.grossPaise = fee;
+  entry.refundPaise = fee - kept;
+  entry.commissionPaise = commissionOf(kept);
+  const over = ["completed", "no_show", "cancelled"].includes(booking.status);
+  entry.status = kept === 0 ? "reversed" : over && Date.parse(ends) + holdMs <= now ? "available" : "pending";
+  return entry;
+}
+
+/** Brings every booking's entry and the balance lines up to date. */
+export function refreshLedger(state: Workspace, now = Date.now()) {
+  for (const booking of state.bookings) {
+    const entry = ledgerFor(state.entries, booking, now);
+    if (entry && !state.entries.includes(entry)) state.entries.unshift(entry);
+  }
+  const totals = payoutTotals(state.entries);
+  const open = state.payout.history.some(item => item.status === "processing");
+  Object.assign(state.payout, totals, {
+    canRequest: Boolean(state.payout.account) && totals.eligiblePaise > 0 && !open,
+    manual: true, commissionBps: COMMISSION_BPS, payoutHoldHours: PAYOUT_HOLD_HOURS,
+  });
+  return state;
+}
+
+/** The balance lines, from the entries. */
+export function payoutTotals(entries: Entry[]) {
+  const sum = (status: Entry["status"]) => totalNet(entries.filter(entry => entry.status === status));
+  return { eligiblePaise: sum("available"), pendingPaise: sum("pending"), inPayoutPaise: sum("in_payout"), paidPaise: sum("settled") };
+}
 export const totalNet = (entries: Entry[]) => entries.reduce((sum, entry) => sum + net(entry), 0);
 export const overlaps = (aStart: string, aEnd: string, bStart: string, bEnd: string) =>
   Date.parse(aStart) < Date.parse(bEnd) && Date.parse(bStart) < Date.parse(aEnd);

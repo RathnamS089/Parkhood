@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { AlertTriangle, BellRing, CalendarClock, CalendarPlus, CheckCircle2, Copy, Download, KeyRound, MapPin, MessageCircle, Navigation, Receipt, Timer, XCircle } from "lucide-react";
 import { toast } from "sonner";
@@ -9,6 +9,7 @@ import { isMockMode, RULES } from "@shared/driver/config";
 import { alertsEnabled, alertsSupported, enableAlerts } from "@/driver/lib/alerts";
 import { googleCalendarUrl, icsFor } from "@/driver/lib/calendar";
 import { useAsync } from "@/driver/hooks/use-async";
+import { useCountdown } from "@/driver/hooks/use-countdown";
 import { VEHICLE_LABEL } from "@shared/driver/lib/labels";
 import { formatINR } from "@/driver/lib/money";
 import { bookingActions, checkInOpensAt } from "@/driver/lib/rules";
@@ -34,6 +35,33 @@ export function BookingDetailsScreen({ id }: { id: string }) {
   const [sheet, setSheet] = useState<null | "cancel" | "report" | "contact">(null);
   const [busy, setBusy] = useState(false);
   const pay = usePay((b) => { q.setData(b); toast.success("Booking confirmed"); });
+  const status = q.data?.status;
+  const answer = useCountdown(status === "pending_approval" ? q.data?.hold_expires_at : null);
+
+  // A paid request: check for the owner's answer every few seconds (the server
+  // also expires it and refunds the driver once the answer-by time passes).
+  const reload = q.reload;
+  useEffect(() => {
+    if (status !== "pending_approval") return;
+    const t = setInterval(() => { if (document.visibilityState === "visible") void reload(true); }, ANSWER_POLL_MS);
+    return () => clearInterval(t);
+  }, [status, reload]);
+  // Seen the request flip while this page was open: celebrate or explain.
+  const prev = useRef(status);
+  const [answered, setAnswered] = useState<"confirmed" | "declined" | "expired" | null>(null);
+  useEffect(() => {
+    const was = prev.current;
+    prev.current = status;
+    if (was !== "pending_approval" || !status || status === "pending_approval" || !q.data) return;
+    const owner = q.data.owner.first_name;
+    // The driver's own withdrawal isn't an answer.
+    const outcome = status === "confirmed" ? "confirmed" : status === "expired" ? "expired" : q.data.cancelled_by === "owner" ? "declined" : null;
+    if (!outcome) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reacts to the booking changing under the page (a poll or the owner link)
+    setAnswered(outcome);
+    if (outcome === "confirmed") toast.success(`${owner} accepted. You're booked!`);
+    else toast(outcome === "expired" ? `No answer from ${owner}` : `${owner} declined your request`, { description: q.data.refund_paise ? `Full refund of ${formatINR(q.data.refund_paise)}${refundNote(q.data)}.` : undefined });
+  }, [status, q.data]);
 
   if (q.error) return <div><AppHeader title="Booking" back="/bookings" /><div className="mx-auto max-w-3xl p-4"><ErrorState message={q.error} onRetry={() => q.reload()} /></div></div>;
   const b = q.data;
@@ -45,16 +73,24 @@ export function BookingDetailsScreen({ id }: { id: string }) {
     setBusy(true);
     try { await pay.start(await paymentService.createOrder(bk.id, "booking")); } catch (e) { toast.error(errorMessage(e)); } finally { setBusy(false); }
   }
-  async function approve() {
+  async function simulate(accept: boolean) {
     setBusy(true);
-    try { q.setData(await mockBooking.simulateOwnerApproval(id)); toast.success("Owner accepted (simulated)"); } catch (e) { toast.error(errorMessage(e)); } finally { setBusy(false); }
+    try { q.setData(await (accept ? mockBooking.simulateOwnerApproval(id) : mockBooking.simulateOwnerDecline(id))); } catch (e) { toast.error(errorMessage(e)); } finally { setBusy(false); }
   }
+  const paidRequest = b.status === "pending_approval" && b.payment_status === "captured";
+  const ownerSaidNo = b.needs_approval && ((b.status === "cancelled" && b.cancelled_by === "owner") || (b.status === "expired" && b.payment_status !== "not_started" && b.payment_status !== "failed"));
 
   return (
     <div>
-      <AppHeader title={justConfirmed ? "Booking confirmed" : "Booking"} subtitle={`Ref ${b.reference}`} back="/bookings" />
+      <AppHeader title={justConfirmed || answered === "confirmed" ? "Booking confirmed" : b.status === "pending_approval" ? "Request sent" : "Booking"} subtitle={`Ref ${b.reference}`} back="/bookings" />
       <div className="mx-auto max-w-3xl space-y-4 px-4 pt-4 md:px-6">
-        {justConfirmed && b.status === "confirmed" && (
+        {answered === "confirmed" && b.status === "confirmed" && (
+          <motion.div initial={{ scale: 0.96, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="flex items-center gap-3 rounded-2xl bg-accent-soft p-4 text-accent-text">
+            <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ delay: 0.15, type: "spring" }}><CheckCircle2 className="size-8" /></motion.span>
+            <div><p className="font-semibold">{b.owner.first_name} accepted. You're booked!</p><p className="text-sm opacity-90">The address and entry steps are below.</p></div>
+          </motion.div>
+        )}
+        {justConfirmed && answered !== "confirmed" && b.status === "confirmed" && (
           <motion.div initial={{ scale: 0.96, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="flex items-center gap-3 rounded-2xl bg-accent-soft p-4 text-accent-text">
             <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ delay: 0.15, type: "spring" }}><CheckCircle2 className="size-8" /></motion.span>
             <div><p className="font-semibold">You're booked!</p><p className="text-sm opacity-90">{b.payment?.provider === "razorpay" ? `Paid with Razorpay${b.payment.test_mode ? " (test mode, no real money)" : ""}.` : isMockMode ? "Mock payment: no money moved." : "Payment received."} The address and entry steps are below.</p></div>
@@ -100,11 +136,31 @@ export function BookingDetailsScreen({ id }: { id: string }) {
 
         {b.status === "pending_approval" && (
           <Notice title={`Waiting for ${b.owner.first_name} to accept`}>
-            You'll pay once they accept. Requests not answered before your arrival time expire.
+            {paidRequest ? (
+              <>
+                You've paid. {b.owner.first_name} has until <strong>{b.hold_expires_at ? fmtTime(b.hold_expires_at) : fmtTime(b.starts_at)}</strong>
+                {answer && answer.ms > 0 ? ` (${answer.h * 60 + answer.m}:${String(answer.s).padStart(2, "0")} left)` : ""} to accept. If they decline or don't answer, everything you paid comes back. This page updates by itself.
+              </>
+            ) : (
+              "You'll pay once they accept. Requests not answered before your arrival time expire."
+            )}
             {/* Owner-app spaces wait for the real owner app; the demo spaces have no owner, so mock mode can pretend. */}
             {isMockMode && (isOwnerAppSpace(b.parking.id)
-              ? <p className="mt-2 text-muted-foreground">{b.owner.first_name} sees this request in the owner app. This page updates when they answer.</p>
-              : <div className="mt-3"><Button size="sm" variant="outline" loading={busy} onClick={approve}>Simulate owner accepting (mock)</Button></div>)}
+              ? <p className="mt-2 text-muted-foreground">{b.owner.first_name} sees this request in the owner app.</p>
+              : (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <Button size="sm" variant="outline" loading={busy} onClick={() => simulate(true)}>Simulate owner accepting (mock)</Button>
+                  <Button size="sm" variant="outline" disabled={busy} onClick={() => simulate(false)}>Simulate decline (mock)</Button>
+                </div>
+              ))}
+          </Notice>
+        )}
+        {ownerSaidNo && (
+          <Notice title={b.status === "expired" ? `No answer from ${b.owner.first_name}` : `${b.owner.first_name} couldn't host you`}>
+            {b.refund_paise > 0
+              ? <>Everything you paid ({formatINR(b.refund_paise)}{refundNote(b)}) {b.payment_status === "refund_pending" ? "is on its way back" : "has been refunded"}{b.payment?.provider === "razorpay" && !b.payment.test_mode ? ". Banks usually take 5 to 7 working days" : ""}. </>
+              : "Nothing was charged. "}
+            <Link href={`/parking/${b.parking.id}`} className="font-medium underline">Find another time</Link>
           </Notice>
         )}
 
@@ -180,6 +236,9 @@ export function BookingDetailsScreen({ id }: { id: string }) {
     </div>
   );
 }
+
+/** How often a waiting request checks for the owner's answer. */
+const ANSWER_POLL_MS = 4000;
 
 function downloadIcs(b: Booking) {
   const url = URL.createObjectURL(new Blob([icsFor(b)], { type: "text/calendar" }));

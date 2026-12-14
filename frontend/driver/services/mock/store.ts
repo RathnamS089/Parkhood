@@ -51,6 +51,9 @@ export interface MockBooking {
   /** Owner-app spaces: the last owner action applied from the owner link, and the link run it came from. */
   link_epoch?: string | null;
   link_seq?: number;
+  /** Request-to-book: paid first, then the owner answers (see mock/requests.ts). */
+  needs_approval?: boolean;
+  cancelled_by?: "driver" | "owner" | "admin" | "system" | null;
 }
 
 export interface MockWaitlist {
@@ -114,6 +117,8 @@ export interface MockState {
   released: string[];
   cashback: MockCashback[];
   cashSpends: MockCashSpend[];
+  /** Razorpay test-mode refunds a sweep or an owner's answer owes, sent by flushDemoRefunds (services/payment.ts). */
+  demoRefunds?: { booking_id: string; payment_id: string; amount_paise: number }[];
   /** Admin space (mock): seeded on the first admin visit. */
   admin?: MockAdminState;
 }
@@ -299,7 +304,6 @@ export function sweep(s: MockState, now = Date.now()) {
       b.status = "expired";
       b.payment_status = b.payment_status === "pending" ? "failed" : b.payment_status;
     }
-    if (b.status === "pending_approval" && Date.parse(b.starts_at) < now) b.status = "expired";
     // No-show: not checked in 10 minutes after the start. The slot is released.
     if (b.status === "confirmed" && now >= Date.parse(b.starts_at) + RULES.noShowGraceMinutes * 60_000) {
       b.status = "no_show";
@@ -321,8 +325,16 @@ export function sweep(s: MockState, now = Date.now()) {
     }
     if (w.status === "waiting" && Date.parse(w.starts_at) + RULES.noShowGraceMinutes * 60_000 < now && Date.parse(w.ends_at) < now) w.status = "expired";
   }
+  // Paid requests the owner didn't answer in time: expired and refunded in full.
+  if (requestsHook) requestsHook(s, now);
   if (queueHook) queueHook(s, now);
   if (rewardsHook) rewardsHook(s, now);
+}
+
+/** Set by mock/requests.ts (it needs the rewards helpers, which import this file). */
+let requestsHook: ((s: MockState, now: number) => void) | null = null;
+export function setRequestsHook(fn: (s: MockState, now: number) => void) {
+  requestsHook = fn;
 }
 
 /** Set by mock/rewards.ts: voids, unlocks and expires cashback as bookings move on. */

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { ArrowDownToLine, ChevronRight, Landmark, ReceiptText } from "lucide-react";
 import { useState } from "react";
 import {
-  chartDays, entriesBetween, formatDate, localDate, money, monthOffset, net, totalNet, weekStart, type Entry, type Payout, type Workspace,
+  chartDays, COMMISSION_BPS, entriesBetween, formatDate, localDate, money, monthOffset, net, PAYOUT_HOLD_HOURS, totalNet, weekStart, type Entry, type Payout, type Workspace,
 } from "../../lib/owner/domain";
 import { isMock, payoutService } from "../../lib/owner/services";
 import type { Run } from "./Dashboard";
@@ -47,7 +47,7 @@ export function Revenue({ data }: { data: Workspace }) {
   const refunds = selected.reduce((sum, entry) => sum + entry.refundPaise, 0);
   const settled = totalNet(data.entries.filter(entry => entry.status === "settled"));
   return <>
-    <PageTitle title="Earnings" subtitle="What you keep after the ParkFee fee and any refunds." />
+    <PageTitle title="Earnings" subtitle={`What you keep after the ParkFee fee (${(data.payout.commissionBps ?? COMMISSION_BPS) / 100}% of the parking fee) and any refunds.`} />
     {isMock && <InlineMessage>Demo earnings and settlements. All amounts are sample data.</InlineMessage>}
     <div className="stat-strip">{sums.map(([label, amount]) => <div className="stat" key={label}><span className="stat-label">{label}</span><strong className="stat-value">{money(amount)}</strong></div>)}</div>
     <div className="dashboard-grid">
@@ -60,8 +60,9 @@ export function Revenue({ data }: { data: Workspace }) {
       <aside className="card detail-card action-card">
         <SectionTitle title="Balance" />
         <BalanceLine label="Ready to pay out" amount={data.payout.eligiblePaise} />
-        <BalanceLine label="Processing" amount={data.payout.pendingPaise} />
-        <BalanceLine label="Paid out" amount={settled} />
+        <BalanceLine label="Not ready yet" amount={data.payout.pendingPaise} />
+        {!!data.payout.inPayoutPaise && <BalanceLine label="Requested" amount={data.payout.inPayoutPaise} />}
+        <BalanceLine label="Paid out" amount={data.payout.paidPaise ?? settled} />
         <ButtonLink href="/payouts" variant="secondary"><Landmark size={16} /> Payouts</ButtonLink>
         <dl className="definition-grid"><div><dt>ParkFee fee</dt><dd>{money(fees)}</dd></div><div><dt>Refunds</dt><dd>{money(refunds)}</dd></div></dl>
       </aside>
@@ -76,7 +77,8 @@ function BalanceLine({ label, amount }: { label: string; amount: number }) {
   return <div className="balance-line"><span>{label}</span><strong>{money(amount)}</strong></div>;
 }
 
-const entryLabels: Record<Entry["status"], string> = { available: "Ready to pay out", pending: "Processing", settled: "Paid out" };
+const entryLabels: Record<Entry["status"], string> = { available: "Ready to pay out", pending: "Not ready yet", in_payout: "Requested", settled: "Paid out", reversed: "Refunded" };
+const entryTones: Record<Entry["status"], "green" | "amber" | "neutral" | "red" | "blue"> = { available: "green", pending: "amber", in_payout: "blue", settled: "neutral", reversed: "red" };
 const payoutLabels: Record<Payout["status"], string> = { processing: "Processing", settled: "Paid out", failed: "Failed" };
 
 function TransactionList({ data, entries }: { data: Workspace; entries: Entry[] }) {
@@ -89,7 +91,7 @@ function TransactionList({ data, entries }: { data: Workspace; entries: Entry[] 
       const space = data.listings.find(entry => entry.id === item.listingId);
       return <tr key={item.id}><td><Link href={"/bookings/" + item.bookingId}>{booking?.customer.name ?? item.description}<small>{[space?.title, item.reference].filter(Boolean).join(" · ")}</small></Link></td>
         <td>{formatDate(item.at)}</td><td className="num">{money(item.grossPaise)}</td><td className="num">{money(item.commissionPaise)}</td>{anyRefund && <td className="num">{item.refundPaise ? money(item.refundPaise) : "–"}</td>}<td className="num"><strong>{money(net(item))}</strong></td>
-        <td><Badge tone={item.status === "available" ? "green" : item.status === "pending" ? "amber" : "neutral"}>{entryLabels[item.status]}</Badge></td></tr>;
+        <td><Badge tone={entryTones[item.status] ?? "neutral"}>{entryLabels[item.status] ?? item.status}</Badge></td></tr>;
     })}</tbody></table></div>;
 }
 
@@ -104,18 +106,22 @@ export function Transactions({ data }: { data: Workspace }) {
 
 export function Payouts({ data, run, busy }: { data: Workspace; run: Run; busy: boolean }) {
   const summary = data.payout;
-  const blocked = isMock ? "Payouts can’t be requested in this demo. They open once a payment provider is connected."
-    : !summary.account ? "Add a payout account first."
-      : summary.eligiblePaise <= 0 ? "Nothing is ready to pay out yet."
+  const hold = summary.payoutHoldHours ?? PAYOUT_HOLD_HOURS;
+  const open = summary.history.some(item => item.status === "processing");
+  const blocked = !summary.account && !summary.manual ? "Add a payout account first."
+    : open ? "Your last request is still being paid. You can ask again once it’s done."
+      : summary.eligiblePaise <= 0 ? `Nothing is ready to pay out yet. Earnings are ready ${hold} hours after each stay ends.`
         : !summary.canRequest ? "Payout requests aren’t open for this account yet." : busy ? "Working…" : "";
   return <>
     <PageTitle title="Payouts" back={{ href: "/revenue", label: "Earnings" }} />
-    {isMock && <InlineMessage>Demo settlement data. All amounts are sample data.</InlineMessage>}
+    {isMock && <InlineMessage>Demo settlement data. All amounts are sample data and no money moves.</InlineMessage>}
+    <InlineMessage>A payout request is a record: ParkFee pays it to your account by bank transfer and marks it paid. Automatic bank payouts need Razorpay Route and identity checks (KYC), which aren’t set up yet.</InlineMessage>
     <div className="detail-grid">
       <section className="card detail-card">
         <SectionTitle title="Balance" /><BalanceLine label="Ready to pay out" amount={summary.eligiblePaise} />
-        <BalanceLine label="Processing" amount={summary.pendingPaise} />
-        <div className="payout-request"><Button disabled={blocked !== ""} onClick={() => void run(() => payoutService.request(), "Payout request submitted.")}><ArrowDownToLine size={17} /> Request payout</Button>
+        <BalanceLine label="Not ready yet" amount={summary.pendingPaise} />
+        {!!summary.inPayoutPaise && <BalanceLine label="Requested" amount={summary.inPayoutPaise} />}
+        <div className="payout-request"><Button disabled={blocked !== ""} onClick={() => void run(() => payoutService.request(), "Payout requested. ParkFee will send it to your account.")}><ArrowDownToLine size={17} /> Request payout</Button>
           {blocked && <small>{blocked}</small>}</div>
       </section>
       <aside className="card detail-card action-card"><SectionTitle title="Payout account" />
@@ -123,11 +129,13 @@ export function Payouts({ data, run, busy }: { data: Workspace; run: Run; busy: 
         {!isMock && summary.accountManagementUrl && <Button asChild variant="secondary"><a href={summary.accountManagementUrl} rel="noreferrer">Manage account <ChevronRight size={16} /></a></Button>}
       </aside>
     </div>
-    <section className="card detail-card transactions-card"><SectionTitle title="Settlement history" />
-      {summary.history.length ? <div className="table-scroll"><table className="owner-table"><thead><tr><th scope="col">Date</th><th scope="col" className="num">Amount</th><th scope="col">Status</th></tr></thead>
+    <section className="card detail-card transactions-card"><SectionTitle title="Payout history" />
+      {summary.history.length ? <div className="table-scroll"><table className="owner-table"><thead><tr><th scope="col">Date</th><th scope="col" className="num">Amount</th><th scope="col">Bookings</th><th scope="col">Reference</th><th scope="col">Status</th></tr></thead>
         <tbody>{summary.history.map(item => <tr key={item.id}><td>{formatDate(item.at, { day: "numeric", month: "short", year: "numeric" })}</td><td className="num"><strong>{money(item.amountPaise)}</strong></td>
-          <td><Badge tone={item.status === "settled" ? "green" : item.status === "processing" ? "amber" : "red"}>{payoutLabels[item.status]}</Badge></td></tr>)}</tbody></table></div>
-        : <EmptyState title="No settlements yet" icon={<Landmark size={20} />} />}
+          <td>{item.bookings ?? "–"}</td><td>{item.reference ?? "–"}</td>
+          <td><Badge tone={item.status === "settled" ? "green" : item.status === "processing" ? "amber" : "red"}>{payoutLabels[item.status]}</Badge>
+            {isMock && item.status === "processing" && <Button variant="ghost" disabled={busy} onClick={() => void run(() => payoutService.markSent(item.id), "Marked as sent (demo).")}>Mark as sent (demo)</Button>}</td></tr>)}</tbody></table></div>
+        : <EmptyState title="No payouts yet" icon={<Landmark size={20} />} />}
     </section>
   </>;
 }

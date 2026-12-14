@@ -57,6 +57,14 @@ export function CheckoutScreen() {
   const [useCash, setUseCash] = useState(true);
 
   const onPaid = useCallback((b: Booking) => {
+    if (b.status === "pending_approval") {
+      // Request to book: paid, and now the owner answers (docs/owner-answer-and-payouts.md).
+      const owner = b.owner.first_name;
+      toast.success(`Paid. Request sent to ${owner}`, { description: `${owner} has ${RULES.ownerAnswerMinutes} minutes to accept. If they decline or don't answer, you get a full refund.` });
+      localAlert("Request sent", `${b.parking.title}, ${fmtTime(b.starts_at)}–${fmtTime(b.ends_at)}. Waiting for ${owner} to accept.`);
+      router.replace(`/bookings/${b.id}`);
+      return;
+    }
     toast.success(b.payment?.provider === "mock" || (!b.payment && isMockMode) ? "Booking confirmed (mock payment)" : "Payment received. Booking confirmed.");
     localAlert("Booked", `${b.parking.title}, ${fmtTime(b.starts_at)}–${fmtTime(b.ends_at)}. Ref ${b.reference}.`);
     router.replace(`/bookings/${b.id}?confirmed=1`);
@@ -94,11 +102,6 @@ export function CheckoutScreen() {
         setBooking(b);
         router.replace(`/checkout?booking=${b.id}`, { scroll: false });
       }
-      if (b.status === "pending_approval") {
-        toast.success(`Request sent to ${b.owner.first_name}`, { description: "You'll pay once they accept." });
-        router.push(`/bookings/${b.id}`);
-        return;
-      }
       if (b.status !== "payment_pending") { router.push(`/bookings/${b.id}`); return; }
       const order = await paymentService.createOrder(b.id, "booking", undefined, { useCash: applied > 0 });
       await pay.start(order);
@@ -116,9 +119,12 @@ export function CheckoutScreen() {
   const q = booking ?? quote.data;
   const minutes = (Date.parse(ends) - Date.parse(starts)) / 60_000;
   const expired = booking && (booking.status === "expired" || (hold && hold.ms <= 0 && booking.status === "payment_pending"));
-  const needsApproval = p && !p.instant_book && !booking;
+  // Request to book: the driver pays now and the owner accepts or declines (full refund) within RULES.ownerAnswerMinutes.
+  const request = booking ? Boolean(booking.needs_approval) : Boolean(p && !p.instant_book);
+  const waiting = booking?.status === "pending_approval";
+  const ownerName = p?.owner.first_name ?? "The owner";
   const balance = cash.data ?? 0;
-  const applied = q && useCash && !needsApproval ? cashApplicable(balance, q.total_paise) : 0;
+  const applied = q && useCash ? cashApplicable(balance, q.total_paise) : 0;
   const toPay = q ? q.total_paise - applied : 0;
 
   return (
@@ -132,6 +138,13 @@ export function CheckoutScreen() {
         )}
         {booking?.status === "payment_pending" && booking.hold_expires_at && hold && !expired && (
           <HoldTimer expiresAt={booking.hold_expires_at} startedAt={booking.created_at} startsAt={booking.starts_at} endsAt={booking.ends_at} now={hold.now} />
+        )}
+        {request && !expired && (
+          <Notice title={waiting ? `Waiting for ${ownerName}` : `${ownerName} accepts each booking`}>
+            {waiting
+              ? "You've paid. You'll see the answer on your booking as soon as it comes in."
+              : `You pay now. ${ownerName} has ${RULES.ownerAnswerMinutes} minutes to accept (or until your start time, if that's sooner). If they decline or don't answer, everything you paid comes back.`}
+          </Notice>
         )}
         {expired && (
           <Notice tone="warning" title="Your hold ran out">
@@ -188,7 +201,7 @@ export function CheckoutScreen() {
               <Row label="Platform fee" value={formatINR(q.platform_fee_paise)} />
               <Row label="Taxes (GST on platform fee)" value={formatINR(q.tax_paise)} />
               <div className="border-t border-border pt-2"><Row strong label="Total" value={formatINR(q.total_paise)} /></div>
-              {balance > 0 && !needsApproval && (
+              {balance > 0 && (
                 <div className="-mb-1 border-t border-border pt-1">
                   <Toggle id="pf-use-cash" checked={useCash} onChange={setUseCash} label="Use ParkFee cash" description={`${formatINR(balance)} available from cashback`} />
                   {applied > 0 && (
@@ -215,10 +228,10 @@ export function CheckoutScreen() {
       <StickyBar>
         <div className="min-w-0 flex-1">
           <p className="text-lg font-semibold">{q ? <AnimatedINR paise={toPay} format={formatINR} /> : "…"}</p>
-          <p className="truncate text-xs text-muted-foreground">{needsApproval ? "Owner approves, then you pay" : razorpay ? `Secure payment by Razorpay${testMoney ? " · test mode" : ""}` : isMockMode ? "Mock payment · no money moves" : "Secure payment"}</p>
+          <p className="truncate text-xs text-muted-foreground">{request ? `Full refund if ${ownerName} declines` : razorpay ? `Secure payment by Razorpay${testMoney ? " · test mode" : ""}` : isMockMode ? "Mock payment · no money moves" : "Secure payment"}</p>
         </div>
-        <Button size="lg" onClick={proceed} loading={creating || pay.busy} disabled={!q || !vehicle || !!expired || booking?.status === "pending_approval"}>
-          {needsApproval ? "Request to book" : booking?.status === "pending_approval" ? "Waiting for owner" : "Proceed to Payment"}
+        <Button size="lg" onClick={proceed} loading={creating || pay.busy} disabled={!q || !vehicle || !!expired || waiting}>
+          {waiting ? "Waiting for owner" : request ? "Pay and send request" : "Proceed to Payment"}
         </Button>
       </StickyBar>
       <MockPaymentSheet {...pay.mockSheet} />

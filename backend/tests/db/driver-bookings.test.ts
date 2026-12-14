@@ -125,16 +125,17 @@ describe("quote and create", () => {
     expect((await one("select count(*)::int as n from public.bookings where property_id = $1 and status = 'payment_pending'", [l.propertyId])).n).toBe(1);
   });
 
-  it("sends a request-to-book space to the owner, and a clashing request is refused as booked", async () => {
+  it("holds a request-to-book space for payment first (000016), and a clashing request is refused as held", async () => {
     const l = await listing({ instant: false, spaces: 1 });
     const [a, b] = [await driver(), await driver()];
     const day = dayIST(3);
     const req = await createBooking(deps, { driverId: a.id, body: body(l.propertyId, a.vehicle, at(day, 9), at(day, 11)), idempotencyKey: null });
-    expect(req.status).toBe("pending_approval");
-    expect(Date.parse(req.hold_expires_at!)).toBeLessThanOrEqual(Date.parse(at(day, 9)));
-    expect(await one("select title from public.notifications where user_id = $1 and booking_id = $2", [l.hostId, req.id])).toEqual({ title: "New booking request" });
+    expect(req).toMatchObject({ status: "payment_pending", needs_approval: true });
+    expect(Date.parse(req.hold_expires_at!) - Date.now()).toBeGreaterThan(9 * MIN);
+    // The owner hears about it once it's paid (owner-answer.test.ts).
+    expect(await one("select count(*)::int as n from public.notifications where user_id = $1", [l.hostId])).toEqual({ n: 0 });
     expect(await refusal(createBooking(deps, { driverId: b.id, body: body(l.propertyId, b.vehicle, at(day, 10), at(day, 12)), idempotencyKey: null })))
-      .toMatchObject({ status: 409, code: "taken", details: { blocker: "booked" } });
+      .toMatchObject({ status: 409, code: "taken", details: { blocker: "held" } });
   });
 
   it("refuses changed terms, closed hours, someone else's vehicle and a suspended driver", async () => {

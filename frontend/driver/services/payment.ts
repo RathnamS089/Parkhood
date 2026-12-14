@@ -8,7 +8,7 @@
  * verifies the payment (signature + Razorpay's record, and the webhook),
  * never because the browser says it paid.
  */
-import { APP_MODE } from "@shared/driver/config";
+import { APP_MODE, RULES } from "@shared/driver/config";
 import { buildQuote } from "@/driver/lib/money";
 import { cashApplicable } from "@/driver/lib/rewards";
 import type { Booking, PaymentOrder, PaymentResult } from "@shared/driver/types";
@@ -19,6 +19,7 @@ import { findListing } from "./mock/engine";
 import { cashBalance, commitCash, earnCashback, holdCash, releaseCash } from "./mock/rewards";
 import { requireUserId } from "./mock/session";
 import { latency, load, mutate, sweep, uuid } from "./mock/store";
+import { answerBy } from "./mock/requests";
 import { rushDetails, rushEnabled, rushService } from "./rush";
 
 /** What the provider hands back after the checkout UI closes. */
@@ -190,14 +191,29 @@ export const mockPayment: PaymentService = {
           if (!verified) throw new ServiceError("Your hold expired before payment finished. In the real app this is refunded automatically.", "conflict", 409);
           return { lateRefund: true, value: null };
         }
-        b.status = "confirmed";
+        const now = Date.now();
+        const deadline = b.needs_approval ? answerBy(now, b.starts_at) : null;
+        if (deadline && Date.parse(deadline) <= now) {
+          // Too close to the start for the owner to answer: not booked, given back.
+          b.status = "expired";
+          if (!verified) throw new ServiceError("It's too close to the start for the owner to answer. Pick a later time.", "conflict", 409);
+          return { lateRefund: true, value: null };
+        }
         b.payment_status = "captured";
-        b.hold_expires_at = null;
         b.payment = { provider, payment_id: paymentId, method: verified?.method ?? null, test_mode: true };
         const cash = commitCash(s, b.id);
         if (cash) b.cashback_used_paise = cash;
         earnCashback(s, b);
-        notify(s, uid, { kind: "booking", title: "Booking confirmed", body: `${l.title}. The exact address and entry steps are now in your booking.`, href: `/bookings/${b.id}` });
+        if (deadline) {
+          // Pay first, then the owner answers (mock/requests.ts).
+          b.status = "pending_approval";
+          b.hold_expires_at = deadline;
+          notify(s, uid, { kind: "booking", title: `Paid. Waiting for ${l.owner.first_name}`, body: `${l.owner.first_name} has ${RULES.ownerAnswerMinutes} minutes to accept ${l.title}. If they decline or don't answer, you get a full refund.`, href: `/bookings/${b.id}` });
+        } else {
+          b.status = "confirmed";
+          b.hold_expires_at = null;
+          notify(s, uid, { kind: "booking", title: "Booking confirmed", body: `${l.title}. The exact address and entry steps are now in your booking.`, href: `/bookings/${b.id}` });
+        }
       } else if (o.extension_ends_at) {
         b.extensions.push({ id: uuid(), previous_ends_at: b.ends_at, new_ends_at: o.extension_ends_at, amount_paise: o.amount_paise, created_at: new Date().toISOString() });
         b.ends_at = o.extension_ends_at;
@@ -214,6 +230,30 @@ export const mockPayment: PaymentService = {
     return out.value!;
   },
 };
+
+/**
+ * Send the Razorpay test-mode refunds that a sweep or an owner's answer queued
+ * (a declined or unanswered request, an owner's cancellation). Each is sent
+ * once; one that fails stays queued for the next call. Mock mode only.
+ */
+let flushing: Promise<void> | null = null;
+export function flushDemoRefunds(): Promise<void> {
+  if (flushing) return flushing;
+  const queued = load().demoRefunds ?? [];
+  if (!queued.length || typeof window === "undefined") return Promise.resolve();
+  flushing = (async () => {
+    for (const r of queued) {
+      try {
+        await demoApi("/api/payments/demo/refunds", { payment_id: r.payment_id, amount_paise: r.amount_paise, reason: "owner_declined" });
+      } catch (e) {
+        // A duplicate (already refunded) is done too; anything else is retried next time.
+        if (!(e instanceof ServiceError && e.status === 400)) continue;
+      }
+      mutate((s) => { s.demoRefunds = (s.demoRefunds ?? []).filter((x) => x.payment_id !== r.payment_id); });
+    }
+  })().finally(() => { flushing = null; });
+  return flushing;
+}
 
 /**
  * Refund a demo booking that was paid through Razorpay test mode. Called by the

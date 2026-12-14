@@ -106,7 +106,7 @@ describe("link store", () => {
     expect(first.listings.map((l) => [l.id, l.linked?.bookable])).toEqual([[SPACE, true], ["affc9b07-ed16-4be8-ac50-017f296c960d", false]]);
     const view = ownerView(OWNER.id);
     expect(view.bookings).toHaveLength(1);
-    expect(view.bookings[0]).toMatchObject({ customer: { name: "Demo Driver", initials: "DD" }, vehicle: { type: "Hatchback", model: "Maruti Suzuki Swift", plate_masked: "KA •••• 4821" }, status: "pending_approval", paymentStatus: "unpaid", bay: 1, expectedPaise: 14400 });
+    expect(view.bookings[0]).toMatchObject({ customer: { name: "Demo Driver", initials: "DD" }, vehicle: { type: "Hatchback", model: "Maruti Suzuki Swift", plate_masked: "KA •••• 4821" }, status: "pending_approval", paymentStatus: "unpaid", bay: 1, expectedPaise: 13600 });
     expect(JSON.stringify(view)).not.toContain("123456");
     // A full plate never gets stored.
     driverSync({ driver: DRIVER, bookings: [push({ vehicle: { type: "hatchback", make: null, model: null, plate_masked: "KA05MN4821" } })] });
@@ -121,7 +121,37 @@ describe("link store", () => {
     expect(busy).toEqual(["b0000000-0000-4000-8000-000000000001", "own-1"]);
   });
 
-  it("passes the owner's actions to the driver once, and checks the driver's code at check-in", () => {
+  it("pay first: a paid request is booked when the owner accepts, refunded when they decline, expired when they don't answer", () => {
+    publishOwner({ owner: OWNER, listings: [listing()], reserved: [] });
+    const answerBy = iso(T0 + 15 * 60_000);
+    const paid = push({ payment_status: "captured", hold_expires_at: answerBy });
+    driverSync({ driver: DRIVER, bookings: [paid] });
+    expect(ownerView(OWNER.id).bookings[0]).toMatchObject({ status: "pending_approval", paymentStatus: "paid", answerBy, expectedPaise: 13600, refundPaise: 0 });
+    // Accept: booked straight away, on the owner's side and (once applied) the driver's.
+    expect(ownerAction(paid.id, { owner_id: OWNER.id, action: "approve" })).toMatchObject({ status: "confirmed", answerBy: null });
+    const [event] = driverSync({ driver: DRIVER, bookings: [paid] }).events;
+    const mine = { ...paid };
+    expect(applyOwnerAction(mine, event.action, event.at)).toBe(true);
+    expect(mine).toMatchObject({ status: "confirmed", hold_expires_at: null });
+
+    // Decline: everything comes back, fees included.
+    resetOwnerLink();
+    publishOwner({ owner: OWNER, listings: [listing()], reserved: [] });
+    driverSync({ driver: DRIVER, bookings: [paid] });
+    expect(ownerAction(paid.id, { owner_id: OWNER.id, action: "reject" })).toMatchObject({ status: "cancelled", paymentStatus: "refunded", refundPaise: 17888 });
+
+    // No answer: shown as expired and refunded, and a late answer is refused.
+    resetOwnerLink();
+    publishOwner({ owner: OWNER, listings: [listing()], reserved: [] });
+    driverSync({ driver: DRIVER, bookings: [paid] });
+    vi.setSystemTime(T0 + 15 * 60_000);
+    expect(ownerView(OWNER.id).bookings[0]).toMatchObject({ status: "expired", paymentStatus: "refunded", refundPaise: 17888, answerBy: null });
+    expect(() => ownerAction(paid.id, { owner_id: OWNER.id, action: "approve" })).toThrow(/ran out before you answered/);
+    // The time is free again for other drivers.
+    expect(driverSync({ driver: DRIVER, bookings: [paid] }).listings[0].linked!.busy).toEqual([]);
+  });
+
+  it("passes the owner's actions to the driver once, and checks the driver's code at check-in (an unpaid request from before pay first)", () => {
     publishOwner({ owner: OWNER, listings: [listing()], reserved: [] });
     driverSync({ driver: DRIVER, bookings: [push()] });
     expect(ownerAction("b0000000-0000-4000-8000-000000000001", { owner_id: OWNER.id, action: "approve" }).status).toBe("payment_pending");
@@ -189,9 +219,13 @@ describe("driver app with an owner-app space (mock services)", () => {
     expect(details.photos.every((p) => p.kind !== "entrance")).toBe(true);
     const [vehicle] = await vehicleService.list();
     const b = await bookingService.create({ parking_id: SPACE, vehicle_id: vehicle.id, starts_at: "2027-01-11T10:00:00+05:30", ends_at: "2027-01-11T12:00:00+05:30", terms_version: details.site.terms_version }, "k1");
-    expect(b.status).toBe("pending_approval");
+    // Pay first: held for payment, then the owner answers.
+    expect(b).toMatchObject({ status: "payment_pending", needs_approval: true });
     expect(b.access).toBeNull();
-    await expect(paymentService.createOrder(b.id)).rejects.toBeTruthy();
+    const order = await paymentService.createOrder(b.id);
+    const { booking: paid } = await paymentService.confirm(order, { provider: "mock", mock_outcome: "success" });
+    expect(paid).toMatchObject({ status: "pending_approval", payment_status: "captured", access: null });
+    expect(Date.parse(paid.hold_expires_at!)).toBe(T0 + 15 * 60_000);
   });
 });
 

@@ -1,0 +1,97 @@
+/**
+ * The owner API in shared mode (/api/owner/*, docs/owner-answer-and-payouts.md).
+ * Field names follow the owner app's own types (apps/parkfee-owner/lib/owner/
+ * domain.ts: Booking, Entry, Payout, PayoutSummary) so it can read them as
+ * they are; the driver app's host pages read the same shapes. Money is
+ * integer paise, instants ISO 8601.
+ */
+import type { BookingStatus } from "@shared/driver/types";
+
+export type OwnerPaymentStatus = "unpaid" | "paid" | "refund_pending" | "refunded";
+
+/** A driver's booking on one of the owner's spaces. The plate is always masked. */
+export interface OwnerBooking {
+  id: string;
+  listingId: string;
+  listingTitle: string;
+  reference: string;
+  customer: { name: string; initials: string };
+  vehicle: { type: string; model: string; plate_masked: string | null };
+  startsAt: string;
+  endsAt: string;
+  status: BookingStatus;
+  paymentStatus: OwnerPaymentStatus;
+  /** What the owner earns: the parking fee minus ParkFee's commission. */
+  expectedPaise: number;
+  parkingFeePaise: number;
+  bay: number;
+  /** While a paid request waits for the owner: accept or decline by then, or the driver is refunded. */
+  answerBy: string | null;
+  /** Refunded to the driver so far (fees included). */
+  refundPaise: number;
+  cancellation?: { reason: string; details: string };
+  checkedInAt: string | null;
+  checkedOutAt: string | null;
+  createdAt: string;
+}
+
+/**
+ * One line of the owner's earnings ledger (a host_earnings row):
+ *   pending    the booking hasn't ended (or ended less than a day ago)
+ *   available  ready to pay out
+ *   in_payout  in a payout request ParkFee hasn't paid yet
+ *   settled    paid out
+ *   reversed   cancelled and refunded, nothing earned
+ */
+export type OwnerEntryStatus = "pending" | "available" | "in_payout" | "settled" | "reversed";
+
+export interface OwnerEntry {
+  id: string;
+  bookingId: string;
+  reference: string;
+  listingId: string;
+  listingTitle: string;
+  customerName: string;
+  description: string;
+  /** When the booking ends. */
+  at: string;
+  /** Parking fee the owner's share is worked out from. */
+  grossPaise: number;
+  commissionPaise: number;
+  /** Parking fee refunded to the driver. Net = gross - commission - refund. */
+  refundPaise: number;
+  status: OwnerEntryStatus;
+  payoutId: string | null;
+}
+
+/** A payout record. ParkFee pays it by hand until Razorpay Route is set up. */
+export interface OwnerPayout {
+  id: string;
+  amountPaise: number;
+  at: string;
+  status: "processing" | "settled" | "failed";
+  /** Bank reference ParkFee recorded when it paid. */
+  reference: string | null;
+  bookings: number;
+}
+
+export interface OwnerPayoutSummary {
+  eligiblePaise: number;
+  /** Earned on bookings that haven't ended (or ended less than payoutHoldHours ago). */
+  pendingPaise: number;
+  /** Asked for and not paid yet. */
+  inPayoutPaise: number;
+  paidPaise: number;
+  account?: { label: string; masked: string };
+  history: OwnerPayout[];
+  canRequest: boolean;
+  /** True: a payout is a record ParkFee pays by hand; no money moves automatically yet. */
+  manual: boolean;
+  commissionBps: number;
+  payoutHoldHours: number;
+}
+
+export interface OwnerEarnings {
+  entries: OwnerEntry[];
+  payout: OwnerPayoutSummary;
+}

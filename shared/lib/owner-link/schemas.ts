@@ -63,6 +63,7 @@ export const driverPushSchema = z.object({
     vehicle: z.object({ type: z.enum(VEHICLE_TYPES), make: text(60).nullable(), model: text(60).nullable(), plate_masked: text(24).nullable() }),
     starts_at: iso, ends_at: iso,
     status: z.enum(BOOKING_STATUSES), payment_status: z.enum(PAYMENT_STATUSES),
+    hold_expires_at: iso.nullable().optional(),
     parking_fee_paise: paise, total_paise: paise, refund_paise: paise,
     checked_in_at: iso.nullable(), checked_out_at: iso.nullable(),
     otp: text(12), qr_payload: text(300), created_at: iso,

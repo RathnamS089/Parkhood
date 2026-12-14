@@ -101,6 +101,8 @@ export interface DriverBookingPush {
   ends_at: string;
   status: BookingStatus;
   payment_status: PaymentStatus;
+  /** payment_pending: end of the payment hold. pending_approval: when the owner must answer by. */
+  hold_expires_at?: string | null;
   parking_fee_paise: number;
   total_paise: number;
   refund_paise: number;
@@ -161,8 +163,13 @@ export interface OwnerBookingView {
   endsAt: string;
   status: BookingStatus;
   paymentStatus: "unpaid" | "paid" | "refund_pending" | "refunded";
+  /** What the owner earns: the parking fee minus ParkFee's commission (shared/lib/commission.ts). */
   expectedPaise: number;
   bay: number;
+  /** While a paid request waits for the owner: accept or decline by then, or the driver is refunded in full. */
+  answerBy: string | null;
+  /** Refunded to the driver (fees included). */
+  refundPaise: number;
   cancellation?: { reason: string; details: string };
   linked: true;
   parkingFeePaise: number;

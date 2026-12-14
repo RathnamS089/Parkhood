@@ -1,6 +1,6 @@
 # ParkFee owner API contract
 
-**Status: mock demo and integration proposal.** Parkhood does not expose these owner workspace endpoints today. Before shared deployment, agree on the facade and map its fields to the existing schema and [driver API contract](../../docs/driver-api-contract.md). Use the existing backend for authorization, inventory, sessions and payments.
+**Status: mock demo and integration proposal, partly built.** Parkhood now serves `GET /bookings`, `POST /bookings/:id/actions` (`approve` and `reject` only), `GET /transactions`, `GET /payouts` and `POST /payouts/requests` under `/api/owner` (see [owner-answer-and-payouts.md](../../docs/owner-answer-and-payouts.md)); they check the `hosts` row on the server, not `app_metadata.role`. The other owner workspace endpoints, `/workspace` first, don't exist yet. Before shared deployment, agree on the facade and map its fields to the existing schema and [driver API contract](../../docs/driver-api-contract.md). Use the existing backend for authorization, inventory, sessions and payments.
 
 The owner adapter calls `${NEXT_PUBLIC_API_BASE_URL}/owner`. Return JSON unless the operation has no response body. Send error responses with a user-facing `message` and an appropriate status such as 400, 401, 403, 404 or 409. The request client sends the Supabase access token in the Authorization header. For a separate API origin, configure CORS for the owner app's HTTPS origin and its Authorization header.
 
@@ -56,5 +56,7 @@ Supported booking states are `pending_approval`, `payment_pending`, `confirmed`,
 ## Earnings, settlements and notifications
 
 Calculate gross, commission, refund deductions and net from real booking and payment records. Expose only masked payout account details and provide an HTTPS provider-hosted account-management URL when available. Use Razorpay Route or another approved marketplace processor for authorised requests and settled balances.
+
+Until Route is set up, a payout request is a record (`PayoutSummary.manual`): ParkFee pays it by bank transfer and marks it paid. ParkFee's commission is 15% of the parking fee (`COMMISSION_BPS` in domain.ts, kept equal to `shared/lib/commission.ts`). Request-to-book drivers pay first, so a `pending_approval` booking is paid and carries `answerBy`; declining or not answering refunds the driver in full.
 
 Publish changes from the existing Supabase Realtime `public.notifications` table, scoped by the recipient and protected by row-level security. Web push accepts a JSON payload with `title`, `body` and an optional relative `href` in the owner app. Booking events, verification and settlement updates originate in the shared backend.

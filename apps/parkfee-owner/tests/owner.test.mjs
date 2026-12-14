@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   assertListingChange, atLocal, availableWindows, canAct, chartDays, defaultAvailability, displayPlate, entriesBetween,
-  hoursSummary, localDate, net, totalNet, validateAvailability, weekStart,
+  hoursSummary, localDate, net, refreshLedger, totalNet, validateAvailability, weekStart,
 } from "../lib/owner/domain.ts";
 import { readCheckInQr } from "../lib/owner/checkIn.ts";
 import { newPasswordIssue } from "../lib/owner/password.ts";
 import { demoOtp, demoWorkspace } from "../lib/owner/mock.ts";
-import { transitionMockBooking } from "../lib/owner/services.ts";
+import { expireMockRequests, markMockPayoutSent, requestMockPayout, transitionMockBooking } from "../lib/owner/services.ts";
 
 const now = Date.parse("2026-12-10T09:30:00Z");
 
@@ -70,13 +70,62 @@ test("preserves confirmed bookings when bays or blocks change", () => {
   assert.doesNotThrow(() => assertListingChange(listing, { ...listing, capacity: 3 }, state.bookings));
 });
 
-test("approves a request and waits for payment before OTP check-in", () => {
+test("accepting a paid request books it; declining refunds it; no answer expires it", () => {
   const state = demoWorkspace(now);
   const booking = state.bookings[2];
+  assert.equal(booking.status, "pending_approval");
+  assert.equal(booking.paymentStatus, "paid");
+  assert.equal(transitionMockBooking(state, booking.id, "approve", {}, now).status, "confirmed");
+  const [entry] = state.entries.filter(item => item.bookingId === booking.id);
+  assert.equal(entry.grossPaise, 24_000);
+  assert.equal(entry.commissionPaise, 3_600, "ParkFee's 15%");
+  assert.equal(entry.status, "pending");
+
+  const declined = demoWorkspace(now);
+  const request = declined.bookings[2];
+  transitionMockBooking(declined, request.id, "reject", {}, now);
+  assert.equal(request.status, "cancelled");
+  assert.equal(request.paymentStatus, "refunded");
+  assert.equal(declined.entries.filter(item => item.bookingId === request.id).length, 0);
+
+  const late = demoWorkspace(now);
+  const lapsed = late.bookings[2];
+  assert.throws(() => transitionMockBooking(late, lapsed.id, "approve", {}, Date.parse(lapsed.answerBy) + 1), /ran out/);
+  assert.equal(lapsed.status, "expired");
+  assert.equal(lapsed.paymentStatus, "refunded");
+  assert.equal(expireMockRequests(late, Date.parse(lapsed.answerBy) + 2), false, "expires once");
+});
+
+test("an unpaid request from before pay-first waits for payment before OTP check-in", () => {
+  const state = demoWorkspace(now);
+  const booking = state.bookings[2];
+  booking.paymentStatus = "unpaid";
+  booking.answerBy = null;
   assert.equal(transitionMockBooking(state, booking.id, "approve").status, "payment_pending");
   assert.equal(booking.paymentStatus, "unpaid");
   assert.equal(canAct(booking, "check_in"), false);
   assert.throws(() => transitionMockBooking(state, booking.id, "check_in", { credential: { method: "otp", otp: demoOtp } }, now), /unavailable/);
+});
+
+test("payout requests are records: ready earnings go into one payout, then it is marked sent", () => {
+  const state = demoWorkspace(now);
+  const ready = state.entries.filter(item => item.status === "available");
+  assert.ok(ready.length > 0);
+  assert.equal(state.payout.eligiblePaise, totalNet(ready));
+  assert.equal(state.payout.canRequest, true);
+  const payout = requestMockPayout(state, now);
+  assert.equal(payout.amountPaise, totalNet(ready));
+  assert.equal(payout.bookings, ready.length);
+  assert.ok(ready.every(item => item.status === "in_payout" && item.payoutId === payout.id));
+  assert.equal(state.payout.eligiblePaise, 0);
+  assert.equal(state.payout.inPayoutPaise, payout.amountPaise);
+  assert.throws(() => requestMockPayout(state, now), /still being paid/);
+  const paidBefore = state.payout.paidPaise;
+  markMockPayoutSent(state, payout.id, now);
+  assert.equal(payout.status, "settled");
+  assert.match(payout.reference, /^DEMO-UTR-/);
+  assert.equal(state.payout.paidPaise, paidBefore + payout.amountPaise);
+  assert.throws(() => requestMockPayout(state, now), /Nothing is ready/);
 });
 
 test("requires the demo OTP and settles a departure once", () => {
@@ -84,13 +133,20 @@ test("requires the demo OTP and settles a departure once", () => {
   const [booking] = state.bookings;
   assert.throws(() => transitionMockBooking(state, booking.id, "check_in", { credential: { method: "otp", otp: "123456" } }, now), /does not match/);
   assert.equal(booking.status, "confirmed");
+  // Paid and confirmed: the earning is already on the ledger, waiting for the stay.
+  assert.equal(state.entries.filter(item => item.bookingId === booking.id).length, 1);
   assert.equal(transitionMockBooking(state, booking.id, "check_in", { credential: { method: "otp", otp: demoOtp } }, now).status, "active");
   const previous = state.payout.pendingPaise;
-  assert.equal(transitionMockBooking(state, booking.id, "depart").status, "completed");
+  assert.equal(transitionMockBooking(state, booking.id, "depart", {}, now).status, "completed");
   assert.throws(() => transitionMockBooking(state, booking.id, "depart"), /unavailable/);
   const entries = state.entries.filter(item => item.bookingId === booking.id);
   assert.equal(entries.length, 1);
-  assert.equal(state.payout.pendingPaise - previous, net(entries[0]));
+  assert.equal(entries[0].status, "pending");
+  assert.equal(net(entries[0]), booking.expectedPaise);
+  assert.equal(state.payout.pendingPaise, previous);
+  // Ready to pay out a day after the stay.
+  refreshLedger(state, now + 25 * 3_600_000);
+  assert.equal(entries[0].status, "available");
 });
 
 test("requires a cancellation reason and keeps the refund state separate", () => {

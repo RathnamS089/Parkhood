@@ -21,7 +21,8 @@ export const linkEnabled = () =>
 
 const LOCAL = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
 
-function allowedOrigin(origin: string | null) {
+/** Origins the owner app may call from: localhost on any port, plus OWNER_APP_ORIGINS. Also used by /api/owner. */
+export function allowedOrigin(origin: string | null) {
   if (!origin) return null;
   const extra = (process.env.OWNER_APP_ORIGINS ?? "").split(",").map((s) => s.trim().replace(/\/$/, "")).filter(Boolean);
   return LOCAL.test(origin) || extra.includes(origin) ? origin : null;

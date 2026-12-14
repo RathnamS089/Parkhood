@@ -96,13 +96,25 @@ const hashOf = (v: unknown) => {
 /* ------------------------------ derived views ------------------------------ */
 
 /** The driver's last copy, with owner actions it hasn't applied yet laid on top. */
-function effective(s: LinkState, b: StoredBooking): StoredBooking {
+function withEvents(s: LinkState, b: StoredBooking): StoredBooking {
   const after = b.link_epoch === s.epoch ? b.link_seq : 0;
   const pending = s.events.filter((e) => e.booking_id === b.id && e.seq > after);
   if (!pending.length) return b;
   const out = { ...b };
   for (const e of pending) applyOwnerAction(out, e.action, e.at);
   return out;
+}
+
+/** A paid request the owner didn't answer in time (the driver app expires and refunds it on its next sweep). */
+const lapsed = (b: Pick<StoredBooking, "status" | "hold_expires_at" | "starts_at">, now: number) =>
+  b.status === "pending_approval" && Math.min(b.hold_expires_at ? Date.parse(b.hold_expires_at) : Infinity, Date.parse(b.starts_at)) <= now;
+
+/** What the booking is now: owner actions on top, and a lapsed request shown as expired and refunded. */
+function effective(s: LinkState, b: StoredBooking, now = Date.now()): StoredBooking {
+  const out = withEvents(s, b);
+  if (!lapsed(out, now)) return out;
+  const paid = out.payment_status === "captured";
+  return { ...out, status: "expired", hold_expires_at: null, ...(paid ? { payment_status: "refunded" as const, refund_paise: out.total_paise } : {}) };
 }
 
 function busyFor(s: LinkState, listingId: string, exceptBookingId?: string) {
@@ -164,6 +176,8 @@ function toOwnerBooking(s: LinkState, stored: StoredBooking): OwnerBookingView {
     vehicle: { type: OWNER_VEHICLE[b.vehicle.type] ?? "Sedan", model: [b.vehicle.make, b.vehicle.model].filter(Boolean).join(" ") || "Vehicle", plate_masked: b.vehicle.plate_masked },
     startsAt: b.starts_at, endsAt: b.ends_at, status: b.status, paymentStatus: ownerPaymentStatus(b.payment_status),
     expectedPaise: ownerPayout(b.parking_fee_paise), bay: b.bay,
+    answerBy: b.status === "pending_approval" ? (b.hold_expires_at ?? b.starts_at) : null,
+    refundPaise: b.refund_paise,
     ...(cancellation ? { cancellation } : {}),
     linked: true, parkingFeePaise: b.parking_fee_paise, checkedInAt: b.checked_in_at, checkedOutAt: b.checked_out_at, createdAt: b.created_at,
     review: b.review ? { parkingRating: b.review.parking_rating, ownerRating: b.review.owner_rating, comment: b.review.comment, at: b.review.created_at } : null,
@@ -228,7 +242,9 @@ export function ownerAction(
   const stored = s.bookings[bookingId];
   const listing = stored ? s.listings[stored.listing_id] : undefined;
   if (!stored || !listing || listing.ownerId !== input.owner_id) throw new LinkError(404, "This booking could not be found.");
-  const b = effective(s, stored);
+  const answering = input.action === "approve" || input.action === "reject";
+  if (answering && lapsed(withEvents(s, stored), now)) throw new LinkError(409, "This request ran out before you answered, so the driver got a full refund.");
+  const b = effective(s, stored, now);
   if (!canApply(b, input.action)) throw new LinkError(409, "This action is unavailable for the current booking status.");
   if (input.action === "check_in") {
     const starts = Date.parse(b.starts_at);

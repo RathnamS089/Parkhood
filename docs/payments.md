@@ -75,7 +75,8 @@ Driver           Next.js server                         Supabase                
 - **Late money**: if a payment is captured after the hold expired (or the booking was cancelled), the booking isn't revived; a full refund is opened and sent.
 - **Second payment on a paid order**: refunded in full.
 - **Cancellation** (`POST /api/driver/bookings/:id/cancel`): the database applies the booking's policy (flexible 1 h / moderate 6 h / strict 24 h for a full refund, then 50% / 50% / 0% of the parking fee until the start), shrinks the host's earnings to what they keep after the 15% commission, opens a refund and the server sends it to Razorpay. The refund's receipt is our refund id, which Razorpay keeps unique per payment, so a retry can't refund twice.
-- **Commission**: host earnings are created at confirmation from the booking's snapshot (`commission_paise`, `host_payout_paise`; `platform_config.commission_bps` = 1500, i.e. 15%).
+- **Commission**: host earnings are created at confirmation from the booking's snapshot (`commission_paise`, `host_payout_paise`; `platform_config.commission_bps` = 1500, i.e. 15%, the one rule everywhere: `shared/lib/commission.ts`).
+- **Request-to-book spaces pay first**: the payment captures into `pending_approval`; the owner accepts (confirmed, earnings created) or declines, and a decline or no answer by the answer-by time opens a full refund (fees included) that the server sends straight away, or `/api/cron/payments` retries. Details, the owner API and payout records: `docs/owner-answer-and-payouts.md`.
 
 ## ParkFee cash (cashback rewards)
 

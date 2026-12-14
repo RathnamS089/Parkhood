@@ -33,6 +33,12 @@ export const RULES = {
   checkInOpensMinutesBefore: 30,
   overstayGraceMinutes: 10,
   holdMinutes: 10,
+  /**
+   * Request-to-book: after the driver pays, the owner has this long to accept
+   * or decline (never past the start); no answer means a full refund. Same
+   * default as platform_config.owner_answer_minutes.
+   */
+  ownerAnswerMinutes: 15,
   platformFeeBps: 1000, // 10 % of the parking fee
   platformFeeMinPaise: 500, // ₹5
   gstBps: 1800, // GST 18 % on the platform fee only
