@@ -1,11 +1,14 @@
 /**
- * What an owner's action does to a driver's booking. The link store applies
+ * What an owner's action does to a driver's booking. On a request-to-book
+ * space the driver pays first, so "approve" books it and "reject" refunds it
+ * in full (docs/owner-answer-and-payouts.md). The link store applies
  * it to its copy straight away (so the owner sees the result), and the driver
  * app applies the same rule to the real booking when it next syncs, so both
  * sides always agree. An action that no longer fits the booking (the driver
  * cancelled first, say) does nothing on either side.
  */
 import type { BookingStatus, PaymentStatus } from "@shared/driver/types";
+import { hostPayout } from "@shared/lib/commission";
 import type { OwnerAction } from "./types";
 
 export interface ActionTarget {
@@ -15,6 +18,8 @@ export interface ActionTarget {
   checked_out_at: string | null;
   refund_paise: number;
   total_paise: number;
+  /** pending_approval: when the owner must answer by. */
+  hold_expires_at?: string | null;
 }
 
 const FROM: Record<OwnerAction, BookingStatus[]> = {
@@ -35,10 +40,19 @@ export function applyOwnerAction(b: ActionTarget, action: OwnerAction, at: strin
   if (!canApply(b, action)) return false;
   switch (action) {
     case "approve":
-      b.status = "payment_pending";
+      // Pay first: a paid request is booked. A request from before pay-first
+      // (unpaid) goes on to a payment hold, as it used to.
+      b.status = b.payment_status === "captured" ? "confirmed" : "payment_pending";
+      b.hold_expires_at = null;
       break;
     case "reject":
+      // A paid request comes back in full, fees included.
+      if (b.payment_status === "captured") {
+        b.refund_paise = b.total_paise;
+        b.payment_status = "refunded";
+      }
       b.status = "cancelled";
+      b.hold_expires_at = null;
       break;
     case "check_in":
       b.status = "active";
@@ -73,6 +87,5 @@ export const OWNER_VEHICLE: Record<string, string> = {
   two_wheeler: "Motorcycle", hatchback: "Hatchback", sedan: "Sedan", suv: "SUV", other: "SUV",
 };
 
-/** The owner app's own rule: 10% commission on the parking fee (apps/parkfee-owner/lib/owner/services.ts). */
-export const OWNER_COMMISSION_BPS = 1000;
-export const ownerPayout = (parkingFeePaise: number) => parkingFeePaise - Math.round((parkingFeePaise * OWNER_COMMISSION_BPS) / 10_000);
+/** What the owner earns from a driver's parking fee: ParkFee's one commission rule (shared/lib/commission.ts). */
+export const ownerPayout = (parkingFeePaise: number) => hostPayout(parkingFeePaise);

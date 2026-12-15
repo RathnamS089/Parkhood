@@ -71,14 +71,21 @@ test("search, filter, pick a time, pay (mock) and see the confirmation", async (
   await expect(page.getByText(/terms accepted/)).toBeVisible();
   await expect(page.getByText(/Arrive by .* no-show/)).toBeVisible();
   await expect(page.getByText(/^Taxes/)).toBeVisible();
-  await page.getByRole("button", { name: /Proceed to Payment|Request to book/ }).click();
+  await page.getByRole("button", { name: /Proceed to Payment|Pay and send request/ }).click();
   if (await page.getByRole("heading", { name: "Mock payment" }).isVisible().catch(() => false) || (await page.getByText("Simulated payment provider").count())) {
     await expect(page.getByText(/No real payment is taken/)).toBeVisible();
     await page.getByRole("button", { name: "Simulate successful payment" }).click();
-    await expect(page).toHaveURL(/\/bookings\/[0-9a-f-]+\?confirmed=1/);
-    await expect(page.getByText("You're booked!")).toBeVisible();
-    await expect(page.getByText(/demo address/)).toBeVisible();
-    await expect(page.getByRole("link", { name: "Add to Google Calendar" })).toHaveAttribute("href", /calendar\.google\.com/);
+    await expect(page).toHaveURL(/\/bookings\/[0-9a-f-]+/);
+    // A request-to-book space is paid first, then waits for the owner.
+    if (/[?&]confirmed=1/.test(page.url())) {
+      await expect(page.getByText("You're booked!")).toBeVisible();
+      await expect(page.getByText(/demo address/)).toBeVisible();
+      await expect(page.getByRole("link", { name: "Add to Google Calendar" })).toHaveAttribute("href", /calendar\.google\.com/);
+    } else {
+      await expect(page.getByText(/Waiting for .* to accept/)).toBeVisible();
+      await page.getByRole("button", { name: "Simulate owner accepting (mock)" }).click();
+      await expect(page.getByText(/accepted\. You're booked!/).first()).toBeVisible();
+    }
   }
   await page.screenshot({ path: test.info().outputPath(`confirmation-${info.project.name}.png`) });
   expect(errors).toEqual([]);

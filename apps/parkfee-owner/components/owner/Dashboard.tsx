@@ -140,15 +140,15 @@ function ApprovalRow({ booking, today, space, declining, setDeclining, run, busy
   return <div className="approval-row">
     <Avatar initials={booking.customer.initials} src={booking.customer.avatar} />
     <div className="booking-person"><Link href={"/bookings/" + booking.id}><strong>{booking.customer.name}</strong></Link><span>{booking.vehicle.model} · {displayPlate(booking.vehicle.plate_masked)}</span></div>
-    <div className="booking-time"><strong>{dayLabel(booking.startsAt, today)} · {formatTime(booking.startsAt)} – {formatTime(booking.endsAt)}</strong><span>{space} · Bay {booking.bay}</span></div>
+    <div className="booking-time"><strong>{dayLabel(booking.startsAt, today)} · {formatTime(booking.startsAt)} – {formatTime(booking.endsAt)}</strong><span>{space} · Bay {booking.bay}{booking.answerBy ? " · Paid · accept by " + formatTime(booking.answerBy) : ""}</span></div>
     <strong className="booking-price">{money(booking.expectedPaise)}</strong>
     <div className="approval-actions">{declining ? <>
         <span>Decline this request?</span>
         <Button variant="ghost" disabled={busy} onClick={() => setDeclining(false)}>Keep</Button>
-        <Button variant="danger" disabled={busy} onClick={() => void run(() => bookingService.action(booking.id, "reject"), "Booking request declined.")}>Decline</Button>
+        <Button variant="danger" disabled={busy} onClick={() => void run(() => bookingService.action(booking.id, "reject"), booking.paymentStatus === "paid" ? "Request declined. The driver gets a full refund." : "Booking request declined.")}>Decline</Button>
       </> : <>
         <Button variant="secondary" disabled={busy} onClick={() => setDeclining(true)}>Decline</Button>
-        <Button disabled={busy} onClick={() => void run(() => bookingService.action(booking.id, "approve"), "Booking approved. Waiting for the driver to pay.")}>Approve</Button>
+        <Button disabled={busy} onClick={() => void run(() => bookingService.action(booking.id, "approve"), booking.paymentStatus === "paid" ? "Booking accepted. The driver has been told." : "Booking approved. Waiting for the driver to pay.")}>Accept</Button>
       </>}</div>
   </div>;
 }

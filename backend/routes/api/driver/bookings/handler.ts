@@ -2,6 +2,7 @@ import { z } from "zod";
 import { parseJson } from "@backend/lib/api";
 import { createBooking, listBookings } from "@backend/lib/bookings/flow";
 import { bookingDeps, bookingErrorResponse, idempotencyKey } from "@backend/lib/bookings/http";
+import { expireRequests } from "@backend/lib/owner/flow";
 import { backendContext, ok } from "@backend/lib/payments/route-helpers";
 
 const schema = z.object({
@@ -13,11 +14,12 @@ const schema = z.object({
   rush_ticket_id: z.uuid().nullable().optional(),
 });
 
-/** The caller's bookings, newest start first. */
+/** The caller's bookings, newest start first. Requests the owner didn't answer in time are expired and refunded first. */
 export async function GET(req: Request) {
   const ctx = await backendContext(req, { needRazorpay: false, limit: 60 });
   if (!ctx.ok) return ctx.response;
   try {
+    await expireRequests(ctx, { driverId: ctx.user.id });
     return ok(await listBookings(bookingDeps(ctx), ctx.user.id));
   } catch (e) {
     return bookingErrorResponse(e, "list");
@@ -25,9 +27,10 @@ export async function GET(req: Request) {
 }
 
 /**
- * Book a space. Instant-book spaces become a 10-minute payment hold (through
- * the rush line, so two drivers can never hold the same time); others become
- * a request the owner accepts. The price is set here, never by the browser.
+ * Book a space: a 10-minute payment hold. Instant-book spaces hold through
+ * the rush line (so two drivers can never hold the same time) and are
+ * confirmed once paid; on request-to-book spaces the driver pays first and
+ * the owner then accepts or declines (a decline is refunded in full). The price is set here, never by the browser.
  * A retry with the same Idempotency-Key returns the same booking.
  */
 export async function POST(req: Request) {

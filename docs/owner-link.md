@@ -56,7 +56,8 @@ No new keys and no SQL are needed.
 - **One server process.** The state lives in the driver app's process, written to one file. It works with `npm run dev` or `npm start` on one machine, not on serverless hosting where requests land on different instances.
 - **Several bays.** A slot shows as booked once every bay is taken. The rush-hour line still holds a time for one driver at a time, so on a space with two bays it can be stricter than it needs to be.
 - **No cancellation policy in the owner app yet.** Owner-app spaces use the "moderate" policy.
-- **Commission.** The owner app's own 10% commission is used for the owner's share; the admin space's rule (15%) is not applied here.
+- **Commission.** ParkFee's one rule, 15% of the parking fee (`shared/lib/commission.ts`), as everywhere else.
+- **Pay first.** On a request-to-book space the driver pays before the owner sees the request; the owner then has until `answerBy` (15 minutes, never past the start) to accept or decline. A decline or no answer refunds the driver in full, in the driver app (see `docs/owner-answer-and-payouts.md`). Past `answerBy` the link shows the request as expired and refuses a late answer.
 - **Extensions** are paid for by the driver in the driver app; the owner gets a notification but is not asked to approve.
 - Owner-app spaces show "Joined" as the first time the owner app published.
 

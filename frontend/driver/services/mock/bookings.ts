@@ -16,7 +16,7 @@ export function toBooking(b: MockBooking, now = Date.now()): Booking {
     parking: { id: l.id, title: l.title, approx_area: l.approx_area, approx_location: l.approx, cover_photo: photos[0], is_mock: true },
     owner: { id: l.owner.id, first_name: l.owner.first_name, avatar_url: l.owner.avatar_url },
     vehicle: b.vehicle, starts_at: b.starts_at, ends_at: b.ends_at, checked_in_at: b.checked_in_at, checked_out_at: b.checked_out_at,
-    hold_expires_at: b.hold_expires_at, parking_fee_paise: b.parking_fee_paise, platform_fee_paise: b.platform_fee_paise,
+    hold_expires_at: b.hold_expires_at, needs_approval: b.needs_approval ?? false, cancelled_by: b.cancelled_by ?? null, parking_fee_paise: b.parking_fee_paise, platform_fee_paise: b.platform_fee_paise,
     tax_paise: b.tax_paise, total_paise: b.total_paise, additional_charges: b.additional_charges, refund_paise: b.refund_paise,
     cancellation_policy: POLICIES[l.policy], access_method: l.access_method,
     access: REVEAL.has(b.status) ? {

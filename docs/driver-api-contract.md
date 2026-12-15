@@ -31,7 +31,7 @@ The app uses exactly these values. Payment status is a separate field.
 
 | `status` | Meaning | Database `booking_status` values that map to it |
 |---|---|---|
-| `pending_approval` | Request-to-book space; owner must accept | `pending_approval` |
+| `pending_approval` | Request-to-book space, paid; the owner must accept by `hold_expires_at` or the driver is refunded in full | `pending_approval` |
 | `payment_pending` | Held for 10 minutes (`hold_expires_at`) until paid | `payment_pending` |
 | `confirmed` | Paid; address and access details revealed | `confirmed` |
 | `active` | Checked in and parked | `checked_in`, `active`, `extension_requested`, `overstayed` |
@@ -97,11 +97,11 @@ Sign in, sign up, Google OAuth, password reset and sign out go straight to Supab
 | Method and path | Body | Returns and rules |
 |---|---|---|
 | `POST /driver/bookings/quote` | `{ parking_id, starts_at, ends_at }` | `Quote` with `source: "backend"`. Parking fee per started 30 minutes at the hourly rate; platform fee 10% of that, minimum ₹5; GST 18% on the platform fee only. 422 for min/max stay or off-step times. |
-| `POST /driver/bookings` | `{ parking_id, vehicle_id, starts_at, ends_at, terms_version, rush_ticket_id? }` + `Idempotency-Key` | `Booking`. Checks the vehicle is the caller's and fits the space, the window is valid, and no overlap (409 otherwise, decided in the database, not in the app). Instant-book spaces start `payment_pending` with `hold_expires_at` = now + 10 min; others `pending_approval`. The total is fixed here and never taken from the browser. Instant-book holds go through `booking_hold_create()` (migration `000011`): 409 `taken` with `details.blocker` (`held` or `booked`) when someone got there first, 409 `queue` with `details.ticket` when the space has a line and it isn't the caller's turn yet, 409 `already_holding` for a second hold in the same line. |
+| `POST /driver/bookings` | `{ parking_id, vehicle_id, starts_at, ends_at, terms_version, rush_ticket_id? }` + `Idempotency-Key` | `Booking`. Checks the vehicle is the caller's and fits the space, the window is valid, and no overlap (409 otherwise, decided in the database, not in the app). Every booking starts `payment_pending` with `hold_expires_at` = now + 10 min. On request-to-book spaces it also has `needs_approval: true`: once paid it becomes `pending_approval` and waits for the owner (see `docs/owner-answer-and-payouts.md`). The total is fixed here and never taken from the browser. Instant-book holds go through `booking_hold_create()` (migration `000011`): 409 `taken` with `details.blocker` (`held` or `booked`) when someone got there first, 409 `queue` with `details.ticket` when the space has a line and it isn't the caller's turn yet, 409 `already_holding` for a second hold in the same line. |
 | `GET /driver/bookings` | | `Booking[]`, newest start first. The app groups them into Upcoming, Active, Completed and Cancelled tabs. |
 | `GET /driver/bookings/active` | | The caller's `active` booking, else the next `confirmed` one, else `null` |
 | `GET /driver/bookings/:id` | | `Booking` (caller's only, 404 otherwise) |
-| `POST /driver/bookings/:id/cancel` | `{ reason }` | `Booking` with `refund_paise`. Allowed for `pending_approval`, `payment_pending`, `confirmed` before the start. Refund per the space's policy: full (including fees) before `full_refund_hours`; `late_refund_percent` of the parking fee after that until the start; nothing after. |
+| `POST /driver/bookings/:id/cancel` | `{ reason }` | `Booking` with `refund_paise`. Allowed for `pending_approval`, `payment_pending`, `confirmed` before the start. Withdrawing a paid `pending_approval` request refunds everything. Otherwise the refund follows the space's policy: full (including fees) before `full_refund_hours`; `late_refund_percent` of the parking fee after that until the start; nothing after. |
 | `POST /driver/bookings/:id/check-in` | `{ method: "otp" \| "qr" \| "self", arrival_photo? }` | `Booking` with `status: "active"`, `checked_in_at`. Only `confirmed`, from 30 minutes before `starts_at` (inclusive) until the earlier of `ends_at` and `check_in_deadline` (exclusive), with the space's own method. |
 | `POST /driver/bookings/:id/extension/check` | `{ new_ends_at }` | `{ ok, reason, quote, latest_possible_end }`. Only for `active`. Must stay within max stay, opening hours and free slots. |
 | `POST /driver/bookings/:id/check-out` | | `CheckoutSummary`: `{ booking, actual_minutes, additional_charges, final_amount_paise }`. Overstay after a 10-minute grace is billed per started 30 minutes at 1.5× the hourly rate. |
@@ -204,9 +204,12 @@ How the booking routes behave in shared mode:
 
 - **Create.** Instant-book spaces go through `booking_hold_create()` (the rush
   line and its race-safe claim). Request-to-book spaces get a
-  `pending_approval` booking claimed the same way (the `bookings_no_overlap`
-  constraint decides any race), with `hold_expires_at` set to when the owner
-  must answer (`approval_hours`, never after the start). The commission is
+  `payment_pending` booking with `needs_approval` claimed the same way (the
+  `bookings_no_overlap` constraint decides any race). Once paid it waits for
+  the owner (`pending_approval`, `hold_expires_at` = the answer-by time:
+  `owner_answer_minutes` after payment, never after the start); a decline or
+  no answer refunds it in full (migration `000016`,
+  `docs/owner-answer-and-payouts.md`). The commission is
   added in the database from `platform_config`. The booking stores the
   `Idempotency-Key` and the accepted `terms_version`; the server computes the
   terms version from the listing's house rules and restrictions exactly like

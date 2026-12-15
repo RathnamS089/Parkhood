@@ -94,7 +94,8 @@ export function CancelSheet({ booking, open, onOpenChange, onCancelled }: { book
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const paid = booking.payment_status === "captured";
-  const refund = paid ? refundFor(booking.cancellation_policy, booking, serverNow()) : { paise: 0, full: true };
+  // Withdrawing a paid request before the owner answers always gives everything back.
+  const refund = !paid ? { paise: 0, full: true } : booking.status === "pending_approval" ? { paise: booking.total_paise, full: true } : refundFor(booking.cancellation_policy, booking, serverNow());
   const split = splitRefund(refund.paise, booking.total_paise, booking.cashback_used_paise ?? 0);
   async function cancel() {
     setBusy(true);
@@ -110,11 +111,11 @@ export function CancelSheet({ booking, open, onOpenChange, onCancelled }: { book
     }
   }
   return (
-    <Sheet open={open} onOpenChange={onOpenChange} title="Cancel this booking?" footer={<div className="flex gap-2"><Button variant="outline" className="flex-1" onClick={() => onOpenChange(false)}>Keep booking</Button><Button variant="danger" className="flex-1" loading={busy} onClick={cancel}>Cancel booking</Button></div>}>
+    <Sheet open={open} onOpenChange={onOpenChange} title={booking.status === "pending_approval" ? "Withdraw this request?" : "Cancel this booking?"} footer={<div className="flex gap-2"><Button variant="outline" className="flex-1" onClick={() => onOpenChange(false)}>Keep booking</Button><Button variant="danger" className="flex-1" loading={busy} onClick={cancel}>Cancel booking</Button></div>}>
       <div className="space-y-4 text-sm">
         <div className="rounded-xl bg-muted p-3">
           {paid ? <p>You'll get back <strong>{formatINR(refund.paise)}</strong> of {formatINR(booking.total_paise)}{refund.full ? " (full refund)" : ""}.</p> : <p>You haven't paid, so nothing is charged.</p>}
-          <p className="mt-1 text-muted-foreground">{booking.cancellation_policy.title}: {booking.cancellation_policy.summary}</p>
+          {booking.status === "pending_approval" ? <p className="mt-1 text-muted-foreground">The owner hasn't answered yet, so the cancellation policy doesn't apply.</p> : <p className="mt-1 text-muted-foreground">{booking.cancellation_policy.title}: {booking.cancellation_policy.summary}</p>}
           {split.to_cash > 0 && <p className="mt-1 text-muted-foreground">{formatINR(split.to_cash)} of it goes back to your ParkFee cash, the rest to how you paid.</p>}
           {paid && refund.paise > 0 && booking.payment?.provider === "razorpay" && (
             <p className="mt-1 text-muted-foreground">{booking.payment.test_mode ? "Refunded through Razorpay in test mode, so no real money moves." : "Refunded through Razorpay to how you paid. Banks usually take 5 to 7 working days."}</p>

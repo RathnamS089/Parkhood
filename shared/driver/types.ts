@@ -285,7 +285,19 @@ export interface Booking {
   ends_at: ISODateTime;
   checked_in_at: ISODateTime | null;
   checked_out_at: ISODateTime | null;
+  /**
+   * payment_pending: when the 10-minute payment hold ends. pending_approval:
+   * when the owner must answer by (the booking is paid; no answer by then
+   * means a full refund).
+   */
   hold_expires_at: ISODateTime | null;
+  /**
+   * A request-to-book space: the driver pays first, then the owner accepts
+   * (confirmed) or declines (cancelled, full refund). Older bookings don't have it.
+   */
+  needs_approval?: boolean;
+  /** Who cancelled, once status is cancelled. "owner" means the owner declined or cancelled. */
+  cancelled_by?: "driver" | "owner" | "admin" | "system" | null;
   parking_fee_paise: Paise;
   platform_fee_paise: Paise;
   tax_paise: Paise;

@@ -46,7 +46,7 @@ export async function verifyDemoPayment(rzp: RazorpayClient, keySecret: string, 
  * Refund a demo payment. Cancellation and late-payment refunds happen once per
  * payment; an admin refund (dispute or manual) can happen again for what is left.
  */
-export async function refundDemoPayment(rzp: RazorpayClient, input: { paymentId: string; amountPaise: number; reason: "cancellation" | "late_payment" | "admin_refund" }) {
+export async function refundDemoPayment(rzp: RazorpayClient, input: { paymentId: string; amountPaise: number; reason: "cancellation" | "late_payment" | "admin_refund" | "owner_declined" }) {
   if (!isPaymentId(input.paymentId)) throw new PaymentFlowError("Payment not found.", 404, "not_found");
   const payment = await rzp.fetchPayment(input.paymentId);
   const order = payment.order_id ? await rzp.fetchOrder(payment.order_id) : null;

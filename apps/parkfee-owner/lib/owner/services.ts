@@ -2,9 +2,9 @@
 
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import {
-  assertListingChange, canAct, checkInWindow, displayPlate, net, overlaps, reserved, validateAvailability, cancellationReasons,
+  assertListingChange, canAct, checkInWindow, displayPlate, formatTime, money, overlaps, refreshLedger, reserved, totalNet, validateAvailability, cancellationReasons,
   type Availability, type Booking, type BookingAction, type Listing, type ListingInput,
-  type Owner, type Photo, type Preferences, type Workspace,
+  type Owner, type Payout, type Photo, type Preferences, type Workspace,
 } from "./domain.ts";
 import { readCheckInQr, type CheckInCredential } from "./checkIn.ts";
 import { newPasswordIssue } from "./password.ts";
@@ -83,6 +83,9 @@ function workspace(id = ownerSession()): Workspace {
       changed = true;
     }
   }
+  if (expireMockRequests(stored, now)) changed = true;
+  const ledger = JSON.stringify([stored.entries, stored.payout]);
+  if (JSON.stringify([refreshLedger(stored, now).entries, stored.payout]) !== ledger) changed = true;
   for (const [raw, masked] of legacyPlates) {
     for (const notice of stored.notifications) {
       if (!raw) continue;
@@ -308,13 +311,40 @@ export const availabilityService = {
 
 type BookingActionInput = { credential?: CheckInCredential; reason?: string; details?: string };
 
+const lapsedMessage = "This request ran out before you answered, so the driver got a full refund.";
+
+/**
+ * The owner's own demo requests that weren't answered by their answer-by time
+ * expire and are refunded in full (drivers' requests expire in the driver app).
+ */
+export function expireMockRequests(state: Workspace, now = Date.now()) {
+  let changed = false;
+  for (const booking of state.bookings) {
+    if (booking.linked || booking.status !== "pending_approval" || !booking.answerBy || Date.parse(booking.answerBy) > now) continue;
+    booking.status = "expired";
+    if (booking.paymentStatus === "paid") booking.paymentStatus = "refunded";
+    state.notifications.unshift({ id: crypto.randomUUID(), kind: "cancellation", title: "Request " + booking.reference + " expired",
+      description: `It wasn't answered by ${formatTime(booking.answerBy)}, so ${booking.customer.name} was refunded in full (demo, no money moves).`, at: new Date(now).toISOString(), read: false, href: "/bookings/" + booking.id });
+    changed = true;
+  }
+  return changed;
+}
+
 export function transitionMockBooking(state: Workspace, id: string, action: BookingAction, input: BookingActionInput = {}, now = Date.now()) {
   const booking = getBooking(state, id);
+  if (action === "approve" || action === "reject") {
+    expireMockRequests(state, now);
+    if (booking.status === "expired" && booking.answerBy) throw new Error(lapsedMessage);
+  }
   if (!canAct(booking, action, now)) throw new Error("This action is unavailable for the current booking status.");
-  if (action === "approve") booking.status = "payment_pending";
+  if (action === "approve") {
+    // Pay first: a paid request is booked. One from before pay-first waits for payment, as it used to.
+    booking.status = booking.paymentStatus === "paid" ? "confirmed" : "payment_pending";
+  }
   if (action === "reject") {
     booking.status = "cancelled";
     booking.cancellation = { reason: "Owner declined the booking request", details: "" };
+    if (booking.paymentStatus === "paid") booking.paymentStatus = "refunded";
   }
   if (action === "check_in") {
     const credential = input.credential;
@@ -328,14 +358,7 @@ export function transitionMockBooking(state: Workspace, id: string, action: Book
   }
   if (action === "depart") {
     booking.status = "completed";
-    if (!state.entries.some(entry => entry.bookingId === booking.id)) {
-      const grossPaise = Math.round(booking.expectedPaise / 0.9);
-      const entry = { id: crypto.randomUUID(), bookingId: booking.id, reference: booking.reference, listingId: booking.listingId,
-        description: "Parking booking", at: new Date().toISOString(), grossPaise, commissionPaise: grossPaise - booking.expectedPaise,
-        refundPaise: 0, status: "pending" as const };
-      state.entries.unshift(entry);
-      state.payout.pendingPaise += net(entry);
-    }
+    booking.checkedOutAt = new Date(now).toISOString();
   }
   if (action === "approve_extension" && booking.extension) {
     const listing = getListing(state, booking.listingId);
@@ -356,7 +379,43 @@ export function transitionMockBooking(state: Workspace, id: string, action: Book
     state.notifications.unshift({ id: crypto.randomUUID(), kind: "cancellation", title: "Booking " + booking.reference + " cancelled",
       description: booking.customer.name + " · " + booking.cancellation.reason, at: new Date().toISOString(), read: false, href: "/bookings/" + id });
   }
+  // The ledger follows: an entry once confirmed, reversed by a full refund.
+  refreshLedger(state, now);
   return booking;
+}
+
+/**
+ * A payout request (demo): everything ready to pay out goes into one payout
+ * record. Like the shared backend, it's a record for ParkFee to pay by bank
+ * transfer; automatic payouts need Razorpay Route and the owner's KYC.
+ */
+export function requestMockPayout(state: Workspace, now = Date.now()): Payout {
+  refreshLedger(state, now);
+  if (!state.payout.account) throw new Error("Add a payout account first.");
+  if (state.payout.history.some(item => item.status === "processing")) throw new Error("Your last payout request is still being paid. You can ask again once it's done.");
+  const ready = state.entries.filter(entry => entry.status === "available");
+  if (!ready.length) throw new Error("Nothing is ready to pay out yet. Earnings are ready a day after each booking ends.");
+  const payout: Payout = { id: crypto.randomUUID(), amountPaise: totalNet(ready), at: new Date(now).toISOString(), status: "processing", reference: null, bookings: ready.length };
+  for (const entry of ready) { entry.status = "in_payout"; entry.payoutId = payout.id; }
+  state.payout.history.unshift(payout);
+  state.notifications.unshift({ id: crypto.randomUUID(), kind: "payout", title: "Payout requested",
+    description: `${money(payout.amountPaise)} for ${ready.length} booking${ready.length === 1 ? "" : "s"}. ParkFee pays it to your account by bank transfer.`, at: payout.at, read: false, href: "/payouts" });
+  refreshLedger(state, now);
+  return payout;
+}
+
+/** Demo only: what ParkFee does once the bank transfer has gone (payout_mark in the shared backend). */
+export function markMockPayoutSent(state: Workspace, id: string, now = Date.now()) {
+  const payout = state.payout.history.find(item => item.id === id);
+  if (!payout || payout.status !== "processing") throw new Error("This payout isn't waiting to be paid.");
+  payout.status = "settled";
+  payout.at = new Date(now).toISOString();
+  payout.reference = "DEMO-UTR-" + id.slice(0, 8).toUpperCase();
+  for (const entry of state.entries) if (entry.payoutId === id) entry.status = "settled";
+  state.notifications.unshift({ id: crypto.randomUUID(), kind: "payout", title: "Payout sent",
+    description: `${money(payout.amountPaise)} was sent to ${state.payout.account?.masked ?? "your account"} (demo, no money moves).`, at: payout.at, read: false, href: "/payouts" });
+  refreshLedger(state, now);
+  return payout;
 }
 
 export const bookingService = {
@@ -383,8 +442,17 @@ export const earningsService = {
 
 export const payoutService = {
   async request() {
-    if (isMock) throw new Error("Payout requests require an authorised payment provider.");
-    return api<void>("/payouts/requests", {});
+    if (!isMock) return api<void>("/payouts/requests", {});
+    const state = workspace();
+    requestMockPayout(state);
+    persist(state);
+  },
+  /** Demo only: mark a requested payout as sent. */
+  async markSent(id: string) {
+    if (!isMock) throw new Error("ParkFee marks payouts as sent once the bank transfer has gone.");
+    const state = workspace();
+    markMockPayoutSent(state, id);
+    persist(state);
   },
 };
 
