@@ -4,12 +4,13 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { ArrowRight, Bell, CalendarDays, ChevronDown, ChevronRight, CircleHelp, CreditCard, Eye, EyeOff, LogOut, MessageSquare, Settings2, ShieldCheck, Star, UserRound } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { formatDate, formatTime, localDate, type Owner, type Preferences, type Workspace } from "../../lib/owner/domain";
 import { newPasswordIssue } from "../../lib/owner/password";
-import { authService, isMock, notificationService, ownerService } from "../../lib/owner/services";
+import { authService, googleSignIn, isMock, notificationService, ownerService } from "../../lib/owner/services";
+import { GoogleCancelled, preloadGoogle } from "../../lib/owner/firebase";
 import type { Run } from "./Dashboard";
 import { AvailabilityFields } from "./Parking";
 import { Brand, Button, ButtonLink, EmptyState, Field, GoogleMark, InlineMessage, PageTitle, SectionTitle, Toggle, VerificationBadge } from "./ui";
@@ -37,10 +38,17 @@ export function AuthScreen({ mode, refresh }: { mode: AuthMode; refresh: () => P
     }),
   });
   const { register, handleSubmit, formState: { errors } } = useForm({ resolver: zodResolver(schema), defaultValues: { name: "", email: "", password: "" } });
+  // Load Firebase before the click: browsers block a popup opened after a download.
+  useEffect(() => { if (googleSignIn && (mode === "login" || mode === "register")) preloadGoogle().catch(() => {}); }, [mode]);
 
   async function submit(action: () => Promise<void>) {
     setError(""); setMessage(""); setWorking(true);
-    try { await action(); } catch (issue) { setError((issue as Error).message); } finally { setWorking(false); }
+    try { await action(); } catch (issue) { if (!(issue instanceof GoogleCancelled)) setError((issue as Error).message); } finally { setWorking(false); }
+  }
+  /** Signed in: load the workspace (any problem shows on the next screen, with Retry) and go on. */
+  async function enter(to: string) {
+    await refresh().catch(() => {});
+    router.replace(to);
   }
 
   return <main className="auth-screen">
@@ -53,7 +61,7 @@ export function AuthScreen({ mode, refresh }: { mode: AuthMode; refresh: () => P
           if (mode === "register") {
             if (!await authService.register(values.name, values.email, values.password)) { setMessage("Check your email to confirm your owner account."); return; }
           } else await authService.login(values.email, values.password);
-          await refresh(); router.replace(mode === "register" ? "/onboarding" : "/dashboard");
+          await enter(mode === "register" ? "/onboarding" : "/dashboard");
         }))}>
           {mode === "register" && <Field label="Full name" error={errors.name?.message}><input autoComplete="name" {...register("name")} /></Field>}
           {emailNeeded && <Field label="Email address" error={errors.email?.message}><input type="email" autoComplete="email" {...register("email")} /></Field>}
@@ -66,8 +74,8 @@ export function AuthScreen({ mode, refresh }: { mode: AuthMode; refresh: () => P
           {mode === "login" && <Link href="/forgot-password" className="text-link auth-forgot">Forgot password?</Link>}
           <Button type="submit" disabled={working}>{authButton[mode]} <ArrowRight size={16} /></Button>
         </form>
-        {(mode === "login" || mode === "register") && <div className="auth-alternatives">
-          <Button variant="secondary" disabled={working} onClick={() => void submit(authService.google)}><GoogleMark /> Continue with Google</Button>
+        {(mode === "login" || mode === "register") && (googleSignIn || isMock) && <div className="auth-alternatives">
+          {googleSignIn && <Button variant="secondary" disabled={working} onClick={() => void submit(async () => { await authService.google(); await enter("/dashboard"); })}><GoogleMark /> Continue with Google</Button>}
           {isMock && <Button variant="ghost" disabled={working} onClick={() => void submit(async () => { authService.demo(); await refresh(); router.replace("/dashboard"); })}>Open demo workspace</Button>}
         </div>}
         <p className="auth-switch">{mode === "login" ? <>New to ParkFee? <Link href="/register">Create an owner account</Link></> : <Link href="/login">Back to sign in</Link>}</p>
