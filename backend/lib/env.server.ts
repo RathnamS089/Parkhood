@@ -16,6 +16,9 @@ const serverSchema = z.object({
   VAPID_PRIVATE_KEY: z.string().optional(),
   CRON_SECRET: z.string().optional(),
   ACCESS_TOKEN_SECRET: z.string().optional(),
+  // Firebase project id for checking Firebase ID tokens (Google sign-in). Defaults to
+  // NEXT_PUBLIC_FIREBASE_PROJECT_ID; no service account is needed to verify tokens.
+  FIREBASE_PROJECT_ID: z.string().optional(),
   // Mapillary client token (free, mapillary.com/dashboard/developers): street photos of public lots.
   MAPILLARY_ACCESS_TOKEN: z.string().optional(),
 });

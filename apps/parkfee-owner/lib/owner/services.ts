@@ -10,8 +10,11 @@ import { readCheckInQr, type CheckInCredential } from "./checkIn.ts";
 import { newPasswordIssue } from "./password.ts";
 import { createOwner, demoOtp, demoOwnerId, demoWorkspace, emptyWorkspace } from "./mock.ts";
 import { driverAppUrl, exchange, linkAction, linkVersion, markOffline, mergeView } from "./link.ts";
+import { firebaseConfigured, googleIdToken } from "./firebase.ts";
 
 export const isMock = (process.env.NEXT_PUBLIC_APP_MODE ?? "mock") === "mock";
+/** "Continue with Google" (Firebase) shows in shared mode once the Firebase settings are there. */
+export const googleSignIn = !isMock && firebaseConfigured;
 const storageKey = "parkfee-owner-workspace-v1";
 const sessionKey = "parkfee-owner-session-v1";
 const accountsKey = "parkfee-owner-test-accounts-v1";
@@ -26,23 +29,79 @@ function supabase() {
   return supabaseClient ??= createClient(url, key);
 }
 
-async function api<T>(path: string, body?: unknown, method?: string): Promise<T> {
+/** An error from the ParkFee backend, with its HTTP status. */
+export class BackendError extends Error {
+  readonly status: number;
+  constructor(message: string, status: number) { super(message); this.status = status; }
+}
+
+/** One call to the shared ParkFee API (NEXT_PUBLIC_API_BASE_URL, e.g. https://parkfee.app/api). */
+async function backend<T>(path: string, init: { body?: unknown; method?: string; token?: string } = {}): Promise<T> {
   if (!baseUrl) throw new Error("The shared ParkFee API URL is missing.");
-  const { data, error } = await supabase().auth.getSession();
-  if (error || !data.session) throw new Error("Sign in to your owner account.");
-  if (data.session.user.app_metadata?.role !== "owner") throw new Error("This account does not have owner access.");
-  const response = await fetch(baseUrl + "/owner" + path, {
-    method: method ?? (body === undefined ? "GET" : "POST"),
-    cache: "no-store",
-    headers: { Authorization: "Bearer " + data.session.access_token, ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
+  let response: Response;
+  try {
+    response = await fetch(baseUrl + path, {
+      method: init.method ?? (init.body === undefined ? "GET" : "POST"),
+      cache: "no-store",
+      headers: { ...(init.token ? { Authorization: "Bearer " + init.token } : {}), ...(init.body === undefined ? {} : { "Content-Type": "application/json" }) },
+      body: init.body === undefined ? undefined : JSON.stringify(init.body),
+    });
+  } catch {
+    throw new BackendError("ParkFee can't be reached. Check your connection and try again.", 0);
+  }
   if (!response.ok) {
     const data = await response.json().catch(() => null);
-    throw new Error(data?.message ?? "ParkFee could not complete this request.");
+    if (response.status === 404 && path === "/owner/workspace") {
+      throw new BackendError("You're signed in. The owner workspace doesn't run on the shared backend yet, so for now manage your spaces in Host mode of the ParkFee app.", 404);
+    }
+    throw new BackendError(data?.message ?? data?.error?.message ?? "ParkFee could not complete this request.", response.status);
   }
   if (response.status === 204) return undefined as T;
   return response.json();
+}
+
+/**
+ * The owner API. Sends the Supabase access token; the backend decides what
+ * this account may do (host role, its own spaces only). Nothing in the
+ * browser, such as a role in the token's metadata, is trusted.
+ */
+async function api<T>(path: string, body?: unknown, method?: string): Promise<T> {
+  const { data, error } = await supabase().auth.getSession();
+  if (error || !data.session) throw new Error("Sign in to your owner account.");
+  return backend<T>("/owner" + path, { body, method, token: data.session.access_token });
+}
+
+/** GET/POST /api/owner/session: who is signed in, and whether they can host. */
+export type OwnerSession = {
+  user: { id: string; email: string | null; name: string | null; phone: string | null; avatarUrl: string | null };
+  roles: string[];
+  host: boolean;
+  verification: string;
+  suspended: boolean;
+};
+
+/**
+ * Shared mode: the signed-in ParkFee account, with hosting turned on. Signing
+ * in to the owner app means you want to host, so an account that only drives
+ * so far gets the host role here (the same self-service step as "Become a
+ * host" in the ParkFee app; spaces still need ParkFee's approval to go live).
+ */
+async function sharedOwnerId(): Promise<string | null> {
+  const { data } = await supabase().auth.getSession();
+  if (!data.session) return null;
+  try {
+    let me = await api<OwnerSession>("/session");
+    if (me.suspended) throw new Error("This account is suspended. Contact ParkFee support to appeal.");
+    if (!me.host) me = await api<OwnerSession>("/session", {});
+    return me.user.id;
+  } catch (issue) {
+    if (issue instanceof BackendError && issue.status === 401) {
+      // The session ended elsewhere (signed out, password changed, account removed).
+      await supabase().auth.signOut({ scope: "local" }).catch(() => {});
+      return null;
+    }
+    throw issue;
+  }
 }
 
 function read<T>(key: string, fallback: T): T {
@@ -117,15 +176,13 @@ async function passwordDigest(password: string, salt: string) {
 export const authService = {
   async session() {
     if (isMock) return ownerSession();
-    const { data, error } = await supabase().auth.getUser();
-    if (error && error.name !== "AuthSessionMissingError") throw error;
-    if (data.user && data.user.app_metadata?.role !== "owner") throw new Error("This account is waiting for owner access. Contact ParkFee support.");
-    return data.user?.id ?? null;
+    return sharedOwnerId();
   },
   async login(email: string, password: string) {
     if (!isMock) {
-      const { error } = await supabase().auth.signInWithPassword({ email, password });
-      if (error) throw error;
+      // The same ParkFee account as the driver app: one email and password for both.
+      const { error } = await supabase().auth.signInWithPassword({ email: email.trim().toLowerCase(), password });
+      if (error) throw new Error(error.message === "Invalid login credentials" ? "Email or password is incorrect." : error.message === "Email not confirmed" ? "Confirm your email first: open the link we sent you." : error.message);
       return;
     }
     const account = read<Record<string, LocalAccount>>(accountsKey, {})[email.toLowerCase()];
@@ -137,8 +194,10 @@ export const authService = {
     if (issue) throw new Error(issue);
     email = email.toLowerCase();
     if (!isMock) {
+      // Roles never come from sign-up data: hosting is turned on by the backend after the first sign-in.
+      // The confirmation link opens the ParkFee app's /auth/confirm, which sends the person back here (docs/authentication.md).
       const { data, error } = await supabase().auth.signUp({ email, password, options: {
-        data: { full_name: name, requested_role: "owner" }, emailRedirectTo: location.origin + "/onboarding",
+        data: { full_name: name.trim() }, emailRedirectTo: location.origin + "/login",
       } });
       if (error) throw error;
       return Boolean(data.session);
@@ -175,9 +234,16 @@ export const authService = {
     const { error } = await supabase().auth.updateUser({ password });
     if (error) throw error;
   },
+  /**
+   * Google through Firebase: the popup proves who you are, the ParkFee backend
+   * swaps that for a session on your ParkFee account (created on first use).
+   */
   async google() {
-    if (isMock) throw new Error("Google Sign-In requires the shared Supabase connection.");
-    const { error } = await supabase().auth.signInWithOAuth({ provider: "google", options: { redirectTo: location.origin + "/onboarding" } });
+    if (isMock || !firebaseConfigured) throw new Error("Google sign-in needs the shared ParkFee backend and the Firebase settings.");
+    // googleIdToken() opens the popup: nothing may be awaited before it, or the browser blocks the window.
+    const idToken = await googleIdToken();
+    const session = await backend<{ access_token: string; refresh_token: string }>("/auth/firebase", { body: { idToken } });
+    const { error } = await supabase().auth.setSession({ access_token: session.access_token, refresh_token: session.refresh_token });
     if (error) throw error;
   },
   demo() { if (isMock) demoSignIn(); },

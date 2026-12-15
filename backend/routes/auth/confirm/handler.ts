@@ -1,18 +1,10 @@
-import { NextResponse } from "next/server";
-import type { EmailOtpType } from "@supabase/supabase-js";
-import { createClient } from "@backend/lib/supabase/server";
-import { safeNext } from "@backend/lib/auth";
+import { handleAuthLink } from "@backend/lib/auth/email-link";
 
-/** Email template links using token_hash (works across devices, unlike PKCE codes). */
+/**
+ * Email links (sign-up confirmation, password reset, magic link): the
+ * token_hash templates in docs/authentication.md, or Supabase's default
+ * templates (?code=). See backend/lib/auth/email-link.ts.
+ */
 export async function GET(request: Request) {
-  const url = new URL(request.url);
-  const token_hash = url.searchParams.get("token_hash");
-  const type = url.searchParams.get("type") as EmailOtpType | null;
-  const next = safeNext(url.searchParams.get("next"), type === "recovery" ? "/reset-password" : "/onboarding");
-  if (token_hash && type) {
-    const supabase = await createClient();
-    const { error } = await supabase.auth.verifyOtp({ type, token_hash });
-    if (!error) return NextResponse.redirect(new URL(next, url.origin));
-  }
-  return NextResponse.redirect(new URL("/login?error=auth", url.origin));
+  return handleAuthLink(request, { fallback: "/onboarding" });
 }

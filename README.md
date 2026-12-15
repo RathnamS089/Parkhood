@@ -28,7 +28,7 @@ Busy spaces get a waiting line, like a ticketing site's waiting room: a few driv
 | `NEXT_PUBLIC_APP_MODE` | Data | Auth | Payments |
 |---|---|---|---|
 | `mock` (default) | demo listings in `shared/mock`, bookings saved in localStorage by `frontend/driver/services/mock` | mock email/password, mock Google | simulated provider, labelled "Mock payment" |
-| `shared` | shared backend at `NEXT_PUBLIC_API_BASE_URL` | Supabase (email/password, Google) | Razorpay Checkout; the server creates and verifies orders |
+| `shared` | shared backend at `NEXT_PUBLIC_API_BASE_URL` | Supabase (email/password), Google through Firebase | Razorpay Checkout; the server creates and verifies orders |
 
 UI code only imports `@/driver/services`; each service has a mock and a shared adapter with the same interface (`authService`, `parkingService`, `availabilityService`, `bookingService`, `paymentService`, `vehicleService`, `notificationService`, `reviewService`, `placesService`). The driver app has no map: spaces show as photos, and public lots as street photos taken at each lot (see `npm run data:seed-lots`). Without a Google Maps key, place search uses Photon (OpenStreetMap) with an offline Bengaluru list as the fallback.
 
@@ -50,14 +50,17 @@ Next.js 16 (App Router) · React 19 · TypeScript · Tailwind CSS 4 · Radix pri
    - Supabase CLI (the `supabase/` folder is inside `backend/`): `npx supabase link --workdir backend --project-ref <ref>` then `npx supabase db push --workdir backend`, or
    - Dashboard (simplest): open SQL Editor, paste all of `backend/supabase/setup/dev-reset-and-setup.sql` and run it once. It wipes the `public` schema first, so only use it on a project with no real data. It runs as one transaction and can be re-run safely. Rebuild it after changing migrations with `./backend/scripts/build-setup-sql.sh`.
    - Optional demo listings: run `backend/supabase/seed.sql` the same way.
-5. **Auth settings** (Supabase → Authentication):
-   - URL Configuration: Site URL `http://localhost:3000` (and your Vercel URL later); add `http://localhost:3000/auth/callback` and `https://<your-domain>/auth/callback` to Redirect URLs.
+5. **Auth settings** (Supabase → Authentication), details in [docs/authentication.md](docs/authentication.md):
+   - URL Configuration: Site URL `http://localhost:3000` (and your Vercel URL later); add `http://localhost:3000/**` and `https://<your-domain>/**` to Redirect URLs (that covers `/auth/confirm` and `/auth/callback`).
+   - Emails → Confirm signup: link to `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=email&next={{ .RedirectTo }}` so confirmation works on any device. The default template also works, in the same browser.
    - Email confirmations are on by default; leave them on.
 6. `npm run dev` and open http://localhost:3000.
 7. **Make yourself admin**: sign up, then run `backend/supabase/scripts/grant-admin.sql` in the SQL editor with your email.
 
-### Google sign-in
-Google Cloud Console → APIs & Services → Credentials → OAuth client (Web). Authorised redirect URI: `https://<project-ref>.supabase.co/auth/v1/callback`. Paste the client id/secret into Supabase → Authentication → Providers → Google. Then set `NEXT_PUBLIC_GOOGLE_AUTH_ENABLED=true`.
+### Google sign-in (Firebase)
+Google sign-in goes through Firebase Authentication, for the driver app and the owner app alike; the account, roles and session stay in Supabase. Create a Firebase project, turn on Google under Authentication → Sign-in method, add a Web app and copy its `apiKey`, `authDomain`, `projectId` and `appId` into `NEXT_PUBLIC_FIREBASE_*` (both apps). `SUPABASE_SERVICE_ROLE_KEY` must be set on the server. Step by step, with the authorized domains and the owner app settings: [docs/authentication.md](docs/authentication.md).
+
+Without Firebase you can still use Supabase's own Google provider: Google Cloud OAuth client with redirect URI `https://<project-ref>.supabase.co/auth/v1/callback`, client id/secret in Supabase → Authentication → Providers → Google, then `NEXT_PUBLIC_GOOGLE_AUTH_ENABLED=true`.
 
 ### Phone OTP (optional)
 Configure an SMS provider in Supabase → Authentication → Providers → Phone (Indian numbers need DLT-registered templates). Then set `NEXT_PUBLIC_PHONE_AUTH_ENABLED=true`.

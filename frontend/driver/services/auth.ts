@@ -7,9 +7,14 @@
  *           session persists in Supabase's cookies; the driver profile comes
  *           from the shared backend's GET /me. Roles are checked by the backend
  *           and RLS, never by trusting a value in the browser.
+ *           Google: through Firebase Authentication when NEXT_PUBLIC_FIREBASE_*
+ *           is set (POST /api/auth/firebase turns the Firebase sign-in into a
+ *           Supabase session for the same email), else Supabase's own Google
+ *           provider (redirect to /auth/callback).
  */
 import { APP_MODE, MOCK_SESSION_COOKIE } from "@shared/driver/config";
 import type { Session, User } from "@shared/driver/types";
+import { firebaseGoogleEnabled, googleIdToken } from "@/lib/firebase-google";
 import { ServiceError } from "./errors";
 import { request, setTokenProvider } from "./http";
 import { latency, load, mutate, suspensionOf, uuid } from "./mock/store";
@@ -21,7 +26,12 @@ export interface AuthService {
   getSession(): Promise<Session | null>;
   signIn(email: string, password: string): Promise<Session>;
   signUp(input: SignUpInput): Promise<{ session: Session | null; needsEmailConfirmation: boolean }>;
-  signInWithGoogle(next?: string): Promise<void>;
+  /**
+   * Google sign-in. Resolves with the session when the person is signed in on
+   * this page (mock, Firebase popup), or null when the browser is leaving for
+   * Google (Supabase's redirect flow). Rejects with GoogleCancelled if they closed the popup.
+   */
+  signInWithGoogle(next?: string): Promise<Session | null>;
   sendPasswordReset(email: string): Promise<{ mockResetUrl?: string }>;
   updatePassword(password: string): Promise<void>;
   completeOnboarding(input: OnboardingInput): Promise<User>;
@@ -89,10 +99,9 @@ export const mockAuth: AuthService = {
     emit(session);
     return { session, needsEmailConfirmation: false };
   },
-  async signInWithGoogle(next = "/") {
+  async signInWithGoogle() {
     // Mock Google: signs in the demo account. Clearly labelled in the UI.
-    await this.signIn("driver@parkfee.dev", load().accounts.find((a) => a.user.email === "driver@parkfee.dev")?.password ?? "");
-    if (typeof window !== "undefined") window.location.assign(next);
+    return this.signIn("driver@parkfee.dev", load().accounts.find((a) => a.user.email === "driver@parkfee.dev")?.password ?? "");
   },
   async sendPasswordReset(email) {
     await latency(400);
@@ -186,6 +195,9 @@ export const sharedAuth: AuthService = {
   async signUp({ full_name, email, password }) {
     const sb = await supabase();
     // The backend assigns the "driver" role; signup metadata never grants roles.
+    // The confirmation link comes back through /auth/confirm, which works with
+    // Supabase's default email template (?code=) and with the token_hash
+    // template in docs/authentication.md (any device).
     const { data, error } = await sb.auth.signUp({ email: norm(email), password, options: { data: { full_name }, emailRedirectTo: `${siteUrl()}/auth/confirm?next=/onboarding` } });
     if (error) throw new ServiceError(error.message, error.status === 422 ? "conflict" : "validation", error.status ?? 400);
     if (!data.session) return { session: null, needsEmailConfirmation: true };
@@ -194,13 +206,33 @@ export const sharedAuth: AuthService = {
     return { session: s, needsEmailConfirmation: false };
   },
   async signInWithGoogle(next = "/") {
+    if (firebaseGoogleEnabled) {
+      // googleIdToken() must run before any other await: it opens the popup, and browsers block popups opened later.
+      const idToken = await googleIdToken();
+      // Always this app's own route (not NEXT_PUBLIC_API_BASE_URL): it sets this site's session cookie.
+      let res: Response;
+      try {
+        res = await fetch("/api/auth/firebase", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ idToken }), credentials: "same-origin" });
+      } catch {
+        throw new ServiceError("You seem to be offline. Check your connection and try again.", "network", 0);
+      }
+      if (!res.ok) {
+        const json = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
+        throw new ServiceError(json?.error?.message ?? "Google sign-in didn't work. Try again.", res.status === 403 ? "forbidden" : res.status === 401 ? "unauthenticated" : "unavailable", res.status);
+      }
+      const s = await sharedSession();
+      if (!s) throw new ServiceError("Signed in, but the profile could not be loaded.", "unknown", 500);
+      emit(s);
+      return s;
+    }
     const sb = await supabase();
     const { error } = await sb.auth.signInWithOAuth({ provider: "google", options: { redirectTo: `${siteUrl()}/auth/callback?next=${encodeURIComponent(next)}` } });
     if (error) throw new ServiceError(error.message, "unknown");
+    return null;
   },
   async sendPasswordReset(email) {
     const sb = await supabase();
-    const { error } = await sb.auth.resetPasswordForEmail(norm(email), { redirectTo: `${siteUrl()}/auth/callback?next=/reset-password` });
+    const { error } = await sb.auth.resetPasswordForEmail(norm(email), { redirectTo: `${siteUrl()}/auth/confirm?next=/reset-password` });
     if (error && error.status !== 429) throw new ServiceError(error.message, "unknown");
     if (error?.status === 429) throw new ServiceError("Too many requests. Wait a minute and try again.", "unavailable", 429);
     return {};

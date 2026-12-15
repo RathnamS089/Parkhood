@@ -8,7 +8,10 @@ import type { z } from "zod";
 import { Check, CircleAlert, Eye, EyeOff, MailCheck, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { isMockMode } from "@shared/driver/config";
+import type { Session } from "@shared/driver/types";
+import { features } from "@shared/lib/env";
 import { useSession } from "@/driver/hooks/session";
+import { GoogleCancelled, preloadFirebaseGoogle } from "@/lib/firebase-google";
 import { safeNext } from "@/driver/lib/nav";
 import { forgotSchema, loginSchema, onboardingSchema, registerSchema, resetSchema } from "@/driver/schemas";
 import { authService, errorMessage, mockOpenResetLink } from "@/driver/services";
@@ -16,10 +19,28 @@ import { checkPassword, generatePassword } from "@shared/lib/password";
 import { cn } from "@/lib/utils";
 import { AffixInput, Button, CheckRow, Field, Input, MockBadge, Notice } from "../ui";
 
-function GoogleButton({ next, label = "Continue with Google" }: { next: string; label?: string }) {
+/** Google sign-in shows in mock mode (signs in the demo account) and when Firebase or Supabase Google is set up. */
+const showGoogle = isMockMode || features.googleAuth;
+
+function GoogleButton({ next, label = "Continue with Google", onStart, onFail, onSignedIn }: { next: string; label?: string; onStart?: () => void; onFail?: () => void; onSignedIn: (s: Session) => void }) {
   const [busy, setBusy] = useState(false);
+  // Load Firebase before the click: a popup opened after a slow download gets blocked.
+  useEffect(() => { if (!isMockMode && features.firebaseGoogle) preloadFirebaseGoogle().catch(() => {}); }, []);
+  if (!showGoogle) return null;
   return (
-    <Button type="button" variant="outline" block size="lg" loading={busy} onClick={async () => { setBusy(true); try { await authService.signInWithGoogle(next); } catch (e) { toast.error(errorMessage(e)); setBusy(false); } }}>
+    <Button type="button" variant="outline" block size="lg" loading={busy} onClick={async () => {
+      setBusy(true);
+      onStart?.();
+      try {
+        const s = await authService.signInWithGoogle(next);
+        if (s) onSignedIn(s); // null: the browser is on its way to Google
+        else return;
+      } catch (e) {
+        onFail?.();
+        if (!(e instanceof GoogleCancelled)) toast.error(errorMessage(e));
+      }
+      setBusy(false);
+    }}>
       {!busy && <svg viewBox="0 0 24 24" className="size-[18px]" aria-hidden><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5a5.6 5.6 0 0 1-2.4 3.6v3h3.9c2.3-2.1 3.5-5.2 3.5-8.8z" /><path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-2.9l-3.9-3c-1.1.7-2.5 1.2-4.1 1.2-3.1 0-5.8-2.1-6.7-5H1.3v3.1A12 12 0 0 0 12 24z" /><path fill="#FBBC05" d="M5.3 14.3a7.2 7.2 0 0 1 0-4.6V6.6h-4a12 12 0 0 0 0 10.8l4-3.1z" /><path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4A12 12 0 0 0 1.3 6.6l4 3.1c.9-2.9 3.6-4.9 6.7-4.9z" /></svg>}
       {label}{isMockMode && <span className="font-normal text-muted-foreground">(mock)</span>}
     </Button>
@@ -27,6 +48,7 @@ function GoogleButton({ next, label = "Continue with Google" }: { next: string; 
 }
 
 function Or({ children = "or" }: { children?: string }) {
+  if (!showGoogle) return null;
   return <div className="flex items-center gap-3 text-[13px] text-muted-foreground"><span className="h-px flex-1 bg-border" />{children}<span className="h-px flex-1 bg-border" /></div>;
 }
 
@@ -73,22 +95,48 @@ function PasswordRules({ password, email, name }: { password: string; email?: st
 /** Admins who sign in without a destination land in the admin space. */
 const landing = (u: { roles?: string[] }, next: string) => (next === "/" && u.roles?.includes("admin") ? "/admin" : next);
 
+/** After any sign-in: onboarding first if it isn't done, else where they were going. */
+function useAfterSignIn(next: string) {
+  const router = useRouter();
+  return (s: Session) => {
+    toast.success(`Welcome${s.user.onboarded_at ? " back" : ""}${s.user.full_name ? `, ${s.user.full_name.split(" ")[0]}` : ""}`);
+    const to = landing(s.user, next);
+    router.replace(s.user.onboarded_at ? to : `/onboarding?next=${encodeURIComponent(to)}`);
+    router.refresh();
+  };
+}
+
+/** Why the last sign-in link didn't work (set by /auth/confirm and /auth/callback). */
+const LINK_ERRORS: Record<string, string> = {
+  link_expired: "That link has expired or was already used. Sign in below, or ask for a new link.",
+  other_device: "Open the link in the browser you signed up in, or just sign in below.",
+  access_denied: "Sign-in was cancelled.",
+  auth: "That sign-in link didn't work. Try signing in again.",
+};
+
 export function LoginScreen() {
   const router = useRouter();
   const sp = useSearchParams();
   const next = safeNext(sp.get("next"));
   const { session, loading } = useSession();
   const [show, setShow] = useState(false);
+  const afterSignIn = useAfterSignIn(next);
+  const linkError = LINK_ERRORS[sp.get("error") ?? ""];
+  // Set while a sign-in on this page is finishing, so the session update doesn't race its redirect.
+  const [signingIn, setSigningIn] = useState(false);
   const form = useForm<z.infer<typeof loginSchema>>({ resolver: zodResolver(loginSchema), mode: "onTouched", defaultValues: { email: "", password: "" } });
-  useEffect(() => { if (!loading && session) router.replace(landing(session.user, next)); }, [loading, session, next, router]);
+  useEffect(() => {
+    if (loading || !session || signingIn) return;
+    const to = landing(session.user, next);
+    router.replace(session.user.onboarded_at ? to : `/onboarding?next=${encodeURIComponent(to)}`);
+  }, [loading, session, signingIn, next, router]);
+  const finish = (s: Session) => { setSigningIn(true); afterSignIn(s); };
   const submit = form.handleSubmit(async (v) => {
     try {
-      const s = await authService.signIn(v.email, v.password);
-      toast.success(`Welcome back${s.user.full_name ? `, ${s.user.full_name.split(" ")[0]}` : ""}`);
-      const to = landing(s.user, next);
-      router.replace(s.user.onboarded_at ? to : `/onboarding?next=${encodeURIComponent(to)}`);
-      router.refresh();
+      setSigningIn(true);
+      finish(await authService.signIn(v.email, v.password));
     } catch (e) {
+      setSigningIn(false);
       form.setError("root", { message: errorMessage(e) });
     }
   });
@@ -96,6 +144,7 @@ export function LoginScreen() {
   return (
     <div className="space-y-7">
       <AuthHeading title="Sign in" />
+      {linkError && <Notice tone="warning" title="Couldn't sign you in">{linkError}</Notice>}
       {isMockMode && (
         <Notice tone="mock" title="Demo mode">
           Accounts live in this browser only.{" "}
@@ -104,7 +153,7 @@ export function LoginScreen() {
           <span className="mt-1 block">Operations team: <button type="button" className="font-medium text-foreground underline underline-offset-2" onClick={() => { form.setValue("email", "admin@parkfee.dev"); form.setValue("password", "ParkFee2026"); void submit(); }}>sign in as admin</button></span>
         </Notice>
       )}
-      <GoogleButton next={next} />
+      <GoogleButton next={next} onStart={() => setSigningIn(true)} onFail={() => setSigningIn(false)} onSignedIn={finish} />
       <Or />
       <form onSubmit={submit} className="space-y-5" noValidate>
         <Field label="Email" htmlFor="email" error={e.email?.message}><Input id="email" type="email" autoComplete="email" inputMode="email" placeholder="you@example.com" aria-invalid={!!e.email} {...form.register("email")} /></Field>
@@ -127,6 +176,7 @@ export function RegisterScreen() {
   const next = safeNext(sp.get("next"));
   const [show, setShow] = useState(false);
   const [sent, setSent] = useState<string | null>(null);
+  const afterSignIn = useAfterSignIn(next);
   const form = useForm<z.input<typeof registerSchema>, unknown, z.output<typeof registerSchema>>({ resolver: zodResolver(registerSchema), mode: "onTouched", defaultValues: { full_name: "", email: "", password: "" } });
   const [pw, email, name] = form.watch(["password", "email", "full_name"]);
   const submit = form.handleSubmit(async (v) => {
@@ -153,7 +203,7 @@ export function RegisterScreen() {
   return (
     <div className="space-y-7">
       <AuthHeading title="Create your account" />
-      <GoogleButton next={`/onboarding?next=${encodeURIComponent(next)}`} label="Sign up with Google" />
+      <GoogleButton next={`/onboarding?next=${encodeURIComponent(next)}`} label="Sign up with Google" onSignedIn={afterSignIn} />
       <Or />
       <form onSubmit={submit} className="space-y-5" noValidate>
         <Field label="Full name" htmlFor="name" error={e.full_name?.message}>

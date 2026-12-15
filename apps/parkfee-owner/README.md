@@ -36,6 +36,8 @@ Run the owner lint from the Parkhood root with `npm run lint -- apps/parkfee-own
 
 ## Integration
 
+Sign-in already works in shared mode: email and password or Google (through Firebase) with the same ParkFee account as the driver app, and the backend turns on hosting on first sign-in. Settings: [docs/authentication.md](../../docs/authentication.md). The workspace itself still needs `/api/owner/workspace` and the other endpoints below.
+
 Shared mode requires an isolated deployment such as an owner subdomain and a backend adapter built against the Parkhood schema. Configure `NEXT_PUBLIC_APP_MODE=shared` and the Supabase and API URLs once that adapter is available. The app expects the workspace endpoints, role claims, private photo storage, and provider operations defined in the [owner API contract](./OWNER_API.md). Parkhood's existing host API has a separate contract. See the owner API contract for the adapter endpoints required to connect this workspace. The owner application creates no production database.
 
 `lib/owner/domain.ts` defines the owner-facing types and rules. `lib/owner/services.ts` contains the account, inventory, booking, transaction, payout and notification adapters. `components/owner` contains the owner screens and reusable components. Shared auth, real check-in, listing approval, driver updates, payments, live notifications and AI require the corresponding shared services and credentials.
