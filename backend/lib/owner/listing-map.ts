@@ -1,5 +1,5 @@
 /**
- * The owner app's listing form (apps/parkfee-owner, ListingInput) and the
+ * The host workspace's listing form (shared/owner/domain.ts, ListingInput) and the
  * listing tables (properties, property_private, parking_spaces,
  * parking_images, property_facilities, property_pricing,
  * availability_schedules, availability_exceptions), both ways. Pure, so the
@@ -7,7 +7,7 @@
  *
  * Where the form has more detail than a column (vehicle types such as EV,
  * "Open parking", the weekly hours as typed), properties.owner_form keeps what
- * the owner app last saved, and it is used only while it still matches the
+ * the host workspace last saved, and it is used only while it still matches the
  * columns: an edit in Host mode of the ParkFee app always wins.
  */
 import { parseRange } from "@shared/lib/ranges";
@@ -25,14 +25,14 @@ export const PROPERTY_TYPES: Record<string, string> = {
 };
 const PROPERTY_LABEL: Record<string, string> = Object.fromEntries(Object.entries(PROPERTY_TYPES).map(([k, v]) => [v, k]));
 
-/** Owner app facility label -> property_facilities column. "Open parking" just means not covered. */
+/** Host workspace facility label -> property_facilities column. "Open parking" just means not covered. */
 export const FACILITY_COLUMNS: Record<string, string> = {
   "Covered parking": "weather_protection", CCTV: "cctv", Lighting: "lighting", Security: "security_guard", Gate: "gated",
   "EV charging": "ev_charging", "Independent access": "independent_access",
 };
 export const FACILITY_KEYS = ["cctv", "security_guard", "lighting", "ev_charging", "weather_protection", "independent_access", "gated"] as const;
 
-/** Owner app vehicle type -> vehicle_class. EV is a powertrain, not a size: on its own it means cars. */
+/** Host workspace vehicle type -> vehicle_class. EV is a powertrain, not a size: on its own it means cars. */
 const VEHICLE_CLASSES: Record<string, string[]> = { Hatchback: ["hatchback"], Sedan: ["sedan"], SUV: ["suv", "muv"], Motorcycle: ["two_wheeler"] };
 const CLASS_LABEL: Record<string, string> = { hatchback: "Hatchback", sedan: "Sedan", suv: "SUV", muv: "SUV", two_wheeler: "Motorcycle" };
 
@@ -136,7 +136,7 @@ const hhmm = (t: string) => t.slice(0, 5);
 const windowKey = (w: Window) => `${w.weekday}|${hhmm(w.start_time)}|${hhmm(w.end_time)}`;
 const sameWindows = (a: Window[], b: Window[]) => a.map(windowKey).sort().join(",") === b.map(windowKey).sort().join(",");
 
-/** The schedule as the owner app's week: the first window of each day. */
+/** The schedule as the host workspace's week: the first window of each day. */
 export function windowsToWeek(windows: Window[]): OwnerWeekday[] {
   return OWNER_WEEKDAYS.map((day, i) => {
     const w = windows.filter((x) => x.weekday === (i + 1) % 7).sort((a, b) => a.start_time.localeCompare(b.start_time))[0];
@@ -248,7 +248,7 @@ export function toOwnerListing(r: ListingRows, opts: { supabaseUrl: string; vaca
   };
 }
 
-/** listing_missing_items() codes, as the owner app's words. */
+/** listing_missing_items() codes, as the host workspace's words. */
 const MISSING: Record<string, string> = {
   title: "a title of at least 8 characters",
   description: "a description of at least 40 characters",

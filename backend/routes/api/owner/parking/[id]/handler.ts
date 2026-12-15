@@ -1,5 +1,5 @@
 import { saveOwnerListing } from "@backend/lib/owner/listings";
-import { ownerContext, ownerError, ownerFail, ownerOk, ownerPreflight } from "@backend/lib/owner/http";
+import { ownerContext, ownerError, ownerFail, ownerOk } from "@backend/lib/owner/http";
 import { saveSchema } from "../handler";
 
 /** Saves changes to one of the owner's spaces; intent "submit" also sends a draft for review. Returns the Listing. */
@@ -15,4 +15,3 @@ export async function PATCH(req: Request, rc: RouteContext<"/api/owner/parking/[
     return ownerError(req, e, "parking");
   }
 }
-export const OPTIONS = ownerPreflight;

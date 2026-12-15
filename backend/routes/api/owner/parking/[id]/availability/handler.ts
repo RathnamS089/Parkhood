@@ -1,5 +1,5 @@
 import { availabilitySchema, saveOwnerAvailability } from "@backend/lib/owner/listings";
-import { ownerContext, ownerError, ownerFail, ownerOk, ownerPreflight } from "@backend/lib/owner/http";
+import { ownerContext, ownerError, ownerFail, ownerOk } from "@backend/lib/owner/http";
 
 /**
  * Weekly hours, blocked time, the gap between bookings and notice for one
@@ -18,4 +18,3 @@ export async function PUT(req: Request, rc: RouteContext<"/api/owner/parking/[id
     return ownerError(req, e, "availability");
   }
 }
-export const OPTIONS = ownerPreflight;

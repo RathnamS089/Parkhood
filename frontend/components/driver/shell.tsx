@@ -4,13 +4,13 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import { Bell, Bookmark, CalendarDays, Gift, Search, Timer, User } from "lucide-react";
-import { toast } from "sonner";
-import { APP_MODE, isMockMode } from "@shared/driver/config";
+import { isMockMode } from "@shared/driver/config";
 import { useSession } from "@/driver/hooks/session";
 import { useCountdown } from "@/driver/hooks/use-countdown";
 import { bookingService, notificationService, rewardsService } from "@/driver/services";
 import type { Booking } from "@shared/driver/types";
 import { cn } from "@/lib/utils";
+import { ModeSwitch } from "@/components/layout/mode-switch";
 import { AppLogo } from "./brand";
 import { MockBadge, buttonVariants } from "./ui";
 
@@ -44,20 +44,6 @@ function useLiveCounts(pathname: string, signedIn: boolean) {
   return { unread, current };
 }
 
-/** Switch to the host side. In mock mode the host side isn't connected, so it says so. */
-function HostLink() {
-  const router = useRouter();
-  async function go() {
-    if (APP_MODE !== "shared") {
-      toast.info("Hosting isn't in this demo", { description: "The demo covers finding and booking parking. Listing a space opens on the live app." });
-      return;
-    }
-    const res = await fetch("/api/me/mode", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ mode: "host" }) });
-    router.push(res.ok ? "/host" : "/host/start");
-  }
-  return <button type="button" onClick={go} className="flex h-9 items-center rounded-full px-3.5 text-[15px] font-medium text-muted-foreground transition-colors hover:bg-field hover:text-foreground">Host</button>;
-}
-
 /** The top bar on tablets and desktops: logo, text navigation, account. */
 function TopBar({ pathname, signedIn, unread, initial, wide, admin }: { pathname: string; signedIn: boolean; unread: number; initial: string; wide: boolean; admin: boolean }) {
   return (
@@ -70,7 +56,7 @@ function TopBar({ pathname, signedIn, unread, initial, wide, admin }: { pathname
               const on = match(pathname);
               return (
                 <li key={href}>
-                  <Link href={href} aria-current={on ? "page" : undefined} className={cn("relative flex h-9 items-center rounded-full px-3.5 text-[15px] font-medium transition-colors duration-200", on ? "text-foreground" : "text-muted-foreground hover:text-foreground")}>
+                  <Link href={href} aria-current={on ? "page" : undefined} className={cn("relative flex h-9 items-center whitespace-nowrap rounded-full px-3.5 text-[15px] font-medium transition-colors duration-200", on ? "text-foreground" : "text-muted-foreground hover:text-foreground")}>
                     {on && <motion.span layoutId="pf-nav" className="absolute inset-0 rounded-full bg-field" transition={{ type: "spring", damping: 34, stiffness: 420 }} />}
                     <span className="relative">{label}</span>
                   </Link>
@@ -80,10 +66,10 @@ function TopBar({ pathname, signedIn, unread, initial, wide, admin }: { pathname
           </ul>
         </nav>
         <div className="ml-auto flex items-center gap-1.5">
-          {isMockMode && <MockBadge className="mr-2" />}
+          {isMockMode && <MockBadge className="mr-2 max-lg:hidden" />}
           {signedIn ? (
             <>
-              <HostLink />
+              <ModeSwitch mode="driver" compact className="mr-1" />
               {admin && <Link href="/admin" className="flex h-9 items-center rounded-full px-3.5 text-[15px] font-medium text-muted-foreground transition-colors hover:bg-field hover:text-foreground">Admin</Link>}
               <Link href="/notifications" className="relative grid size-10 place-items-center rounded-full text-foreground transition-colors hover:bg-field" aria-label={`Notifications${unread ? `, ${unread} unread` : ""}`}>
                 <Bell className="size-5" strokeWidth={1.8} />

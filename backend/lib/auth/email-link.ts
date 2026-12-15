@@ -2,7 +2,6 @@ import "server-only";
 import { NextResponse } from "next/server";
 import type { EmailOtpType } from "@supabase/supabase-js";
 import { createClient } from "@backend/lib/supabase/server";
-import { allowedOrigin } from "@backend/lib/owner-link/http";
 import { safeNext } from "./index";
 
 /**
@@ -11,44 +10,35 @@ import { safeNext } from "./index";
  *   - ?code=...                      Supabase's default email templates and OAuth (PKCE; same browser only)
  *   - ?token_hash=...&type=...       the custom templates in docs/authentication.md (any device)
  * signs the person in, then sends them on:
- *   - `next` may be a path here, or a full address on this site or an owner app
- *     origin (OWNER_APP_ORIGINS / localhost), so `next={{ .RedirectTo }}` in the
- *     template sends owner-app sign-ups back to the owner app;
+ *   - `next` may be a path here or a full address on this site (what
+ *     `next={{ .RedirectTo }}` in the templates holds), never another site;
  *   - a driver who hasn't finished onboarding goes to /onboarding first.
  */
 
 const TYPES = new Set<EmailOtpType>(["signup", "invite", "magiclink", "recovery", "email_change", "email"]);
 const SELF = new Set(["/auth/confirm", "/auth/callback"]);
 
-export interface Destination {
-  /** A path on this site, or a full URL on an allowed owner-app origin. */
-  to: string;
-  external: boolean;
-}
-
 /**
- * Turns the `next` parameter into a safe destination. Accepts a relative path,
- * or an absolute URL on this site or an allowed owner-app origin. A `next` that
- * points back at the confirm/callback route itself (what `{{ .RedirectTo }}`
- * holds when the app asked for /auth/confirm?next=/onboarding) is unwrapped once.
+ * Turns the `next` parameter into a safe path on this site. Accepts a relative
+ * path or an absolute URL on this site; anything else gets the fallback. A
+ * `next` that points back at the confirm/callback route itself (what
+ * `{{ .RedirectTo }}` holds when the app asked for /auth/confirm?next=/onboarding)
+ * is unwrapped once.
  */
-export function resolveNext(raw: string | null, siteOrigin: string, fallback: string, depth = 0): Destination {
-  if (!raw) return { to: fallback, external: false };
+export function resolveNext(raw: string | null, siteOrigin: string, fallback: string, depth = 0): string {
+  if (!raw) return fallback;
   let url: URL;
   try {
     url = new URL(raw, siteOrigin);
   } catch {
-    return { to: fallback, external: false };
+    return fallback;
   }
   const relative = raw.startsWith("/");
-  if (relative && safeNext(raw, "") === "") return { to: fallback, external: false };
-  if (url.origin !== siteOrigin) {
-    if (relative || !/^https?:$/.test(url.protocol) || !allowedOrigin(url.origin)) return { to: fallback, external: false };
-    return { to: url.href, external: true };
-  }
-  if (SELF.has(url.pathname)) return depth === 0 ? resolveNext(url.searchParams.get("next"), siteOrigin, fallback, 1) : { to: fallback, external: false };
+  if (relative && safeNext(raw, "") === "") return fallback;
+  if (url.origin !== siteOrigin) return fallback;
+  if (SELF.has(url.pathname)) return depth === 0 ? resolveNext(url.searchParams.get("next"), siteOrigin, fallback, 1) : fallback;
   const path = `${url.pathname}${url.search}${url.hash}`;
-  return { to: path === "/" && fallback !== "/" && !relative ? fallback : path, external: false };
+  return path === "/" && fallback !== "/" && !relative ? fallback : path;
 }
 
 /** Supabase's own error codes on a failed link become a short reason for the sign-in page. */
@@ -94,10 +84,8 @@ export async function handleAuthLink(request: Request, defaults: { fallback: str
     return toLogin(url.origin, "auth");
   }
 
-  if (dest.external) return NextResponse.redirect(dest.to);
-
   // Drivers finish onboarding before anything else (a password reset doesn't wait for it).
-  let to = dest.to;
+  let to = dest;
   if (userId && type !== "recovery" && !to.startsWith("/reset-password") && !to.startsWith("/onboarding")) {
     const { data: profile } = await supabase.from("profiles").select("driver_onboarded_at").eq("id", userId).maybeSingle();
     if (profile && !profile.driver_onboarded_at) to = `/onboarding?next=${encodeURIComponent(to)}`;

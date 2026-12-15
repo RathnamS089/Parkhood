@@ -1,6 +1,6 @@
 /**
- * Owner app listing -> driver app listing. Pure, so it runs in the link
- * store and in unit tests. Where the owner app has no field the driver app
+ * Host workspace listing -> driver app listing. Pure, so it runs in the link
+ * store and in unit tests. Where the host workspace has no field the driver app
  * needs, the choice is written next to it.
  */
 import type { MockListing } from "@shared/mock/fixtures";
@@ -112,7 +112,7 @@ export function toMockListing({ listing: l, owner, reviews, busy, ownerSince }: 
   const vehicle_types = vehicleTypesFrom(l.vehicles);
   const facilities = facilitiesFrom(l.facilities);
   const capacity = Math.max(1, Math.min(50, Math.round(l.capacity) || 1));
-  // The owner app asks for sizes in metres; 0 means "not given". The fit check needs numbers, so a
+  // The host workspace asks for sizes in metres; 0 means "not given". The fit check needs numbers, so a
   // missing size falls back to a standard car bay (5 m × 2.5 m) and missing clearance to "no limit".
   const dimensions = { length_cm: cmFrom(l.length, 500), width_cm: cmFrom(l.width, 250), height_cm: l.clearance > 0 ? cmFrom(l.clearance, 0) : null };
   const entrance = { width_cm: cmFrom(l.entranceWidth, dimensions.width_cm + 50), height_cm: dimensions.height_cm };
@@ -141,7 +141,7 @@ export function toMockListing({ listing: l, owner, reviews, busy, ownerSince }: 
   };
   const ownerRatings = reviews.map((r) => r.owner_rating).filter((r): r is number => r != null);
   const assisted = l.access === "owner_assisted";
-  // The owner app has no cancellation policy setting yet: owner-app spaces use "moderate".
+  // The host workspace has no cancellation policy setting yet: host spaces use "moderate".
   return {
     id: l.id,
     title: l.title || "Parking space",

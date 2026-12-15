@@ -1,5 +1,5 @@
 /**
- * The owner app's listing form <-> the listing tables (listing-map.ts). The
+ * The host workspace's listing form <-> the listing tables (listing-map.ts). The
  * writes themselves go through Supabase with the owner's session; the SQL
  * meaning of the weekly windows is covered by backend/tests/db/owner-workspace.test.ts.
  */
@@ -64,7 +64,7 @@ describe("weekly hours", () => {
     expect(w).toContainEqual({ weekday: 6, start_time: "20:00", end_time: "06:00" });
     expect(w).toContainEqual({ weekday: 0, start_time: "07:00", end_time: "24:00" });
     expect(w).toContainEqual({ weekday: 1, start_time: "00:00", end_time: "07:00" });
-    // Read back without the owner app's own copy: Saturday is overnight, the 24-hour Sunday shows as overnight to midnight.
+    // Read back without the host workspace's own copy: Saturday is overnight, the 24-hour Sunday shows as overnight to midnight.
     const back = windowsToWeek(w);
     expect(back[5]).toEqual({ day: "Sat", enabled: true, opens: "20:00", closes: "06:00", overnight: true });
     expect(back[6]).toEqual({ day: "Sun", enabled: true, opens: "07:00", closes: "00:00", overnight: true });
@@ -72,7 +72,7 @@ describe("weekly hours", () => {
 });
 
 describe("toOwnerListing", () => {
-  it("reads back what the owner app saved, EV and all, in metres", () => {
+  it("reads back what the host workspace saved, EV and all, in metres", () => {
     const f = input();
     const l = toOwnerListing(rowsFor(f), { supabaseUrl: "https://x.supabase.co", vacation: true });
     expect(l).toMatchObject({
@@ -120,7 +120,7 @@ describe("form -> database", () => {
     expect(spaceSpec(input({ clearance: 0 }))).toMatchObject({ length_cm: 550, width_cm: 270, max_height_cm: null, entrance_width_cm: 320, covered: true });
   });
 
-  it("keeps a security-assisted space as it is when the owner app says owner-assisted", () => {
+  it("keeps a security-assisted space as it is when the host workspace says owner-assisted", () => {
     expect(accessMethod("owner_assisted", "security_assisted")).toBe("security_assisted");
     expect(accessMethod("owner_assisted", "open_access")).toBe("host_assisted");
     expect(accessMethod("self_service", "host_assisted")).toBe("open_access");
@@ -147,7 +147,7 @@ describe("form -> database", () => {
     expect(() => checkListingInput(input(), "submit")).not.toThrow();
   });
 
-  it("lists what a space still needs before review in the owner app's words", () => {
+  it("lists what a space still needs before review in the host workspace's words", () => {
     expect(missingMessage(["photo_entrance", "description"])).toBe(
       "Before ParkFee can review it, add a photo of the entrance, a description of at least 40 characters.");
   });

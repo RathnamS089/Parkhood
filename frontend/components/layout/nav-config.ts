@@ -10,8 +10,8 @@ export const DRIVER_NAV = [
 
 export const HOST_NAV = [
   { href: "/host", label: "Dashboard", Icon: LayoutDashboard },
-  { href: "/host/calendar", label: "Calendar", Icon: CalendarRange },
-  { href: "/host/listings", label: "Listings", Icon: ParkingSquare },
-  { href: "/host/earnings", label: "Earnings", Icon: Wallet },
+  { href: "/host/schedule", label: "Schedule", Icon: CalendarRange },
+  { href: "/host/parking", label: "My parking", Icon: ParkingSquare },
+  { href: "/host/revenue", label: "Earnings", Icon: Wallet },
   { href: "/profile", label: "Profile", Icon: User },
 ] as const;

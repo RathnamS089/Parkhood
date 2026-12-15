@@ -90,7 +90,7 @@ function cancellation(row: OwnerBookingRow): OwnerBooking["cancellation"] {
   return { reason: "Cancelled by ParkFee", details: row.cancel_reason ?? "" };
 }
 
-/** A row from owner_bookings_json() in the owner app's Booking shape. Only the masked plate leaves the server. */
+/** A row from owner_bookings_json() in the host workspace's Booking shape. Only the masked plate leaves the server. */
 export function toOwnerBooking(row: OwnerBookingRow): OwnerBooking {
   const first = row.driver_name.trim().split(/\s+/)[0] || "Driver";
   const c = cancellation(row);
@@ -125,8 +125,8 @@ const ENTRY_STATUS: Record<string, OwnerEntryStatus> = { pending: "pending", eli
 const PAYOUT_STATUS: Record<string, OwnerPayout["status"]> = { pending: "processing", processing: "processing", processed: "settled", failed: "failed", reversed: "failed" };
 
 /**
- * The ledger as the owner app reads it. host_earnings keeps the parking fee
- * that was kept (after a partial refund) as gross; the owner app shows the
+ * The ledger as the host workspace reads it. host_earnings keeps the parking fee
+ * that was kept (after a partial refund) as gross; the host workspace shows the
  * full fee and the refunded part, so the refund is the difference.
  */
 export function toOwnerEarnings(row: EarningsRow, bookingFees: Map<string, number> = new Map()): OwnerEarnings {

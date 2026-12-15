@@ -5,14 +5,14 @@ import { createHmac, timingSafeEqual } from "node:crypto";
  * Check-in codes for spaces where someone lets the driver in (host_assisted:
  * a 6-digit code; security_assisted: a QR code). Both are derived from the
  * booking id with ACCESS_TOKEN_SECRET, so nothing is stored: the driver's
- * booking shows them once it is confirmed, and the owner app sends what the
+ * booking shows them once it is confirmed, and the host workspace sends what the
  * owner typed or scanned to POST /api/owner/bookings/:id/actions (check_in),
  * where checkInCredentialMatches() checks it. The arrival window is checked
  * in SQL (booking_check_in).
  *
  * QR payload: parkfee:check-in:v1:<header>.<payload>.<signature>, an HS256
  * JWT with { bid: booking id, use: "check_in", exp: booking end }. The owner
- * app only checks this shape (apps/parkfee-owner/lib/owner/checkIn.ts).
+ * app only checks this shape (shared/owner/check-in.ts).
  */
 export const QR_PREFIX = "parkfee:check-in:v1:";
 

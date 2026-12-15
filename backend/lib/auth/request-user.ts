@@ -5,8 +5,8 @@ import { publicEnv, supabaseConfigured } from "@shared/lib/env";
 
 /**
  * Who is calling: the same Supabase account either way.
- *   - Browser pages of this app send the Supabase session cookie.
- *   - The owner app (another origin) and any other client send the Supabase
+ *   - Browser pages of this app (driving and hosting) send the Supabase session cookie.
+ *   - Other clients (scripts, tests, a future native app) send the Supabase
  *     access token as `Authorization: Bearer <token>`.
  * The returned client acts as that user, so RLS and auth.uid() apply.
  */

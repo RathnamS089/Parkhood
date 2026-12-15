@@ -1,6 +1,6 @@
 /**
  * Shared driver-app domain types. These mirror the API contract in
- * docs/driver-api-contract.md so the owner app and the shared backend speak
+ * docs/driver-api-contract.md so the app and the shared backend speak
  * the same language:
  * - ids are UUID strings
  * - money is integer paise (₹1 = 100 paise)
@@ -17,7 +17,7 @@ export type Role = "driver" | "owner" | "admin";
 export const VEHICLE_TYPES = ["two_wheeler", "hatchback", "sedan", "suv", "other"] as const;
 export type VehicleType = (typeof VEHICLE_TYPES)[number];
 
-/** Exact booking status values agreed with the owner app and backend. */
+/** Exact booking status values, the same for drivers, hosts and the backend. */
 export const BOOKING_STATUSES = [
   "pending_approval",
   "payment_pending",

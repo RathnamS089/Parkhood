@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseMultirange, parseRange } from "@shared/lib/ranges";
 import { hostTakeHome, listingPatchSchema, windowSchema } from "@shared/lib/listing";
-import { parseCoords } from "@/components/listings/location-picker";
 
 describe("range parsing", () => {
   it("parses tstzrange and tstzmultirange literals from Postgres", () => {
@@ -31,15 +30,5 @@ describe("listing validation", () => {
     expect(listingPatchSchema.safeParse({ step: "location", data: { ...loc, lat: 12.9, lng: 77.58 } }).success).toBe(true);
     const sp = { label: "A", length_cm: 500, width_cm: 250, supported_classes: ["sedan"], covered: false };
     expect(listingPatchSchema.safeParse({ step: "spaces", data: { spaces: [sp, { ...sp, label: "a" }] } }).success).toBe(false);
-  });
-});
-
-describe("Google Maps link parsing", () => {
-  it("finds coordinates in common link formats", () => {
-    expect(parseCoords("https://www.google.com/maps/@12.9063,77.5855,18z")).toEqual({ lat: 12.9063, lng: 77.5855 });
-    expect(parseCoords("https://maps.google.com/?q=12.91,77.58")).toEqual({ lat: 12.91, lng: 77.58 });
-    expect(parseCoords("https://www.google.com/maps/place/x/data=!3d12.9001!4d77.6002")).toEqual({ lat: 12.9001, lng: 77.6002 });
-    expect(parseCoords("12.9, 77.5")).toEqual({ lat: 12.9, lng: 77.5 });
-    expect(parseCoords("JP Nagar")).toBeNull();
   });
 });

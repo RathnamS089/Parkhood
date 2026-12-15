@@ -2,7 +2,7 @@
  * The driver app's side of the owner link (mock mode only; see
  * backend/lib/owner-link and shared/lib/owner-link and docs/owner-link.md).
  *
- * - Pulls the spaces owners list in the owner app, so they show in search,
+ * - Pulls the spaces owners list in the host workspace, so they show in search,
  *   on their own page and in the booking flow like any other space.
  * - Pushes this browser's bookings on those spaces (plate masked) so the
  *   owner sees them, with reviews, messages and issue reports.
@@ -188,7 +188,7 @@ export function syncOwnerLink(opts: { force?: boolean } = {}): Promise<boolean> 
 
 /**
  * Before a mock service reads listings: the first time, wait (at most 1.5 s)
- * so owner-app spaces are there for the first search; after that the poll
+ * so host spaces are there for the first search; after that the poll
  * keeps them fresh and nothing waits.
  */
 export async function linkReady() {
@@ -196,7 +196,7 @@ export async function linkReady() {
   await Promise.race([syncOwnerLink({ force: true }), new Promise((r) => setTimeout(r, 1500))]);
 }
 
-/** A message or issue report to the owner of an owner-app space. */
+/** A message or issue report to the owner of an host space. */
 export async function sendOwnerNote(bookingId: string, kind: "message" | "issue", text: string, category?: string | null) {
   if (!ownerLinkEnabled()) return false;
   await syncOwnerLink({ force: true });

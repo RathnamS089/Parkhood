@@ -1,8 +1,8 @@
 /**
  * The owner API in shared mode (/api/owner/*, docs/owner-answer-and-payouts.md).
- * Field names follow the owner app's own types (apps/parkfee-owner/lib/owner/
- * domain.ts: Booking, Entry, Payout, PayoutSummary) so it can read them as
- * they are; the driver app's host pages read the same shapes. Money is
+ * Field names follow the host workspace's types (shared/owner/domain.ts:
+ * Booking, Entry, Payout, PayoutSummary) so the /host screens read them as
+ * they are. Money is
  * integer paise, instants ISO 8601.
  */
 import type { BookingStatus } from "@shared/driver/types";
@@ -128,7 +128,7 @@ export interface OwnerPhoto {
   storagePath?: string;
 }
 
-/** What the owner app's listing form edits. Sizes in metres, money in paise. */
+/** What the host workspace's listing form edits. Sizes in metres, money in paise. */
 export interface OwnerListingInput {
   title: string;
   description: string;
@@ -210,7 +210,7 @@ export interface OwnerNotice {
   href?: string;
 }
 
-/** GET /api/owner/workspace: everything the owner app shows, in one call. */
+/** GET /api/owner/workspace: everything the host workspace shows, in one call. */
 export interface OwnerWorkspace {
   owner: OwnerProfile;
   listings: OwnerListing[];

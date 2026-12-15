@@ -12,8 +12,8 @@ const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
   { rules: { "react/no-unescaped-entities": "off" } },
-  // The Next.js app is in frontend/ (the owner app has its own folder).
-  { settings: { next: { rootDir: ["frontend/", "apps/parkfee-owner/"] } } },
+  // The Next.js app is in frontend/ (driving, hosting and admin in one app).
+  { settings: { next: { rootDir: ["frontend/"] } } },
   {
     files: ["backend/**/*.{ts,tsx}"],
     ignores: ["backend/tests/**"],
@@ -33,9 +33,8 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     "frontend/{.next,out,build}/**",
     "frontend/next-env.d.ts",
-    "apps/parkfee-owner/{.next,playwright-report,test-results}/**",
-    "apps/parkfee-owner/public/vendor/**",
-    "apps/parkfee-owner/next-env.d.ts",
+    // MapLibre's worker, copied from node_modules by frontend/scripts/copy-maplibre-worker.mjs.
+    "frontend/public/vendor/**",
     // Vendored Liquid Glass kit (MIT, bilalgursen/liquid-glass): copied verbatim, never edited.
     "frontend/components/liquid-glass/**",
     // Impeccable design skill (Apache-2.0, pbakaus/impeccable): copied verbatim, never edited.

@@ -66,10 +66,10 @@ contributors, Open Database License (https://www.openstreetmap.org/copyright);
 © OpenMapTiles (https://openmaptiles.org). The credit is shown under the
 pictures.
 
-The owner app's listing pin picker (`apps/parkfee-owner`) uses MapLibre GL JS
-(BSD 3-Clause) and the OpenFreeMap street style, with the same credit on the
-map. Its `scripts/copy-maplibre-worker.mjs` copies the worker into
-`apps/parkfee-owner/public/vendor/maplibre/`.
+Host mode's listing pin picker (`frontend/components/host/workspace/pin-map.tsx`)
+uses MapLibre GL JS (BSD 3-Clause) and the OpenFreeMap street style, with the
+same credit on the map. `frontend/scripts/copy-maplibre-worker.mjs` copies the
+worker into `frontend/public/vendor/maplibre/` before dev and build.
 
 ## Vehicle models
 

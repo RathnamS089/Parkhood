@@ -32,11 +32,11 @@ Busy spaces get a waiting line, like a ticketing site's waiting room: a few driv
 
 UI code only imports `@/driver/services`; each service has a mock and a shared adapter with the same interface (`authService`, `parkingService`, `availabilityService`, `bookingService`, `paymentService`, `vehicleService`, `notificationService`, `reviewService`, `placesService`). The driver app has no map: spaces show as photos, and public lots as street photos taken at each lot (see `npm run data:seed-lots`). Without a Google Maps key, place search uses Photon (OpenStreetMap) with an offline Bengaluru list as the fallback.
 
-## Try the owner demo
+## Driving and hosting: one app
 
-The [ParkFee Owner workspace](./apps/parkfee-owner/README.md) runs as a separate app from this repository. It includes a local demo and a shared API integration contract.
+Drivers and hosts use the same app, account and login. The **Driver / Host** switch in the top bar (on phones: Profile → **Switch to hosting**) moves between the two. Host mode lives at `/host`: a dashboard, the schedule, your parking spaces (a step-by-step listing form with a map pin and photos), booking details with check-in by code or QR, earnings, payouts, notifications, host profile and settings. An account that doesn't host yet sees a **Start hosting** step there first.
 
-Run both in mock mode and they are linked: start this app with `npm run dev` (port 3000) and the owner app with `npm run dev -- --port 3001` in `apps/parkfee-owner`. The owner's live spaces (photos, prices, hours, rules) then show up in driver search, and drivers' requests, bookings, reviews and messages show up in the owner app, where the owner approves, checks drivers in and cancels. How it works, the settings and its limits: [docs/owner-link.md](docs/owner-link.md). Every space and public lot also has a Google Maps directions link (no key needed): to the approximate area before booking, to the exact spot once a booking is confirmed.
+In mock mode the demo account (`driver@parkfee.dev`) already hosts two sample spaces; any other account starts hosting from an empty workspace. Live spaces show up in driver search, and drivers' requests, bookings, reviews and messages show up in Host mode, where the host accepts, checks drivers in and cancels, also between two browsers or devices on the same dev server. How that works and its limits: [docs/owner-link.md](docs/owner-link.md). Every space and public lot also has a Google Maps directions link (no key needed): to the approximate area before booking, to the exact spot once a booking is confirmed.
 
 ## Stack
 Next.js 16 (App Router) · React 19 · TypeScript · Tailwind CSS 4 · Radix primitives · Framer Motion · Lucide · React Hook Form · Zod · sonner · Supabase (Postgres + PostGIS, Auth, Storage, Realtime, RLS) · Vitest · Playwright. Planned: Google Maps, Razorpay, Gemini, Resend, Web Push, Vercel.
@@ -58,12 +58,12 @@ Next.js 16 (App Router) · React 19 · TypeScript · Tailwind CSS 4 · Radix pri
 7. **Make yourself admin**: sign up, then run `backend/supabase/scripts/grant-admin.sql` in the SQL editor with your email.
 
 ### Google sign-in (Firebase)
-Google sign-in goes through Firebase Authentication, for the driver app and the owner app alike; the account, roles and session stay in Supabase. Create a Firebase project, turn on Google under Authentication → Sign-in method, add a Web app and copy its `apiKey`, `authDomain`, `projectId` and `appId` into `NEXT_PUBLIC_FIREBASE_*` (both apps). `SUPABASE_SERVICE_ROLE_KEY` must be set on the server. Step by step, with the authorized domains and the owner app settings: [docs/authentication.md](docs/authentication.md).
+Google sign-in goes through Firebase Authentication; the account, roles and session stay in Supabase. Create a Firebase project, turn on Google under Authentication → Sign-in method, add a Web app and copy its `apiKey`, `authDomain`, `projectId` and `appId` into `NEXT_PUBLIC_FIREBASE_*`. `SUPABASE_SERVICE_ROLE_KEY` must be set on the server. Step by step, with the authorized domains: [docs/authentication.md](docs/authentication.md).
 
 Without Firebase you can still use Supabase's own Google provider: Google Cloud OAuth client with redirect URI `https://<project-ref>.supabase.co/auth/v1/callback`, client id/secret in Supabase → Authentication → Providers → Google, then `NEXT_PUBLIC_GOOGLE_AUTH_ENABLED=true`.
 
-### Owner app on the real backend
-The owner app (`apps/parkfee-owner`) uses the same accounts and spaces. Run migration `000017_owner_workspace.sql` (it's in the one-paste setup SQL too), set `ACCESS_TOKEN_SECRET` (`openssl rand -hex 32`) for check-in codes, and point the owner app at this app's API with `NEXT_PUBLIC_APP_MODE=shared` and `NEXT_PUBLIC_API_BASE_URL=http://localhost:3000/api`. Details: [docs/owner-workspace.md](docs/owner-workspace.md).
+### Host mode on the real backend
+Host mode (`/host`) reads and writes the same accounts and spaces through `/api/owner` ([docs/owner-api.md](docs/owner-api.md)). Run migration `000017_owner_workspace.sql` (it's in the one-paste setup SQL too) and set `ACCESS_TOKEN_SECRET` (`openssl rand -hex 32`) for check-in codes. There is nothing else to point anywhere: one app, one set of environment variables, one set of redirect URLs. Details: [docs/owner-workspace.md](docs/owner-workspace.md).
 
 ### Phone OTP (optional)
 Configure an SMS provider in Supabase → Authentication → Providers → Phone (Indian numbers need DLT-registered templates). Then set `NEXT_PUBLIC_PHONE_AUTH_ENABLED=true`.
@@ -72,7 +72,7 @@ Configure an SMS provider in Supabase → Authentication → Providers → Phone
 
 ```bash
 npm run test:unit        # unit + component tests (pricing, slots, search, rules, mock services lifecycle, auth screens)
-npm run test:e2e         # Playwright: full driver flow, a 3-browser rush-hour test and the admin space, phone (Pixel 7) and desktop, mock mode
+npm run test:e2e         # Playwright: full driver flow, Host mode, a 3-browser rush-hour test and the admin space, phone (Pixel 7) and desktop, mock mode
 npm test                 # everything vitest finds, including the database tests below
 npm run test:db          # database tests: needs a local Postgres 15+ with PostGIS
 ```
@@ -96,24 +96,27 @@ frontend/                the Next.js app (npm workspace "parkfee-frontend"); `np
     (marketing)          landing + legal pages ("/" shows the driver home when signed in)
     (account)            driver sign in, register, forgot/reset password, onboarding
     (driver)             driver app: explore, parking/[id], availability, checkout, bookings, vehicles, saved, profile…
-    (app)                host screens and the full listing review page (shared backend only)
+    (host)               Host mode at /host: one client workspace (components/host/workspace) on /api/owner
+    (app)                the full listing review page for admins (shared backend only)
     (admin)              admin space: overview, listings, disputes, money, users, live
     api/**/route.ts      one line each: re-exports the handler from backend/routes/api/**
     auth/**/route.ts     same, for the Supabase auth callbacks
-  components/            UI: driver kit, shell and screens, admin, listings, marketing
+  components/            UI: driver kit, shell and screens, host workspace, admin, marketing
   driver/                driver hooks, UI helpers (lib), service layer with mock + shared adapters
+  host/                  Host mode's services (mock + /api/owner), its demo data and the owner link client
   admin/                 admin service layer (mock + shared adapters)
   lib/                   cn() and the browser Supabase client
   content/               legal copy, vehicle catalog
-  public/                static files, icons, 3D models, demo place views
+  public/                static files, icons, 3D models, demo place views, service worker (sw.js)
   proxy.ts               refreshes the Supabase session and gates app routes
-  scripts/               icon generator, vehicle model packer
+  scripts/               icon generator, vehicle model packer, MapLibre worker copy (runs before dev and build)
   tests/                 unit, component and Playwright e2e tests
 backend/                 server-only code, compiled into the Next.js app
   routes/                route handler logic: routes/api/search/handler.ts serves /api/search
   lib/                   API helpers, auth guards, server env, rate limit, Supabase server/admin clients,
                          payments (Razorpay), rush line engine, admin queries, listing data, AI assistant,
-                         driver booking flow (bookings/), public lots source, owner-app link store
+                         driver booking flow (bookings/), owner workspace (owner/), public lots source,
+                         owner link store (mock mode)
   content/               osm-parking.json, the OpenStreetMap snapshot of Bengaluru's public lots
   supabase/              migrations, seed, one-paste setup SQL, grant-admin script, test shim
   scripts/               build-setup-sql.sh, db-test-reset.sh, fetch-osm-parking.mjs, seed-public-lots.mjs
@@ -121,9 +124,8 @@ backend/                 server-only code, compiled into the Next.js app
 shared/                  code both sides use: types (db, driver API, admin), app config and RULES,
                          time and labels, env, validation, pricing, plates, password, fit, places,
                          rush types, Google Maps links, public lot and Photon helpers, owner-link types,
-                         mock-mode demo spaces and owner-app spaces (mock/)
-apps/parkfee-owner/      the separate owner app (its own package and lockfile)
-docs/                    PLAN.md (architecture and phases), driver API contract, payments
+                         host workspace rules and types (owner/), mock-mode demo spaces and hosted spaces (mock/)
+docs/                    PLAN.md (architecture and phases), driver and owner API contracts, payments, auth
 ```
 
 Rules of the road:

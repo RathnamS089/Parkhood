@@ -1,61 +1,38 @@
 "use client";
-import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { Car, Home } from "lucide-react";
-import { motion } from "framer-motion";
-import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import type { AppMode } from "@shared/types/db";
 
-/** Prominent Driver / Host switch. Users without the host role are sent to host signup. */
-export function ModeSwitch({ mode, isHost }: { mode: AppMode; isHost: boolean }) {
-  const router = useRouter();
-  const [optimistic, setOptimistic] = useState(mode);
-  const [pending, start] = useTransition();
-
-  async function switchTo(next: AppMode) {
-    if (next === optimistic) return;
-    if (next === "host" && !isHost) {
-      router.push("/host/start");
-      return;
-    }
-    setOptimistic(next);
-    const res = await fetch("/api/me/mode", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ mode: next }) });
-    if (!res.ok) {
-      setOptimistic(mode);
-      toast.error("Could not switch mode");
-      return;
-    }
-    start(() => {
-      router.push(next === "host" ? "/host" : "/");
-      router.refresh();
-    });
-  }
-
+/**
+ * Driver / Host: one account, one login, two modes. Hosting is /host and
+ * everything else is driving, so the switch is two links. Someone who doesn't
+ * host yet lands on the "Start hosting" step there.
+ */
+export function ModeSwitch({ mode, className, compact = false }: { mode: AppMode; className?: string; compact?: boolean }) {
   return (
-    <div role="radiogroup" aria-label="App mode" className="relative grid grid-cols-2 rounded-full border-2 border-foreground p-1 text-sm" aria-busy={pending}>
+    <nav aria-label="Switch mode" className={cn("inline-flex h-9 shrink-0 items-center rounded-full bg-field p-0.5 text-sm", className)}>
       {([
-        ["driver", "Driver", Car],
-        ["host", "Host", Home],
-      ] as const).map(([value, label, Icon]) => (
-        <button
+        ["driver", "Driver", "/", Car],
+        ["host", "Host", "/host", Home],
+      ] as const).map(([value, label, href, Icon]) => (
+        <Link
           key={value}
-          type="button"
-          role="radio"
-          aria-checked={optimistic === value}
-          onClick={() => switchTo(value)}
+          href={href}
+          aria-current={mode === value ? "true" : undefined}
+          aria-label={compact ? label : undefined}
+          title={compact ? label : undefined}
           className={cn(
-            "relative inline-flex h-8 items-center justify-center gap-1.5 rounded-full px-3 font-semibold transition-colors cursor-pointer active:scale-95",
-            optimistic === value ? "text-primary-foreground" : "text-foreground hover:text-accent-text",
+            "inline-flex h-8 items-center gap-1.5 rounded-full px-3 font-medium transition-colors duration-200",
+            compact && "max-lg:px-2.5",
+            mode === value ? "bg-background text-foreground shadow-[0_1px_3px_rgb(0_0_0/0.12)] dark:bg-card" : "text-muted-foreground hover:text-foreground",
           )}
         >
-          {optimistic === value && (
-            <motion.span layoutId="mode-pill" className="absolute inset-0 rounded-full bg-primary" transition={{ type: "spring", stiffness: 500, damping: 35 }} />
-          )}
-          <Icon className="relative size-4" aria-hidden />
-          <span className="relative">{label}</span>
-        </button>
+          <Icon className="size-4" aria-hidden />
+          {/* Compact: icons only until there's room (the driver top bar on tablets). */}
+          <span className={cn(compact && "max-lg:hidden")}>{label}</span>
+        </Link>
       ))}
-    </div>
+    </nav>
   );
 }

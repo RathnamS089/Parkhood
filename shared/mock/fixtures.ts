@@ -36,17 +36,17 @@ export interface MockListing {
   /** Fraction of open slots taken by other (fictional) drivers. */
   busyness: number;
   reviews: Omit<Review, "id">[];
-  /** Set on spaces listed in the owner app (apps/parkfee-owner) and passed on by the owner link (backend/lib/owner-link and shared/lib/owner-link). */
+  /** Set on spaces listed in Host mode (/host) and passed on by the owner link (backend/lib/owner-link and shared/lib/owner-link). */
   linked?: LinkedExtras;
 }
 
 /**
- * What an owner-app listing brings that the demo listings don't: its own
+ * What an host listing brings that the demo listings don't: its own
  * photos, several bays, blocked dates and the time other drivers (and the
  * owner's own bookings) already hold. Times are ISO instants.
  */
 export interface LinkedExtras {
-  /** Live and approved in the owner app: shown in search. Paused or archived spaces stay only for bookings already made. */
+  /** Live and approved in the host workspace: shown in search. Paused or archived spaces stay only for bookings already made. */
   bookable: boolean;
   owner_listing_status: string;
   capacity: number;

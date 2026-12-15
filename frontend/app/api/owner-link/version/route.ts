@@ -1,1 +1,1 @@
-export { GET, OPTIONS } from "@backend/routes/api/owner-link/version/handler";
+export { GET } from "@backend/routes/api/owner-link/version/handler";

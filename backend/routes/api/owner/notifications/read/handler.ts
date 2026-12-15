@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ownerContext, ownerError, ownerFail, ownerOk, ownerPreflight } from "@backend/lib/owner/http";
+import { ownerContext, ownerError, ownerFail, ownerOk } from "@backend/lib/owner/http";
 import { markOwnerNoticesRead } from "@backend/lib/owner/workspace";
 
 const schema = z.object({ id: z.uuid().optional() });
@@ -17,4 +17,3 @@ export async function POST(req: Request) {
     return ownerError(req, e, "notifications");
   }
 }
-export const OPTIONS = ownerPreflight;

@@ -65,7 +65,7 @@ async function vacationOf(sb: SupabaseClient, hostId: string) {
   return Boolean(data?.vacation_mode);
 }
 
-/** The owner's spaces (or some of them), newest first, in the owner app's shape. */
+/** The owner's spaces (or some of them), newest first, in the host workspace's shape. */
 export async function loadOwnerListings(sb: SupabaseClient, hostId: string, ids?: string[]): Promise<OwnerListing[]> {
   let q = sb.from("properties").select("*").eq("host_id", hostId).order("created_at", { ascending: false });
   if (ids) q = q.in("id", ids);
@@ -133,7 +133,7 @@ async function syncSpaces(sb: SupabaseClient, propertyId: string, input: OwnerLi
   }
 }
 
-/** Blocked periods: the owner app's list replaces the blocked exceptions (extra open time added in the ParkFee app stays). */
+/** Blocked periods: the host workspace's list replaces the blocked exceptions (extra open time added in the ParkFee app stays). */
 async function syncBlocks(sb: SupabaseClient, propertyId: string, blocks: OwnerAvailability["blocks"]) {
   const { data: existing } = await sb.from("availability_exceptions").select("id, during").eq("property_id", propertyId).eq("kind", "blocked");
   const want = new Map(blocks.map((b) => [b.id, b]));
@@ -147,7 +147,7 @@ async function syncBlocks(sb: SupabaseClient, propertyId: string, blocks: OwnerA
     if (keep.has(b.id)) continue;
     await must(sb.from("availability_exceptions").insert({
       ...(isUuid(b.id) ? { id: b.id } : {}), property_id: propertyId, kind: "blocked",
-      during: `[${new Date(b.startsAt).toISOString()},${new Date(b.endsAt).toISOString()})`, reason: "Blocked in the owner app",
+      during: `[${new Date(b.startsAt).toISOString()},${new Date(b.endsAt).toISOString()})`, reason: "Blocked in the host workspace",
     }));
   }
 }
@@ -186,7 +186,7 @@ async function writeAvailability(sb: SupabaseClient, hostId: string, propertyId:
 }
 
 /**
- * Create or update a space from the owner app's form. "draft" saves what is
+ * Create or update a space from the host workspace's form. "draft" saves what is
  * there; "submit" also sends it to ParkFee for review (submit_listing checks
  * it is complete); "edit" saves changes to a space that is live or in review.
  * Not one transaction: a refusal part way (say, a block over a booking)
@@ -258,12 +258,12 @@ export async function saveOwnerListing(
     const { data: missing } = await sb.rpc("listing_missing_items", { p_property_id: id });
     const codes = (missing as string[] | null) ?? [];
     if (codes.length) throw new OwnerFlowError(missingMessage(codes), 422, "incomplete");
-    await must(sb.rpc("submit_listing", { p_property_id: id, p_document_paths: [], p_notes: "Sent from the owner app" }));
+    await must(sb.rpc("submit_listing", { p_property_id: id, p_document_paths: [], p_notes: "Sent from the host workspace" }));
   }
   return loadOne(sb, hostId, id);
 }
 
-/** Weekly hours and blocked time on their own (the owner app's calendar). */
+/** Weekly hours and blocked time on their own (the host workspace's calendar). */
 export async function saveOwnerAvailability(sb: SupabaseClient, hostId: string, id: string, a: OwnerAvailability) {
   checkAvailability(a);
   const current = await ownedProperty(sb, hostId, id);

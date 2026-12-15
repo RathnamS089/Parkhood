@@ -106,7 +106,7 @@ Sign in, sign up, Google OAuth, password reset and sign out go straight to Supab
 | `POST /driver/bookings/:id/extension/check` | `{ new_ends_at }` | `{ ok, reason, quote, latest_possible_end }`. Only for `active`. Must stay within max stay, opening hours and free slots. |
 | `POST /driver/bookings/:id/check-out` | | `CheckoutSummary`: `{ booking, actual_minutes, additional_charges, final_amount_paise }`. Overstay after a 10-minute grace is billed per started 30 minutes at 1.5× the hourly rate. |
 | `POST /driver/bookings/:id/issues` | `{ booking_id, category, message }`, category one of `access`, `space_taken`, `safety`, `payment`, `damage`, `other` | `{ id }` |
-| `POST /driver/bookings/:id/messages` | `{ message }` | `null` (relayed to the owner app) |
+| `POST /driver/bookings/:id/messages` | `{ message }` | `null` (relayed to the host) |
 | `POST /driver/bookings/:id/review` | `{ booking_id, parking_rating 1–5, owner_rating 1–5, comment? }` | `Review`. Only `completed`, once. |
 
 ### Driver identity

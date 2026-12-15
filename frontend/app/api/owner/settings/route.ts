@@ -1,1 +1,1 @@
-export { PATCH, OPTIONS } from "@backend/routes/api/owner/settings/handler";
+export { PATCH } from "@backend/routes/api/owner/settings/handler";

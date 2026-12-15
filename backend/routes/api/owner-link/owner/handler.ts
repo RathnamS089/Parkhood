@@ -1,9 +1,9 @@
-import { handle, preflight } from "@backend/lib/owner-link/http";
+import { handle } from "@backend/lib/owner-link/http";
 import { ownerPublishSchema, ownerViewSchema } from "@shared/lib/owner-link/schemas";
 import { LinkError, ownerView, publishOwner } from "@backend/lib/owner-link/store";
 
 /**
- * Owner app (mock mode): publish this owner's spaces and the bays their own
+ * Host workspace (mock mode): publish this owner's spaces and the bays their own
  * bookings hold, and get back the drivers' bookings, reviews and messages.
  * Body: OwnerPublish (shared/lib/owner-link/types.ts). Returns OwnerView.
  */
@@ -17,5 +17,3 @@ export const GET = (req: Request) => {
     return ownerView(parsed.data.owner_id);
   });
 };
-
-export const OPTIONS = preflight;

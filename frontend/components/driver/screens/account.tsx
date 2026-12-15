@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useTheme } from "next-themes";
 import { AnimatePresence, motion } from "framer-motion";
-import { Bell, BellOff, Bookmark, Car, ChevronRight, CircleHelp, Gift, LogOut, Mail, Monitor, Moon, RotateCcw, Settings, Sun, User, ShieldCheck } from "lucide-react";
+import { Bell, BellOff, Bookmark, Car, ChevronRight, CircleHelp, Gift, Home, LogOut, Mail, Monitor, Moon, RotateCcw, Settings, Sun, User, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -128,6 +128,14 @@ export function ProfileScreen() {
           <Button size="sm" variant="outline" onClick={() => setEdit(true)}>Edit</Button>
         </Card>
         {isMockMode && <div className="flex items-center gap-2 px-1 text-xs text-muted-foreground"><MockBadge>Mock account</MockBadge>Stored in this browser only.</div>}
+        <Link href="/host" className="flex items-center gap-3 rounded-2xl border border-border bg-card p-4 transition-colors hover:bg-muted/50">
+          <span className="grid size-10 shrink-0 place-items-center rounded-full bg-accent text-accent-foreground"><Home className="size-5" /></span>
+          <span className="min-w-0 flex-1">
+            <span className="block font-semibold">Switch to hosting</span>
+            <span className="block text-sm text-muted-foreground">Rent out your parking, answer requests, see earnings</span>
+          </span>
+          <ChevronRight className="size-4 text-muted-foreground" />
+        </Link>
         <Card className="divide-y divide-border">
           {links.map(({ href, label, Icon }) => (
             <Link key={href} href={href} className="flex items-center gap-3 p-4 hover:bg-muted/50"><Icon className="size-5 text-muted-foreground" /><span className="flex-1 font-medium">{label}</span><ChevronRight className="size-4 text-muted-foreground" /></Link>

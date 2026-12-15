@@ -27,7 +27,7 @@ A booked, specific bay in a private home or building, not a street spot or a pub
 - Core loop: search a destination → compare spaces by walking distance → check the space and whether your vehicle fits → pick hours on a timeline → pay → get the address and entry steps → check in at the gate → extend if needed → check out → review.
 - Waiting queue: a driver can queue for a booked slot; if the booked driver doesn't check in within 10 minutes of the start, the booking is cancelled (no refund) and the slot is offered to the first in the queue for 5 minutes.
 - Indian context: prices in rupees, Bengaluru place names, Indian plates (state + RTO codes, BH series), cars and two-wheelers.
-- Two apps in this repo: the driver web app (frontend/, with its server code in backend/ and shared/) and the ParkFee Owner workspace (apps/parkfee-owner).
+- One web app in this repo (frontend/, with its server code in backend/ and shared/): driving, Host mode at /host and the admin space share one account and login, switched with the Driver / Host control.
 
 ## Capabilities and Constraints
 

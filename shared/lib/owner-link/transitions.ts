@@ -74,7 +74,7 @@ export function applyOwnerAction(b: ActionTarget, action: OwnerAction, at: strin
   return true;
 }
 
-/** The owner app tracks payment as unpaid, paid, refund_pending or refunded. */
+/** The host workspace tracks payment as unpaid, paid, refund_pending or refunded. */
 export function ownerPaymentStatus(p: PaymentStatus): "unpaid" | "paid" | "refund_pending" | "refunded" {
   if (p === "captured") return "paid";
   if (p === "refund_pending") return "refund_pending";
@@ -82,7 +82,7 @@ export function ownerPaymentStatus(p: PaymentStatus): "unpaid" | "paid" | "refun
   return "unpaid";
 }
 
-/** Owner app vehicle names. */
+/** Host workspace vehicle names. */
 export const OWNER_VEHICLE: Record<string, string> = {
   two_wheeler: "Motorcycle", hatchback: "Hatchback", sedan: "Sedan", suv: "SUV", other: "SUV",
 };

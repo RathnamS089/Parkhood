@@ -30,7 +30,7 @@ export default async function LandingPage() {
   // Signed-in drivers get the app's home screen at "/"; visitors get the landing page.
   const session = APP_MODE === "shared" ? await getSession() : (await cookies()).has(MOCK_SESSION_COOKIE) ? { mock: true } : null;
   if (session) return <DriverRoot><HomeScreen /></DriverRoot>;
-  const host = "/register?next=/host/start";
+  const host = "/register?next=/host";
 
   return (
     <div className="pf-app flex min-h-dvh flex-col">

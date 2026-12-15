@@ -14,7 +14,7 @@ import { VEHICLE_LABEL } from "@shared/driver/lib/labels";
 import { formatINR } from "@/driver/lib/money";
 import { bookingActions, checkInOpensAt } from "@/driver/lib/rules";
 import { fmtDateTime, fmtLongDay, fmtTime, formatMinutes, serverNow } from "@shared/driver/lib/time";
-import { bookingService, errorMessage, isOwnerAppSpace, mockBooking, paymentService } from "@/driver/services";
+import { bookingService, errorMessage, isHostedSpace, mockBooking, paymentService } from "@/driver/services";
 import type { Booking } from "@shared/driver/types";
 import { CancelSheet, ContactOwnerSheet, PaymentBadge, ReportIssueSheet, StatusBadge, directionsUrl } from "../booking-bits";
 import { MockPaymentSheet } from "../payment-sheet";
@@ -144,9 +144,9 @@ export function BookingDetailsScreen({ id }: { id: string }) {
             ) : (
               "You'll pay once they accept. Requests not answered before your arrival time expire."
             )}
-            {/* Owner-app spaces wait for the real owner app; the demo spaces have no owner, so mock mode can pretend. */}
-            {isMockMode && (isOwnerAppSpace(b.parking.id)
-              ? <p className="mt-2 text-muted-foreground">{b.owner.first_name} sees this request in the owner app.</p>
+            {/* Hosted spaces wait for their host; the demo spaces have no owner, so mock mode can pretend. */}
+            {isMockMode && (isHostedSpace(b.parking.id)
+              ? <p className="mt-2 text-muted-foreground">{b.owner.first_name} sees this request in Host mode.</p>
               : (
                 <div className="mt-3 flex flex-wrap gap-2">
                   <Button size="sm" variant="outline" loading={busy} onClick={() => simulate(true)}>Simulate owner accepting (mock)</Button>

@@ -15,7 +15,7 @@ import { requireUserId } from "./mock/session";
 import { latency, load, mutate, suspensionOf, sweep } from "./mock/store";
 
 /**
- * Spaces drivers can see: the demo listings plus live spaces from the owner app.
+ * Spaces drivers can see: the demo listings plus live spaces from the host workspace.
  * A host suspended from the admin space has their spaces taken out of search.
  */
 const visibleListings = () => {

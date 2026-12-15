@@ -1,4 +1,4 @@
-import { ownerContext, ownerError, ownerFail, ownerOk, ownerPreflight } from "@backend/lib/owner/http";
+import { ownerContext, ownerError, ownerFail, ownerOk } from "@backend/lib/owner/http";
 import { profileSchema, updateOwnerProfile } from "@backend/lib/owner/workspace";
 
 /** The owner's details. `submit: true` finishes onboarding (name, phone, property and the permission confirmation). Returns the Owner. */
@@ -13,4 +13,3 @@ export async function PATCH(req: Request) {
     return ownerError(req, e, "profile");
   }
 }
-export const OPTIONS = ownerPreflight;

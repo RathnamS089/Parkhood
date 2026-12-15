@@ -1,13 +1,12 @@
-import { ownerCaller, ownerFail, ownerOk, ownerPreflight } from "@backend/lib/owner/http";
+import { ownerCaller, ownerFail, ownerOk } from "@backend/lib/owner/http";
 import { rateLimit } from "@backend/lib/rate-limit";
 
 /**
- * Who is signed in to the owner app, and whether they may host. The owner app
- * asks this after every sign-in (email, Google through Firebase, or a session
- * it already had) instead of trusting anything stored in the browser.
+ * Who is signed in, and whether they host. Host mode (/host) asks this on
+ * every load instead of trusting anything stored in the browser.
  *   GET  -> { user, roles, host, verification, suspended }
  *   POST -> turns on hosting for this account (the host role and a hosts row),
- *           the same as "Become a host" in the driver app; returns the GET body.
+ *           the "Start hosting" step of /host; returns the GET body.
  * Bare JSON, like the rest of /api/owner.
  */
 
@@ -63,5 +62,3 @@ export async function POST(req: Request) {
   const again = await describe(req);
   return again.ok ? ownerOk(req, again.body) : again.response;
 }
-
-export const OPTIONS = ownerPreflight;

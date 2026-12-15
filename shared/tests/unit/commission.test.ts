@@ -1,6 +1,6 @@
 /**
  * One commission everywhere: the shared constant, the owner link, the admin
- * space, the owner app's own copy and the database default all agree.
+ * space, the host workspace and the database default all agree.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -9,6 +9,7 @@ import { COMMISSION_BPS as ADMIN_BPS } from "@shared/admin/lib";
 import { COMMISSION_BPS, hostPayout, hostTakeHome } from "@shared/lib/commission";
 import { hostTakeHome as listingTakeHome } from "@shared/lib/listing";
 import { ownerPayout } from "@shared/lib/owner-link/transitions";
+import { COMMISSION_BPS as HOST_BPS, commissionOf, takeHome } from "@shared/owner/domain";
 
 const root = resolve(__dirname, "../../..");
 
@@ -21,11 +22,11 @@ describe("commission", () => {
     expect(listingTakeHome(16000)).toEqual(hostTakeHome(16000));
   });
 
-  it("is the same in the owner link, the admin space, the owner app and the database", () => {
+  it("is the same in the owner link, the admin space, the host workspace and the database", () => {
     expect(ownerPayout(16000)).toBe(hostPayout(16000));
     expect(ADMIN_BPS).toBe(COMMISSION_BPS);
-    const ownerApp = readFileSync(join(root, "apps/parkfee-owner/lib/owner/domain.ts"), "utf8");
-    expect(Number(/export const COMMISSION_BPS = (\d+);/.exec(ownerApp)?.[1])).toBe(COMMISSION_BPS);
+    expect(HOST_BPS).toBe(COMMISSION_BPS);
+    expect({ commission: commissionOf(16000), payout: takeHome(16000) }).toEqual(hostTakeHome(16000));
     const migrations = join(root, "backend/supabase/migrations");
     const sql = readdirSync(migrations).filter((f) => f.endsWith(".sql")).map((f) => readFileSync(join(migrations, f), "utf8")).join("\n");
     expect(sql).toContain(`('commission_bps', '${COMMISSION_BPS}'`);

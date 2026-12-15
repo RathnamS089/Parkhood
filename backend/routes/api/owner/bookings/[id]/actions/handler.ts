@@ -2,7 +2,7 @@ import { z } from "zod";
 import { checkInCredentialMatches } from "@backend/lib/bookings/access-codes";
 import { serverEnv } from "@backend/lib/env.server";
 import { answerRequest, cancelBooking, checkInBooking, departBooking, ownerBookings } from "@backend/lib/owner/flow";
-import { ownerContext, ownerError, ownerFail, ownerOk, ownerPreflight } from "@backend/lib/owner/http";
+import { ownerContext, ownerError, ownerFail, ownerOk } from "@backend/lib/owner/http";
 import { limitReached, rateLimit } from "@backend/lib/rate-limit";
 
 const credential = z.discriminatedUnion("method", [
@@ -22,7 +22,7 @@ const WRONG_CODES = 5;
 
 /**
  * The owner acts on a booking on one of their spaces. Returns the booking as
- * the owner app shows it.
+ * the host workspace shows it.
  *   approve / reject   answer a paid request; reject refunds the driver in full
  *   check_in           the driver is here: needs the code or QR from their booking
  *   depart             the car has left (any overstay goes on the driver's bill)
@@ -74,4 +74,3 @@ export async function POST(req: Request, rc: RouteContext<"/api/owner/bookings/[
     return ownerError(req, e, action);
   }
 }
-export const OPTIONS = ownerPreflight;

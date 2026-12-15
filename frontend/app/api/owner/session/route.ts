@@ -1,1 +1,1 @@
-export { GET, POST, OPTIONS } from "@backend/routes/api/owner/session/handler";
+export { GET, POST } from "@backend/routes/api/owner/session/handler";
