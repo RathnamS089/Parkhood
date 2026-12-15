@@ -1,6 +1,6 @@
 import { adminApi } from "@backend/lib/admin/auth";
 import { adminError, users } from "@backend/lib/admin/server";
-import { ok } from "@backend/lib/payments/route-helpers";
+import { ok } from "@backend/lib/server-db";
 
 /** Everyone with a profile, suspended first. Admins only. */
 export async function GET(req: Request) {

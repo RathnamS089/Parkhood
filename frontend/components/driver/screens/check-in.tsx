@@ -3,10 +3,11 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { motion } from "framer-motion";
-import { DoorOpen, KeyRound, MapPin, QrCode } from "lucide-react";
+import { Banknote, DoorOpen, KeyRound, MapPin, QrCode } from "lucide-react";
 import { toast } from "sonner";
 import { isMockMode } from "@shared/driver/config";
 import { useAsync } from "@/driver/hooks/use-async";
+import { formatINR } from "@/driver/lib/money";
 import { bookingActions, checkInOpensAt } from "@/driver/lib/rules";
 import { fmtDateTime, fmtTime, serverNow } from "@shared/driver/lib/time";
 import { bookingService, errorMessage } from "@/driver/services";
@@ -23,12 +24,13 @@ export function CheckInScreen({ id }: { id: string }) {
   if (b.status === "active") { router.replace(`/bookings/${id}/active`); return null; }
   const act = bookingActions(b, serverNow());
   const method = b.access?.check_in_method ?? "self";
+  const arrivedNote = `${b.owner.first_name} has been told you've arrived. Pay them ${formatINR(b.cash.amount_paise)} in cash.`;
 
   async function checkIn() {
     setBusy(true);
     try {
       await bookingService.checkIn(id, { method });
-      toast.success("Checked in. Enjoy your stay!");
+      toast.success("Checked in. Enjoy your stay!", { description: arrivedNote });
       router.replace(`/bookings/${id}/active`);
     } catch (e) {
       toast.error(errorMessage(e));
@@ -61,11 +63,20 @@ export function CheckInScreen({ id }: { id: string }) {
           {method === "self" && (
             <>
               <DoorOpen className="mx-auto size-8 text-accent-text" />
-              <div><p className="font-semibold">Self check-in</p><p className="text-sm text-muted-foreground">No one needs to meet you. Follow the steps, park, then tap Check in.</p></div>
+              <div><p className="font-semibold">Self check-in</p><p className="text-sm text-muted-foreground">Follow the steps, park, then tap Check in. {b.owner.first_name} is told you've arrived and comes to collect the cash.</p></div>
             </>
           )}
           {isMockMode && <MockBadge className="mx-auto">Mock code · not a real gate pass</MockBadge>}
         </Card>
+        {b.cash.status === "due" && (
+          <Card className="flex items-start gap-3 border-accent/40 bg-accent-soft p-4" data-testid="check-in-cash">
+            <Banknote className="mt-0.5 size-6 shrink-0 text-accent-text" />
+            <div className="text-sm">
+              <p className="text-base font-semibold">Pay {b.owner.first_name} {formatINR(b.cash.amount_paise)} in cash</p>
+              <p className="text-muted-foreground">When you check in, {b.owner.first_name} gets a notification that you've arrived and collects the cash. Nothing is paid in the app.</p>
+            </div>
+          </Card>
+        )}
         {b.access && (
           <Card className="space-y-2 p-4 text-sm">
             <p className="flex items-start gap-2"><MapPin className="mt-0.5 size-4 shrink-0 text-accent-text" />{b.access.address}</p>

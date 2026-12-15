@@ -13,7 +13,7 @@ const COLOR: Record<SlotView, string> = {
   held: "bg-[var(--slot-held)] cursor-not-allowed",
   selected: "bg-[var(--slot-selected)]",
 };
-const LABEL: Record<SlotView, string> = { available: "Available", unavailable: "Unavailable", booked: "Already booked", held: "On hold, someone is paying", selected: "Selected" };
+const LABEL: Record<SlotView, string> = { available: "Available", unavailable: "Unavailable", booked: "Already booked", held: "On hold, someone is booking", selected: "Selected" };
 const LEGEND: Partial<Record<SlotView, string>> = { held: "On hold" };
 
 /** With `slots`, lists only the states that appear in them; `live` adds "On hold" (the rush line). */

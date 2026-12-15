@@ -12,30 +12,17 @@ export function parkingFee(hourlyPaise: number, minutes: number, slotMinutes = R
   return Math.round((hourlyPaise * blocks * slotMinutes) / 60);
 }
 
-export function platformFee(parkingFeePaise: number) {
-  if (parkingFeePaise <= 0) return 0;
-  return Math.max(RULES.platformFeeMinPaise, Math.round((parkingFeePaise * RULES.platformFeeBps) / 10_000));
-}
-
-/** GST applies to ParkFee's platform fee, not the owner's parking charge. */
-export function taxOn(platformFeePaise: number) {
-  return Math.round((platformFeePaise * RULES.gstBps) / 10_000);
-}
-
+/** The price of a stay: the owner's parking charges and nothing else (paid to the owner in cash on arrival). */
 export function buildQuote(args: { parkingId: string; hourlyPaise: number; startsAt: string; endsAt: string; source: Quote["source"] }): Quote {
   const minutes = Math.round((Date.parse(args.endsAt) - Date.parse(args.startsAt)) / 60_000);
   const fee = parkingFee(args.hourlyPaise, minutes);
-  const pf = platformFee(fee);
-  const tax = taxOn(pf);
   const hours = minutes / 60;
   const lines: PriceLine[] = [
     { label: `${formatINR(args.hourlyPaise)} × ${Number.isInteger(hours) ? hours : hours.toFixed(1)} h`, paise: fee },
-    { label: "Platform fee", paise: pf },
-    { label: "GST (18% on platform fee)", paise: tax },
   ];
   return {
     parking_id: args.parkingId, starts_at: args.startsAt, ends_at: args.endsAt, minutes,
-    parking_fee_paise: fee, platform_fee_paise: pf, tax_paise: tax, total_paise: fee + pf + tax, lines, source: args.source,
+    parking_fee_paise: fee, total_paise: fee, lines, source: args.source,
   };
 }
 

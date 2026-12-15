@@ -92,7 +92,7 @@ export const mockAuth: AuthService = {
     mutate((s) => {
       s.accounts.push({ user, password });
       s.sessionUserId = user.id;
-      s.notifications.push({ id: uuid(), user_id: user.id, kind: "system", title: "Welcome to ParkFee", body: "Mock mode: bookings and payments here are simulated.", href: null, read_at: null, created_at: user.created_at });
+      s.notifications.push({ id: uuid(), user_id: user.id, kind: "system", title: "Welcome to ParkFee", body: "Mock mode: bookings here are simulated. You pay owners in cash when you arrive.", href: null, read_at: null, created_at: user.created_at });
     });
     setMockCookie(true);
     const session = mockSession(user);

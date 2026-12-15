@@ -1,6 +1,7 @@
 /**
  * The admin space's mock adapter over the demo store: the role check, listing
- * review, dispute refunds that reach the driver, and suspensions that stop a
+ * review, disputes (including a host's "cash not received" report) whose
+ * outcome reaches the driver, the cash picture, and suspensions that stop a
  * sign-in and hide a host's spaces. Time is pinned with fake Date.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -9,13 +10,12 @@ import { authService, notificationService, parkingService, resetMockStore } from
 import { MOCK_LISTINGS } from "@shared/mock/fixtures";
 
 const T0 = Date.parse("2027-01-11T10:05:00+05:30");
-const PAYMENTS_STATUS = { provider: "mock", mode: "mock", key_hint: null, flow: "mock", webhook_secret_set: false, cron_secret_set: false, payouts: "manual", problem: null };
 
 beforeEach(async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(T0);
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
-    const data = url.includes("payments-status") ? PAYMENTS_STATUS : url.includes("/api/rush/overview") ? { lines: [] } : null;
+    const data = url.includes("/api/rush/overview") ? { lines: [] } : null;
     return new Response(JSON.stringify({ data }), { status: data ? 200 : 404, headers: { "Content-Type": "application/json" } });
   }));
   resetMockStore();
@@ -34,11 +34,13 @@ describe("admin role", () => {
     await authService.signOut();
     await expect(mockAdmin.users()).rejects.toMatchObject({ code: "unauthenticated" });
   });
-  it("starts with a labelled demo queue and the gateway status", async () => {
+  it("starts with a labelled demo queue and the cash picture, with no payment gateway", async () => {
     const o = await mockAdmin.overview();
     expect(o.pending_listings).toBe(5);
     expect(o.open_disputes).toBe(3);
-    expect(o.razorpay.provider).toBe("mock");
+    expect(o).not.toHaveProperty("razorpay");
+    expect(o.money.received_paise).toBeGreaterThan(0);
+    expect(o.money.not_received_paise).toBeGreaterThan(0);
     expect(o.live.parked).toBeGreaterThan(0);
   });
 });
@@ -57,32 +59,35 @@ describe("listing approval", () => {
   });
 });
 
-describe("disputes and refunds", () => {
-  it("refunds the demo driver's dispute and tells them", async () => {
+describe("disputes", () => {
+  it("resolves the demo driver's dispute with a note and tells them; no refunds", async () => {
     const d = (await mockAdmin.disputes("open")).find((x) => x.booking.reference === "PF-DEMO11")!;
     expect(d).toBeTruthy();
-    await expect(mockAdmin.actOnDispute(d.id, { action: "refund", amount_paise: d.booking.refundable_paise + 100, note: "Sorry about that." })).rejects.toMatchObject({ code: "validation" });
-    await expect(mockAdmin.actOnDispute(d.id, { action: "refund", amount_paise: 5_000, note: "" })).rejects.toMatchObject({ code: "validation" });
-    const done = await mockAdmin.actOnDispute(d.id, { action: "refund", amount_paise: 5_000, note: "Sorry about the blocked bay." });
-    expect(done).toMatchObject({ status: "resolved", refund_paise: 5_000 });
-    const b = await mockAdmin.findBooking("pf-demo11");
-    expect(b).toMatchObject({ refunded_paise: 5_000 });
-    expect(b!.payment?.status).toBe("partially_refunded");
+    expect(d).not.toHaveProperty("refund_paise");
+    await expect(mockAdmin.actOnDispute(d.id, { action: "resolve", note: "" })).rejects.toMatchObject({ code: "validation" });
+    expect(await mockAdmin.actOnDispute(d.id, { action: "investigate" })).toMatchObject({ status: "investigating" });
+    const done = await mockAdmin.actOnDispute(d.id, { action: "resolve", note: "The host has been told to keep the bay clear." });
+    expect(done).toMatchObject({ status: "resolved", resolution: "The host has been told to keep the bay clear." });
     await expect(mockAdmin.actOnDispute(d.id, { action: "reject", note: "Too late now." })).rejects.toMatchObject({ code: "conflict" });
+    const b = await mockAdmin.findBooking("pf-demo11");
+    expect(b).not.toHaveProperty("payment");
+    expect(b!.cash).toMatchObject({ amount_paise: expect.any(Number) });
 
     await authService.signOut();
     await authService.signIn("driver@parkfee.dev", "ParkFee2026");
     const notes = await notificationService.list();
-    expect(notes.some((n) => n.title === "Refund from ParkFee support")).toBe(true);
+    expect(notes.some((n) => n.title === "We looked into your report")).toBe(true);
   });
-  it("refunds a seeded booking by hand, up to what is left", async () => {
-    const [, d2] = await mockAdmin.disputes("open");
-    const b = d2.booking;
-    const r = await mockAdmin.manualRefund(b.id, b.refundable_paise, "Goodwill refund, double debit.");
-    expect(r).toMatchObject({ refund_paise: b.refundable_paise, sent_via: "mock" });
-    await expect(mockAdmin.manualRefund(b.id, 100, "One more rupee please.")).rejects.toMatchObject({ code: "validation" });
+
+  it("shows a host's 'cash not received' report with the booking's cash", async () => {
+    const d = (await mockAdmin.disputes("open")).find((x) => x.category === "Cash not received")!;
+    expect(d).toBeTruthy();
+    expect(d.booking.cash.status).toBe("not_received");
+    expect(d.raised_by).toMatch(/\(host\)$/);
     const money = await mockAdmin.money(30);
-    expect(money.totals.refunds_paise).toBeGreaterThanOrEqual(b.refundable_paise);
+    expect(money.totals.not_received_paise).toBeGreaterThanOrEqual(d.booking.cash.amount_paise);
+    expect(money.cash.some((c) => c.reference === d.booking.reference && c.status === "not_received")).toBe(true);
+    expect((await mockAdmin.actOnDispute(d.id, { action: "reject", note: "The driver showed a UPI receipt." })).status).toBe("rejected");
   });
 });
 
@@ -99,14 +104,14 @@ describe("suspension", () => {
     await authService.signOut();
     await expect(authService.signIn("driver@parkfee.dev", "ParkFee2026")).resolves.toBeTruthy();
   });
-  it("takes a suspended host's spaces out of search and holds their payout", async () => {
+  it("takes a suspended host's spaces out of search and flags them on the cash page", async () => {
     const listing = MOCK_LISTINGS[0];
     await mockAdmin.setSuspended(listing.owner.id, true, "Space reported as a public lane.");
     await expect(parkingService.get(listing.id)).rejects.toMatchObject({ code: "not_found" });
     const near = await parkingService.nearby(listing.approx, 50);
     expect(near.some((p) => p.id === listing.id)).toBe(false);
     const host = (await mockAdmin.money(90)).hosts.find((h) => h.host_id === listing.owner.id);
-    if (host && host.due_paise > 0) expect(host.status).toBe("on_hold");
+    if (host) expect(host.suspended).toBe(true);
     await mockAdmin.setSuspended(listing.owner.id, false);
     await expect(parkingService.get(listing.id)).resolves.toBeTruthy();
   });

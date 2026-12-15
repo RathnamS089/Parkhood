@@ -2,7 +2,7 @@ import { z } from "zod";
 import { parseJson } from "@backend/lib/api";
 import { quoteBooking } from "@backend/lib/bookings/flow";
 import { bookingErrorResponse, quoteContext } from "@backend/lib/bookings/http";
-import { ok } from "@backend/lib/payments/route-helpers";
+import { ok } from "@backend/lib/server-db";
 
 const schema = z.object({
   parking_id: z.uuid(),

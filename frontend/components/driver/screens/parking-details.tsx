@@ -221,7 +221,7 @@ export function ParkingDetailsScreen({ id }: { id: string }) {
                 </p>
               )}
               <Button asChild block size="lg"><Link href={cta.href}>{cta.label}</Link></Button>
-              <p className="text-center text-[13px] text-muted-foreground">You won&rsquo;t be charged yet. Platform fee and GST are added at checkout.</p>
+              <p className="text-center text-[13px] text-muted-foreground">Nothing to pay now. You pay the owner this amount in cash when you arrive, with no fees on top.</p>
             </div>
           </aside>
         </div>

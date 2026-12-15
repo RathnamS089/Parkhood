@@ -35,7 +35,7 @@ hosting) only need the sign-in.
 
 | Route | What |
 |---|---|
-| `GET /workspace` | Owner, spaces, bookings, ledger entries, notifications and payout summary in one call. Expires lapsed requests first. |
+| `GET /workspace` | Owner, spaces, bookings, the cash ledger and notifications in one call. Expires lapsed requests first. |
 | `PATCH /profile` | Name, phone, bio, property note, permission; `submit: true` finishes onboarding. |
 | `PATCH /settings` | Theme, default hourly price and weekly hours for new spaces, automatic approval, vacation mode, email and push choices. |
 | `POST /support` | A support ticket, optionally about one of the owner's bookings. |
@@ -43,15 +43,15 @@ hosting) only need the sign-in.
 | `POST /parking/:id/status` | `live` (approved spaces only), `paused`, `archived` (not with upcoming bookings). |
 | `PUT /parking/:id/availability` | Weekly hours, blocked time, gap between bookings, notice. |
 | `POST /parking/assistant` | Title, description, visible facilities, obstacles and missing photos from the uploaded photos. 20 a day. |
-| `POST /bookings/:id/actions` | `approve`, `reject`, `check_in` (with the driver's code or QR), `depart`, `cancel`. Extensions answer 409: drivers extend by paying. |
-| `GET /bookings`, `GET /transactions`, `GET /payouts`, `POST /payouts/requests` | As before ([owner-answer-and-payouts.md](owner-answer-and-payouts.md)). |
+| `POST /bookings/:id/actions` | `approve`, `reject`, `check_in` (with the driver's code or QR), `cash_received`, `cash_not_received`, `depart`, `cancel`. Extensions answer 409: drivers extend on their own when the time is free. |
+| `GET /bookings`, `GET /transactions` | The owner's bookings (with `cash`) and the cash ledger ([cash-payments.md](cash-payments.md)). |
 | `POST /notifications/read` | One (`{ id }`) or all. |
 | `GET /notifications/push-key`, `POST`/`DELETE /notifications/subscriptions` | Web push subscriptions (stored in `device_subscriptions`). |
 
 Spaces, profile, settings and notifications go through a Supabase client acting
 as the owner, so RLS and the listing guards apply: owners only touch their own
 rows, can't verify a space, and can't take away time or bays a driver booked
-(the database refuses with a sentence Host mode shows). Bookings and money
+(the database refuses with a sentence Host mode shows). Bookings and cash
 use the service role, scoped to the owner.
 
 ## How the form maps
@@ -97,16 +97,16 @@ that booking, then `owner_booking_check_in` applies the same window as the
 driver's own check-in (30 minutes before the start to 10 minutes after). Five
 wrong codes lock a booking for 15 minutes (per server instance). A booking can
 only be checked in once, so a code can't be used twice. The driver can still
-tap "Gate opened · Check in" themselves.
+tap "Gate opened · Check in" themselves. Either way the owner gets "Driver
+arrived: collect ₹X cash" and Host mode shows **Cash received** and **Not
+received** on the booking and in the dashboard's Collect cash list
+(`owner_booking_cash`, [cash-payments.md](cash-payments.md)).
 
 ## Owner cancels
 
-`booking_cancel_by_host`: a confirmed booking that hasn't ended is cancelled,
-the driver gets back everything they paid (fees included, sent to Razorpay
-straight away, or by `/api/cron/payments` if Razorpay can't be reached), the
-owner's earning is reversed, and the driver is told. A request the owner
-hasn't answered is declined. A booking the driver is paying for right now
-can't be cancelled.
+`booking_cancel_by_host`: a confirmed booking that hasn't ended is cancelled
+and the driver is told (nothing was paid, so nothing is refunded). A request
+the owner hasn't answered is declined.
 
 ## Limits
 
@@ -115,13 +115,15 @@ can't be cancelled.
   Supabase Realtime on `notifications`.
 - Owner profiles have no admin review screen: the profile shows "in review"
   once sent, and ParkFee approves each space (that's what lets it go live).
-- Overstay charges are recorded at check-out but not collected (as for the
-  driver's own check-out).
+- Overstay is recorded at check-out and added to the cash the owner collects;
+  the app can't make the driver pay it (a "not received" report goes to
+  ParkFee support).
 
 ## Tests
 
 - `backend/tests/db/owner-workspace.test.ts`: check-in with the code, the
-  window, departure, owner cancel with a full refund, permissions, and the
+  window, the arrival notification, cash received / not received, departure,
+  owner cancel, permissions, and the
   weekly hours Host mode writes, on a real Postgres.
 - `backend/tests/unit/owner/listing-map.test.ts`, `access-codes.test.ts`,
   `workspace.test.ts`: form mapping both ways, the database limits as

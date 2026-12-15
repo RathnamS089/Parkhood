@@ -25,9 +25,7 @@ import {
 import { load as loadDriverMock } from "@/driver/services/mock/store";
 import { getBrowserClient } from "@/lib/supabase/client";
 import { createOwner, demoWorkspace, emptyWorkspace } from "./mock/demo";
-import {
-  expireMockRequests, getBooking, getListing, markMockPayoutSent, requestMockPayout, transitionMockBooking, type BookingActionInput,
-} from "./mock/engine";
+import { expireMockRequests, getBooking, getListing, transitionMockBooking, type BookingActionInput } from "./mock/engine";
 import { LinkOff, exchange, linkAbsent, linkAction, linkVersion, markOffline, mergeView } from "./link";
 
 export const isMock = isMockMode;
@@ -103,9 +101,28 @@ function workspace(id = mockAccount().id): Workspace {
     }
   }
   if (expireMockRequests(state, now)) changed = true;
-  const ledger = JSON.stringify([state.entries, state.payout]);
-  if (JSON.stringify([refreshLedger(state, now).entries, state.payout]) !== ledger) changed = true;
+  // Workspaces saved before cash on arrival: bookings get a cash field, payouts go.
+  if (migrateToCash(state)) changed = true;
+  const ledger = JSON.stringify(state.entries);
+  if (JSON.stringify(refreshLedger(state).entries) !== ledger) changed = true;
   return changed ? persist(state) : state;
+}
+
+function migrateToCash(state: Workspace) {
+  const old = state as Workspace & { payout?: unknown };
+  let changed = "payout" in old;
+  delete old.payout;
+  for (const booking of state.bookings as (Workspace["bookings"][number] & { paymentStatus?: string; refundPaise?: number })[]) {
+    if (booking.cash) continue;
+    const owed = ["confirmed", "active", "completed", "disputed", "pending_approval"].includes(booking.status);
+    booking.cash = { amountPaise: booking.parkingFeePaise ?? booking.expectedPaise, status: !owed ? "none" : booking.status === "completed" ? "received" : "due", receivedAt: booking.status === "completed" ? booking.endsAt : null, reportedAt: null };
+    booking.expectedPaise = booking.cash.amountPaise;
+    if ((booking.status as string) === "payment_pending") booking.status = "expired";
+    delete booking.paymentStatus;
+    delete booking.refundPaise;
+    changed = true;
+  }
+  return changed;
 }
 
 /* --------------------------------- account -------------------------------- */
@@ -248,7 +265,7 @@ export const availabilityService = {
   },
 };
 
-/* ------------------------------ bookings, money ------------------------------ */
+/* ------------------------------ bookings, cash ------------------------------ */
 
 export const bookingService = {
   async action(id: string, action: BookingAction, input: BookingActionInput = {}) {
@@ -265,22 +282,6 @@ export const bookingService = {
     const booking = transitionMockBooking(state, id, action, input);
     persist(state);
     return booking;
-  },
-};
-
-export const payoutService = {
-  async request() {
-    if (!isMock) return api<void>("/payouts/requests", {});
-    const state = workspace();
-    requestMockPayout(state);
-    persist(state);
-  },
-  /** Demo only: mark a requested payout as sent. */
-  async markSent(id: string) {
-    if (!isMock) throw new Error("ParkFee marks payouts as sent once the bank transfer has gone.");
-    const state = workspace();
-    markMockPayoutSent(state, id);
-    persist(state);
   },
 };
 

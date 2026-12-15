@@ -14,8 +14,7 @@ import { buildQuote, formatINR } from "@/driver/lib/money";
 import { firstBlocked, mergeLive, selectionFromTimes, selectionTimes, tapSlot, type Selection } from "@/driver/lib/slots";
 import { addDays, fmtTime, formatMinutes, fromIST, istParts, relativeDay } from "@shared/driver/lib/time";
 import { tripFromParams, tripToParams } from "@/driver/lib/trip";
-import { availabilityService, bookingService, errorMessage, parkingService, vehicleService, waitlistService } from "@/driver/services";
-import { rushDetails } from "@/driver/services/rush";
+import { availabilityService, errorMessage, parkingService, vehicleService, waitlistService } from "@/driver/services";
 import type { Quote } from "@shared/driver/types";
 import { cn } from "@/lib/utils";
 import { AppHeader } from "../shell";
@@ -43,7 +42,6 @@ export function AvailabilityScreen({ id }: { id: string }) {
   const [view, setView] = useState<View>("calendar");
   const [queue, setQueue] = useState<Selection | null>(null);
   const [joining, setJoining] = useState(false);
-  const [holding, setHolding] = useState(false);
   const [firstPosition, setFirstPosition] = useState<number | null>(null);
   const terms = sp.get("terms");
 
@@ -150,27 +148,19 @@ export function AvailabilityScreen({ id }: { id: string }) {
     if (r.selection) { setSel(r.selection); setHint(null); } else setHint(r.error);
   }
 
-  async function next() {
+  function next() {
     if (!times) return;
     // Booking details (licence, ID, fit, owner's terms) come first; they return here with the time kept.
     if (!terms) {
       const back = `/parking/${id}/book?${bookParams()}`;
       return router.push(session ? back : `/login?next=${encodeURIComponent(back)}`);
     }
-    if (!p?.instant_book || !vehicle.id) return router.push(`/checkout?${bookParams({ parking: id, terms })}`);
-    // Like a cinema seat: the time is held for you (others see it as "on hold") while you pay.
-    setHolding(true);
-    try {
-      const key = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
-      const b = await bookingService.create({ parking_id: id, vehicle_id: vehicle.id, starts_at: times.starts_at, ends_at: times.ends_at, terms_version: terms, rush_ticket_id: rush.ticket?.id ?? null }, key);
-      router.push(`/checkout?booking=${b.id}`);
-    } catch (e) {
-      const d = rushDetails(e);
-      if (d.code === "taken" || (e as { code?: string }).code === "conflict") { setSel(null); setHint(errorMessage(e)); }
-      else if (d.code === "queue") { toast(errorMessage(e)); rush.rejoin(); }
-      else toast.error(errorMessage(e));
-      setHolding(false);
-    }
+    // Nothing is paid in the app, so checkout is a review: the booking is made
+    // when the driver confirms there. In a rush the driver's turn in the line
+    // goes with them, and the server claims the time at that moment.
+    const extra: Record<string, string> = { parking: id, terms };
+    if (rush.on && rush.ticket?.id) extra.rush = rush.ticket.id;
+    router.push(`/checkout?${bookParams(extra)}`);
   }
 
   const openStarts = slots.filter((s) => s.state === "available");
@@ -249,7 +239,7 @@ export function AvailabilityScreen({ id }: { id: string }) {
             </p>
           ) : <VehicleChips vehicles={vehicles.data} value={vehicle.id} type={vehicle.type} onChange={setVehicle} />}
           {!vehicleOk && p && <p className="text-sm text-destructive">This space takes {p.vehicle_types.map((t) => VEHICLE_LABEL[t]).join(", ")} only.</p>}
-          {session && vehicles.data?.length === 0 && <p className="text-sm text-muted-foreground">You'll add your vehicle before paying. <Link className="text-accent-text underline" href="/vehicles/new">Add now</Link></p>}
+          {session && vehicles.data?.length === 0 && <p className="text-sm text-muted-foreground">You'll add your vehicle before booking. <Link className="text-accent-text underline" href="/vehicles/new">Add now</Link></p>}
         </section>
 
         {shown && (
@@ -271,7 +261,7 @@ export function AvailabilityScreen({ id }: { id: string }) {
             </>
           ) : <p className="text-sm text-muted-foreground">{waiting ? "You're in line. Your turn starts on its own." : "Tap a start and end on the timeline"}</p>}
         </div>
-        <Button size="lg" loading={holding} disabled={!times || tooShort || tooLong || !vehicleOk || !!quoteErr || waiting || turnOver} onClick={() => void next()}>{terms ? "Continue" : "Next: booking details"}</Button>
+        <Button size="lg" disabled={!times || tooShort || tooLong || !vehicleOk || !!quoteErr || waiting || turnOver} onClick={next}>{terms ? "Continue" : "Next: booking details"}</Button>
       </StickyBar>
     </div>
   );

@@ -37,7 +37,7 @@ export function AdminUsersScreen() {
 
   return (
     <>
-      <AdminHeader title="Users" subtitle="Suspending someone stops their sign-in, takes their spaces out of search and holds their payouts." />
+      <AdminHeader title="Users" subtitle="Suspending someone stops their sign-in and takes their spaces out of search." />
       <DemoNote>Accounts in this browser are real sign-ins (suspend the demo driver, then try signing in as them). Hosts and other drivers are invented.</DemoNote>
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <label className="relative min-w-[240px] flex-1 sm:max-w-sm">
@@ -117,7 +117,7 @@ function SuspendSheet({ user, onClose, onDone }: { user: AdminUser | null; onClo
   }
   return (
     <Sheet open={Boolean(user)} onOpenChange={(o) => !o && close()} title={`Suspend ${user?.name ?? ""}`}
-      description={host ? "They can't sign in, their spaces leave search and their payouts are held. Existing bookings stay." : "They can't sign in or book. Existing bookings stay."}
+      description={host ? "They can't sign in and their spaces leave search. Existing bookings stay." : "They can't sign in or book. Existing bookings stay."}
       footer={<Button block variant="danger" loading={busy} onClick={() => void submit()}>Suspend</Button>}>
       <Field label="Reason" htmlFor="suspend-reason" hint="Goes in the audit log.">
         <Textarea id="suspend-reason" rows={3} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Three no-show complaints this week; asked to verify ID." />

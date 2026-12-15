@@ -11,7 +11,7 @@ import { APP_MODE } from "@shared/driver/config";
 import { request } from "@/driver/services/http";
 import { ServiceError } from "@/driver/services/errors";
 import type {
-  AdminBooking, AdminDispute, AdminOverview, AdminUser, DisputeAction, ListingSubmission, LiveView, MoneyOverview, PaymentsStatus, RefundResult,
+  AdminBooking, AdminDispute, AdminOverview, AdminUser, DisputeAction, ListingSubmission, LiveView, MoneyOverview,
 } from "@shared/admin/types";
 
 export interface AdminService {
@@ -21,16 +21,10 @@ export interface AdminService {
   disputes(tab: "open" | "closed"): Promise<AdminDispute[]>;
   actOnDispute(id: string, action: DisputeAction): Promise<AdminDispute>;
   findBooking(reference: string): Promise<AdminBooking | null>;
-  manualRefund(bookingId: string, amountPaise: number, reason: string): Promise<RefundResult>;
   money(periodDays?: number): Promise<MoneyOverview>;
   users(): Promise<AdminUser[]>;
   setSuspended(userId: string, suspended: boolean, reason?: string): Promise<AdminUser>;
   live(): Promise<LiveView>;
-}
-
-/** Server-side status of the payment gateway (booleans and a key hint, never a secret). Same route in both modes. */
-export async function fetchPaymentsStatus(): Promise<PaymentsStatus> {
-  return local<PaymentsStatus>("/api/admin/payments-status");
 }
 
 /** GET a route of this app (not the shared backend base URL), unwrapping `{ data }`. */
@@ -59,7 +53,6 @@ export const sharedAdmin: AdminService = {
   disputes: (tab) => request<AdminDispute[]>("/admin/disputes", { query: { tab } }),
   actOnDispute: (id, action) => request<AdminDispute>(`/admin/disputes/${id}`, { method: "POST", body: action }),
   findBooking: (reference) => request<AdminBooking | null>("/admin/bookings", { query: { reference } }),
-  manualRefund: (bookingId, amount_paise, reason) => request<RefundResult>("/admin/refunds", { method: "POST", body: { booking_id: bookingId, amount_paise, reason } }),
   money: (periodDays = 30) => request<MoneyOverview>("/admin/money", { query: { days: periodDays } }),
   users: () => request<AdminUser[]>("/admin/users"),
   setSuspended: (userId, suspended, reason) => request<AdminUser>(`/admin/users/${userId}/suspension`, { method: "POST", body: { suspended, reason: reason ?? null } }),
@@ -81,6 +74,6 @@ export const adminService: AdminService = APP_MODE === "shared"
   ? sharedAdmin
   : {
       overview: lazy("overview"), submissions: lazy("submissions"), reviewSubmission: lazy("reviewSubmission"), disputes: lazy("disputes"),
-      actOnDispute: lazy("actOnDispute"), findBooking: lazy("findBooking"), manualRefund: lazy("manualRefund"), money: lazy("money"),
+      actOnDispute: lazy("actOnDispute"), findBooking: lazy("findBooking"), money: lazy("money"),
       users: lazy("users"), setSuspended: lazy("setSuspended"), live: lazy("live"),
     };

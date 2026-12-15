@@ -1,110 +1,66 @@
 /**
  * Admin space rules shared by both adapters (pure functions, integer paise).
- * Commission matches the database default (`platform_config.commission_bps`,
- * 15% of the parking fee, taken from the host side).
+ * Cash on arrival (docs/cash-payments.md): drivers pay hosts in cash, ParkFee
+ * takes no fee and pays nothing out, so "money" is a picture of the cash.
  */
-import { COMMISSION_BPS } from "@shared/lib/commission";
-import type { AdminBooking, HostPayoutRow, MoneyTotals, PaymentRow } from "./types";
+import type { AdminBooking, CashRow, CashTotals, HostCashRow } from "./types";
 
-export { COMMISSION_BPS };
-export const GST_BPS = 1800;
-/** A booking's earnings can be paid out a day after it ends. */
-export const PAYOUT_DELAY_MS = 24 * 3_600_000;
+/** The driver has arrived (or been), so the cash has changed hands or should have. */
+const ARRIVED = new Set(["active", "completed", "disputed"]);
 
-const PAID = new Set(["captured", "refunded", "partially_refunded", "refund_pending"]);
-
-/** Paid at some point (so it counts towards money, refunds included). */
-export const isPaid = (b: AdminBooking) => Boolean(b.payment && PAID.has(b.payment.status));
-
-/**
- * Split one paid booking after refunds. A refund comes out of the parking fee
- * first, then the platform fee (and its GST); the host's commission is on the
- * parking fee that was kept.
- */
-export function splitBooking(b: AdminBooking, commissionBps = COMMISSION_BPS) {
-  const refund = Math.min(b.refunded_paise, b.total_paise);
-  const keptParking = Math.max(0, b.parking_fee_paise - refund);
-  const overflow = Math.max(0, refund - b.parking_fee_paise);
-  const keptPlatform = Math.max(0, b.platform_fee_paise - overflow);
-  const gst = Math.round((keptPlatform * GST_BPS) / 10_000);
-  const commission = Math.round((keptParking * commissionBps) / 10_000);
-  return { refund, keptParking, keptPlatform, gst, commission, hostNet: keptParking - commission };
-}
-
-/** Earnings a host can be paid for: the booking has ended (completed, no-show) or was cancelled with money kept. */
-export function payable(b: AdminBooking, now: number) {
-  if (!isPaid(b)) return false;
-  if (["completed", "no_show", "cancelled"].includes(b.status)) return Date.parse(b.ends_at) + PAYOUT_DELAY_MS <= now || b.status === "cancelled";
-  return false;
+/** Where one booking's cash stands, for the totals. */
+export function cashBucket(b: AdminBooking): "received" | "due" | "not_received" | "upcoming" | null {
+  if (b.cash.status === "none") return null;
+  if (b.cash.status === "received") return "received";
+  if (b.cash.status === "not_received") return "not_received";
+  if (ARRIVED.has(b.status)) return "due";
+  return b.status === "confirmed" || b.status === "pending_approval" ? "upcoming" : null;
 }
 
 export function moneyFrom(
   bookings: AdminBooking[],
-  payouts: { host_id: string; amount_paise: number; at: string }[],
-  opts: { now: number; periodDays: number; suspendedHosts?: Set<string>; commissionBps?: number },
-): { totals: MoneyTotals; hosts: HostPayoutRow[]; payments: PaymentRow[] } {
+  opts: { now: number; periodDays: number; suspendedHosts?: Set<string> },
+): { totals: CashTotals; hosts: HostCashRow[]; cash: CashRow[] } {
   const since = opts.now - opts.periodDays * 86_400_000;
-  const paid = bookings.filter((b) => isPaid(b) && Date.parse(b.created_at) >= since);
-  const totals: MoneyTotals = { bookings: 0, gross_paise: 0, platform_fee_paise: 0, commission_paise: 0, gst_paise: 0, refunds_paise: 0, host_net_paise: 0, paid_out_paise: 0, payout_due_paise: 0 };
-  const hosts = new Map<string, HostPayoutRow>();
-  for (const b of paid) {
-    const s = splitBooking(b, opts.commissionBps);
+  const recent = bookings.filter((b) => Date.parse(b.starts_at) >= since && cashBucket(b));
+  const totals: CashTotals = { bookings: 0, received_paise: 0, due_paise: 0, not_received_paise: 0, upcoming_paise: 0 };
+  const hosts = new Map<string, HostCashRow>();
+  for (const b of recent) {
+    const bucket = cashBucket(b)!;
+    const amount = b.cash.amount_paise;
+    if (bucket === "upcoming") { totals.upcoming_paise += amount; continue; }
     totals.bookings += 1;
-    totals.gross_paise += b.parking_fee_paise;
-    totals.platform_fee_paise += s.keptPlatform;
-    totals.gst_paise += s.gst;
-    totals.commission_paise += s.commission;
-    totals.refunds_paise += s.refund;
-    totals.host_net_paise += s.hostNet;
     const h = hosts.get(b.host_id) ?? {
-      host_id: b.host_id, host_name: b.host_name, bookings: 0, gross_paise: 0, commission_paise: 0, refunds_paise: 0,
-      net_paise: 0, paid_paise: 0, due_paise: 0, status: "paid_up" as const, last_payout_at: null, suspended: Boolean(opts.suspendedHosts?.has(b.host_id)),
+      host_id: b.host_id, host_name: b.host_name, bookings: 0, received_paise: 0, due_paise: 0, not_received_paise: 0,
+      suspended: Boolean(opts.suspendedHosts?.has(b.host_id)),
     };
     h.bookings += 1;
-    h.gross_paise += b.parking_fee_paise;
-    h.commission_paise += s.commission;
-    h.refunds_paise += Math.min(s.refund, b.parking_fee_paise);
-    if (payable(b, opts.now)) h.net_paise += s.hostNet;
+    if (bucket === "received") { totals.received_paise += amount; h.received_paise += amount; }
+    else if (bucket === "due") { totals.due_paise += amount; h.due_paise += amount; }
+    else { totals.not_received_paise += amount; h.not_received_paise += amount; }
     hosts.set(b.host_id, h);
   }
-  for (const p of payouts) {
-    const h = hosts.get(p.host_id);
-    if (!h) continue;
-    h.paid_paise += p.amount_paise;
-    if (!h.last_payout_at || p.at > h.last_payout_at) h.last_payout_at = p.at;
-  }
-  for (const h of hosts.values()) {
-    h.due_paise = Math.max(0, h.net_paise - h.paid_paise);
-    h.status = h.suspended && h.due_paise > 0 ? "on_hold" : h.due_paise > 0 ? "due" : "paid_up";
-    totals.paid_out_paise += h.paid_paise;
-    totals.payout_due_paise += h.due_paise;
-  }
-  const payments: PaymentRow[] = [...paid]
-    .sort((a, b) => b.created_at.localeCompare(a.created_at))
-    .slice(0, 25)
+  const cash: CashRow[] = recent
+    .filter((b) => cashBucket(b) !== "upcoming")
     .map((b) => ({
-      booking_id: b.id, reference: b.reference, driver_name: b.driver_name, listing_title: b.listing_title,
-      amount_paise: b.total_paise, refunded_paise: b.refunded_paise, provider: b.payment!.provider, payment_id: b.payment!.payment_id,
-      status: b.payment!.status, test_mode: b.payment!.test_mode, at: b.created_at,
-    }));
-  return { totals, hosts: [...hosts.values()].sort((a, b) => b.due_paise - a.due_paise || b.gross_paise - a.gross_paise), payments };
-}
-
-/** Payment status after a refund of `refunded` out of `total`. */
-export const refundedStatus = (refunded: number, total: number) => (refunded >= total ? "refunded" : refunded > 0 ? "partially_refunded" : "captured");
-
-/** "rzp_test_ABCD…WXYZ" style hint of a public key id. */
-export function keyHint(keyId: string | null | undefined) {
-  if (!keyId) return null;
-  const m = /^(rzp_(?:test|live)_)(.+)$/.exec(keyId);
-  return m ? `${m[1]}…${m[2].slice(-4)}` : `…${keyId.slice(-4)}`;
+      booking_id: b.id, reference: b.reference, driver_name: b.driver_name, host_name: b.host_name, listing_title: b.listing_title,
+      amount_paise: b.cash.amount_paise, status: b.cash.status, at: b.cash.received_at ?? b.cash.reported_at ?? b.starts_at,
+    }))
+    .sort((a, b) => b.at.localeCompare(a.at))
+    .slice(0, 25);
+  return {
+    totals,
+    hosts: [...hosts.values()].sort((a, b) => b.not_received_paise - a.not_received_paise || b.due_paise - a.due_paise || b.received_paise - a.received_paise),
+    cash,
+  };
 }
 
 export const DISPUTE_CATEGORY: Record<string, string> = {
   access: "Couldn't get in",
   space_taken: "Space was taken",
   safety: "Safety",
-  payment: "Payment",
+  payment: "Cash or price",
+  cash_not_received: "Cash not received",
   damage: "Damage",
   other: "Other",
   host_no_show: "Host didn't show",

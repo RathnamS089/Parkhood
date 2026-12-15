@@ -1,22 +1,22 @@
 /**
  * MOCK admin adapter (NEXT_PUBLIC_APP_MODE=mock). Works over the driver app's
  * mock store in this browser, so what an admin does shows up for the demo
- * driver: a refund lands on their booking with a notification, a suspension
+ * driver: a note on a closed dispute lands as a notification, a suspension
  * stops their sign-in, a suspended host's spaces leave search. Listing
- * submissions, other drivers' bookings and payouts are invented history,
- * seeded once and labelled as demo data in the UI. The live lines come from
- * the server's in-process rush engine (/api/rush/overview).
+ * submissions and other drivers' bookings are invented history, seeded once
+ * and labelled as demo data in the UI. Drivers pay hosts in cash on arrival
+ * (docs/cash-payments.md), so there are no payments, refunds or payouts. The
+ * live lines come from the server's in-process rush engine (/api/rush/overview).
  */
-import { RULES } from "@shared/driver/config";
 import { addDays, fromIST, istParts } from "@shared/driver/lib/time";
-import type { IssueReport, PaymentStatus } from "@shared/driver/types";
 import { ServiceError } from "@/driver/services/errors";
 import { findListing } from "@/driver/services/mock/engine";
+import { cashOf } from "@/driver/services/mock/bookings";
 import { MOCK_LISTINGS } from "@shared/mock/fixtures";
-import { hashUnit, latency, mutate, notify, sweep, uuid, type MockAdminState, type MockBooking, type MockState } from "@/driver/services/mock/store";
-import { COMMISSION_BPS, DISPUTE_CATEGORY, moneyFrom, refundedStatus } from "@shared/admin/lib";
-import { fetchPaymentsStatus, local, type AdminService } from "./service";
-import type { AdminBooking, AdminDispute, AdminUser, AppRole, ListingSubmission, LiveLine, RefundResult } from "@shared/admin/types";
+import { latency, mutate, notify, sweep, uuid, type MockAdminState, type MockBooking, type MockIssue, type MockState } from "@/driver/services/mock/store";
+import { DISPUTE_CATEGORY, moneyFrom } from "@shared/admin/lib";
+import { local, type AdminService } from "./service";
+import type { AdminBooking, AdminDispute, AdminUser, AppRole, ListingSubmission, LiveLine } from "@shared/admin/types";
 
 const DAY = 86_400_000;
 
@@ -26,12 +26,6 @@ const DRIVERS = ["Rohan K.", "Sneha P.", "Imran S.", "Ananya R.", "Vikram N.", "
 const driverId = (i: number) => `22222222-0000-4000-8000-0000000000${String(i + 1).padStart(2, "0")}`;
 const hostId = (n: number) => `00000000-0000-4000-a000-0000000001${String(n).padStart(2, "0")}`;
 
-function fees(hourly: number, hours: number) {
-  const parking = hourly * hours;
-  const platform = Math.max(Math.round((parking * RULES.platformFeeBps) / 10_000), RULES.platformFeeMinPaise);
-  const tax = Math.round((platform * RULES.gstBps) / 10_000);
-  return { parking, platform, tax, total: parking + platform + tax };
-}
 
 /** Other drivers' bookings over the last two weeks (and a few upcoming), deterministic per day. */
 function seedLedger(now: number): AdminBooking[] {
@@ -45,12 +39,13 @@ function seedLedger(now: number): AdminBooking[] {
     const hours = 1 + (i % 4);
     const starts = fromIST(date, `${String(startH).padStart(2, "0")}:00`).getTime();
     const ends = starts + hours * 3_600_000;
-    const f = fees(l.hourly_paise, hours);
+    const fee = l.hourly_paise * hours;
     const upcoming = starts > now;
     const cancelled = !upcoming && i % 11 === 5;
     const noShow = !upcoming && !cancelled && i % 13 === 7;
     const status = upcoming ? "confirmed" : cancelled ? "cancelled" : noShow ? "no_show" : "completed";
-    const refunded = cancelled ? f.total : 0;
+    // Completed stays: the host marked the cash received a few minutes after arrival; one host reported it missing.
+    const cash = status === "completed" ? (i === 17 ? "not_received" : "received") : status === "confirmed" ? "due" : "none";
     const d = i % DRIVERS.length;
     out.push({
       id: `33333333-0000-4000-8000-0000000000${String(i + 1).padStart(2, "0")}`,
@@ -58,9 +53,12 @@ function seedLedger(now: number): AdminBooking[] {
       listing_id: l.id, listing_title: l.title, host_id: l.owner.id, host_name: l.owner.first_name,
       driver_id: driverId(d), driver_name: DRIVERS[d],
       starts_at: new Date(starts).toISOString(), ends_at: new Date(ends).toISOString(), status,
-      parking_fee_paise: f.parking, platform_fee_paise: f.platform, tax_paise: f.tax, total_paise: f.total,
-      refunded_paise: refunded, refundable_paise: f.total - refunded,
-      payment: { provider: "mock", payment_id: `mock_pay_${Math.floor(hashUnit(`pay${i}`) * 1e8).toString(36)}`, test_mode: true, status: refundedStatus(refunded, f.total) },
+      parking_fee_paise: fee, total_paise: fee,
+      cash: {
+        amount_paise: cash === "none" ? 0 : fee, status: cash,
+        received_at: cash === "received" ? new Date(starts + 6 * 60_000).toISOString() : null,
+        reported_at: cash === "not_received" ? new Date(starts + 40 * 60_000).toISOString() : null,
+      },
       hold_expires_at: null, created_at: new Date(starts - DAY - (i % 5) * 3_600_000).toISOString(), source: "seed",
     });
   }
@@ -71,7 +69,7 @@ function seedLedger(now: number): AdminBooking[] {
     const i = 30 + k;
     const l = MOCK_LISTINGS[(k * 4 + 1) % MOCK_LISTINGS.length];
     const starts = base + offsetMin * 60_000;
-    const f = fees(l.hourly_paise, hours);
+    const fee = l.hourly_paise * hours;
     const d = (k * 4 + 2) % DRIVERS.length;
     out.push({
       id: `33333333-0000-4000-8000-0000000000${String(i + 1).padStart(2, "0")}`,
@@ -79,9 +77,8 @@ function seedLedger(now: number): AdminBooking[] {
       listing_id: l.id, listing_title: l.title, host_id: l.owner.id, host_name: l.owner.first_name,
       driver_id: driverId(d), driver_name: DRIVERS[d],
       starts_at: new Date(starts).toISOString(), ends_at: new Date(starts + hours * 3_600_000).toISOString(), status: "confirmed",
-      parking_fee_paise: f.parking, platform_fee_paise: f.platform, tax_paise: f.tax, total_paise: f.total,
-      refunded_paise: 0, refundable_paise: f.total,
-      payment: { provider: "mock", payment_id: `mock_pay_${Math.floor(hashUnit(`pay${i}`) * 1e8).toString(36)}`, test_mode: true, status: "captured" },
+      parking_fee_paise: fee, total_paise: fee,
+      cash: { amount_paise: fee, status: "due", received_at: null, reported_at: null },
       hold_expires_at: null, created_at: new Date(starts - (6 + k * 5) * 3_600_000).toISOString(), source: "seed",
     });
   });
@@ -91,8 +88,11 @@ function seedLedger(now: number): AdminBooking[] {
 /** A seeded booking's status right now (seeded statuses would go stale as the demo clock moves on). */
 function ledgerNow(b: AdminBooking, now: number): AdminBooking {
   if (b.status !== "confirmed" && b.status !== "active") return b;
-  if (Date.parse(b.ends_at) <= now) return { ...b, status: "completed" };
-  if (Date.parse(b.starts_at) <= now) return { ...b, status: "active" };
+  // Invented hosts collect the cash a few minutes after the driver arrives.
+  const collected = Date.parse(b.starts_at) + 6 * 60_000;
+  const cash = b.cash.status === "due" && collected <= now ? { ...b.cash, status: "received" as const, received_at: new Date(collected).toISOString() } : b.cash;
+  if (Date.parse(b.ends_at) <= now) return { ...b, status: "completed", cash };
+  if (Date.parse(b.starts_at) <= now) return { ...b, status: "active", cash };
   return b;
 }
 
@@ -169,19 +169,6 @@ function seedSubmissions(now: number): ListingSubmission[] {
   ];
 }
 
-function seedPayouts(ledger: AdminBooking[], now: number) {
-  // Last Monday's manual payout run: earnings from bookings that ended more than 8 days ago.
-  const cutoff = now - 8 * DAY;
-  const at = new Date(now - 7 * DAY).toISOString();
-  const byHost = new Map<string, number>();
-  for (const b of ledger) {
-    if (!["completed", "no_show"].includes(b.status) || Date.parse(b.ends_at) > cutoff) continue;
-    const net = b.parking_fee_paise - Math.round((b.parking_fee_paise * COMMISSION_BPS) / 10_000);
-    byHost.set(b.host_id, (byHost.get(b.host_id) ?? 0) + net);
-  }
-  return [...byHost].map(([host_id, amount_paise], i) => ({ id: `55555555-0000-4000-8000-0000000000${String(i + 1).padStart(2, "0")}`, host_id, amount_paise, at }));
-}
-
 function ensureAdmin(s: MockState, now = Date.now()): MockAdminState {
   if (s.admin) return s.admin;
   const ledger = seedLedger(now);
@@ -197,14 +184,16 @@ function ensureAdmin(s: MockState, now = Date.now()): MockAdminState {
     disputes: {},
     issues: [
       { id: "66666666-0000-4000-8000-000000000002", booking_id: done[3].id, category: "access", message: "Gate was padlocked when I arrived at 7 PM. I waited 25 minutes and the host didn't pick up, so I left.", created_at: new Date(Date.parse(done[3].starts_at) + 1_800_000).toISOString(), raised_by: done[3].driver_name },
-      { id: "66666666-0000-4000-8000-000000000003", booking_id: done[8].id, category: "payment", message: "My bank shows two debits for this booking. Please check and refund the extra one.", created_at: new Date(Date.parse(done[8].ends_at) + 5_400_000).toISOString(), raised_by: done[8].driver_name },
+      ...ledger.filter((b) => b.cash.status === "not_received").map((b) => ({
+        id: "66666666-0000-4000-8000-000000000003", booking_id: b.id, category: "cash_not_received" as const,
+        message: `${b.host_name} reported that the ₹${(b.cash.amount_paise / 100).toFixed(0)} cash for this booking wasn't received.`,
+        created_at: b.cash.reported_at ?? b.ends_at, raised_by: `${b.host_name} (host)`,
+      })),
     ],
     suspensions: {},
-    payouts: seedPayouts(ledger, now),
     audit: [
       { id: uuid(), at: new Date(now - 2.5 * DAY).toISOString(), actor: "Asha (ParkFee ops)", action: "Approved listing", target: "Open driveway, 5th Cross", detail: "Photos and deed match the pin." },
       { id: uuid(), at: new Date(now - 3.5 * DAY).toISOString(), actor: "Asha (ParkFee ops)", action: "Rejected listing", target: "Shared lane behind the PG", detail: "A shared public lane can't be rented out." },
-      { id: uuid(), at: new Date(now - 7 * DAY).toISOString(), actor: "Asha (ParkFee ops)", action: "Payout run (manual)", target: "All hosts", detail: "Earnings from bookings that ended before last Sunday." },
     ],
   };
   return s.admin;
@@ -235,21 +224,14 @@ function audit(a: MockAdminState, actor: string, action: string, target: string,
   a.audit.length = Math.min(a.audit.length, 200);
 }
 
-const PAID_STATUSES: PaymentStatus[] = ["captured", "refunded", "partially_refunded", "refund_pending"];
-
 function fromMock(s: MockState, b: MockBooking): AdminBooking {
   const l = findListing(b.listing_id);
   const driver = s.accounts.find((a) => a.user.id === b.driver_id)?.user;
   const ext = b.extensions.reduce((n, e) => n + e.amount_paise, 0);
-  const total = b.total_paise + ext;
-  const refunded = b.refund_paise ?? 0;
-  const paid = PAID_STATUSES.includes(b.payment_status);
   return {
     id: b.id, reference: b.reference, listing_id: b.listing_id, listing_title: l?.title ?? "Removed listing", host_id: l?.owner.id ?? "", host_name: l?.owner.first_name ?? "Host",
     driver_id: b.driver_id, driver_name: driver?.full_name ?? "Driver", starts_at: b.starts_at, ends_at: b.ends_at, status: b.status,
-    parking_fee_paise: b.parking_fee_paise + ext, platform_fee_paise: b.platform_fee_paise, tax_paise: b.tax_paise, total_paise: total,
-    refunded_paise: refunded, refundable_paise: paid ? Math.max(0, total - (b.cashback_used_paise ?? 0) - refunded) : 0,
-    payment: paid ? { provider: b.payment?.provider ?? "mock", payment_id: b.payment?.payment_id ?? null, test_mode: b.payment?.test_mode ?? true, status: b.payment_status } : null,
+    parking_fee_paise: b.parking_fee_paise + ext, total_paise: b.total_paise + ext, cash: cashOf(b),
     hold_expires_at: b.hold_expires_at, created_at: b.created_at, source: "app",
   };
 }
@@ -264,7 +246,7 @@ function bookingById(s: MockState, a: MockAdminState, id: string) {
   return a.ledger.find((x) => x.id === id) ?? null;
 }
 
-type AnyIssue = IssueReport & { id: string; created_at: string; raised_by?: string };
+type AnyIssue = MockIssue;
 
 function toDispute(s: MockState, a: MockAdminState, issue: AnyIssue): AdminDispute | null {
   const booking = bookingById(s, a, issue.booking_id);
@@ -273,7 +255,7 @@ function toDispute(s: MockState, a: MockAdminState, issue: AnyIssue): AdminDispu
   return {
     id: issue.id, booking, category: DISPUTE_CATEGORY[issue.category] ?? issue.category, message: issue.message,
     raised_by: issue.raised_by ?? booking.driver_name, raised_at: issue.created_at,
-    status: d?.status ?? "open", resolution: d?.resolution ?? null, refund_paise: d?.refund_paise ?? null, resolved_at: d?.resolved_at ?? null,
+    status: d?.status ?? "open", resolution: d?.resolution ?? null, resolved_at: d?.resolved_at ?? null,
   };
 }
 
@@ -281,44 +263,7 @@ const allIssues = (s: MockState, a: MockAdminState): AnyIssue[] => [...s.issues,
 
 function money(s: MockState, a: MockAdminState, now: number, periodDays: number) {
   const suspendedHosts = new Set(Object.keys(a.suspensions));
-  return moneyFrom(allBookings(s, a, now), a.payouts, { now, periodDays, suspendedHosts });
-}
-
-/** Refund part of a paid booking: Razorpay test payments are refunded for real (test mode) first. */
-async function refund(bookingId: string, amount: number, reason: string, actorTitle: string): Promise<RefundResult> {
-  if (!Number.isInteger(amount) || amount < 100) throw new ServiceError("Refund at least ₹1.", "validation", 422);
-  const pre = withAdmin((s, a) => bookingById(s, a, bookingId));
-  if (!pre) throw new ServiceError("Booking not found.", "not_found", 404);
-  if (!pre.payment) throw new ServiceError("This booking wasn't paid, so there's nothing to refund.", "conflict", 409);
-  if (amount > pre.refundable_paise) throw new ServiceError(`At most ₹${(pre.refundable_paise / 100).toFixed(0)} can still be refunded on this booking.`, "validation", 422);
-  let sentVia: RefundResult["sent_via"] = "mock";
-  if (pre.source === "app" && pre.payment.provider === "razorpay" && pre.payment.payment_id) {
-    const res = await fetch("/api/payments/demo/refunds", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ payment_id: pre.payment.payment_id, amount_paise: amount, reason: "admin_refund" }) });
-    const json = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
-    if (!res.ok) throw new ServiceError(json?.error?.message ?? "Razorpay didn't accept the refund. Try again.", "unavailable", res.status);
-    sentVia = "razorpay_test";
-  }
-  return withAdmin((s, a, actor) => {
-    const rupees = `₹${(amount / 100).toFixed(0)}`;
-    const own = s.bookings.find((x) => x.id === bookingId);
-    if (own) {
-      own.refund_paise = (own.refund_paise ?? 0) + amount;
-      const total = own.total_paise + own.extensions.reduce((n, e) => n + e.amount_paise, 0);
-      own.payment_status = refundedStatus(own.refund_paise, total) as PaymentStatus;
-      notify(s, own.driver_id, {
-        kind: "payment", title: "Refund from ParkFee support",
-        body: `${rupees} refunded for booking ${own.reference} (${sentVia === "razorpay_test" ? "Razorpay test refund, no real money" : "mock, no money moved"}). ${reason}`,
-        href: `/bookings/${own.id}`,
-      });
-    } else {
-      const led = a.ledger.find((x) => x.id === bookingId)!;
-      led.refunded_paise += amount;
-      led.refundable_paise = Math.max(0, led.total_paise - led.refunded_paise);
-      if (led.payment) led.payment.status = refundedStatus(led.refunded_paise, led.total_paise);
-    }
-    audit(a, actor, actorTitle, `${pre.reference} · ${pre.driver_name}`, `${rupees}: ${reason}`);
-    return { booking: bookingById(s, a, bookingId)!, refund_paise: amount, sent_via: sentVia };
-  });
+  return moneyFrom(allBookings(s, a, now), { now, periodDays, suspendedHosts });
 }
 
 /* ----------------------------------------------------------- adapter -- */
@@ -326,7 +271,7 @@ async function refund(bookingId: string, amount: number, reason: string, actorTi
 export const mockAdmin: AdminService = {
   async overview() {
     await latency(260);
-    const [payments, lines] = await Promise.all([fetchPaymentsStatus(), liveLines()]);
+    const lines = await liveLines();
     return withAdmin((s, a, _actor, now) => {
       const open = allIssues(s, a).filter((i) => !["resolved", "rejected"].includes(a.disputes[i.id]?.status ?? "open")).length;
       const live = liveBookings(s, a, now);
@@ -335,10 +280,8 @@ export const mockAdmin: AdminService = {
         open_disputes: open,
         suspended_users: Object.keys(a.suspensions).length,
         users: usersOf(s, a).length,
-        // Holds in the server's lines include other browsers' drivers; this browser's own holds are among them.
-        live: { holds: Math.max(live.holds.length, lines.reduce((n, l) => n + l.holding, 0)), waiting: lines.reduce((n, l) => n + l.waiting, 0), parked: live.parked.length, upcoming: live.upcoming.length },
+        live: { requests: live.requests.length, waiting: lines.reduce((n, l) => n + l.waiting, 0), parked: live.parked.length, upcoming: live.upcoming.length },
         money: money(s, a, now, 30).totals,
-        razorpay: payments,
         recent: a.audit.slice(0, 6),
       };
     });
@@ -386,17 +329,16 @@ export const mockAdmin: AdminService = {
     const current = withAdmin((_s, a) => a.disputes[id]?.status ?? "open");
     if (current === "resolved" || current === "rejected") throw new ServiceError("This dispute is already closed.", "conflict", 409);
     const note = (act.note ?? "").trim();
-    if (act.action !== "investigate" && note.length < 5) throw new ServiceError("Add a short note for the driver (at least a few words).", "validation", 422);
-    if (act.action === "refund") await refund(issue.booking_id, act.amount_paise, note, "Refunded dispute");
+    if (act.action !== "investigate" && note.length < 5) throw new ServiceError("Add a short note for the people involved (at least a few words).", "validation", 422);
     return withAdmin((s, a, actor, now) => {
       const at = new Date(now).toISOString();
       a.disputes[id] = act.action === "investigate"
-        ? { status: "investigating", resolution: note || null, refund_paise: null, resolved_at: null }
-        : { status: act.action === "refund" ? "resolved" : "rejected", resolution: note, refund_paise: act.action === "refund" ? act.amount_paise : null, resolved_at: at };
+        ? { status: "investigating", resolution: note || null, resolved_at: null }
+        : { status: act.action === "resolve" ? "resolved" : "rejected", resolution: note, resolved_at: at };
       const d = toDispute(s, a, issue)!;
       if (act.action === "investigate") audit(a, actor, "Started investigating", `${d.booking.reference} · ${d.category}`, note || null);
-      if (act.action === "reject") {
-        audit(a, actor, "Closed dispute without refund", `${d.booking.reference} · ${d.category}`, note);
+      else {
+        audit(a, actor, act.action === "resolve" ? "Resolved dispute" : "Closed dispute", `${d.booking.reference} · ${d.category}`, note);
         if (d.booking.source === "app") notify(s, d.booking.driver_id, { kind: "system", title: "We looked into your report", body: `Booking ${d.booking.reference}: ${note}`, href: `/bookings/${d.booking.id}` });
       }
       return d;
@@ -409,16 +351,9 @@ export const mockAdmin: AdminService = {
     return withAdmin((s, a) => allBookings(s, a).find((b) => b.reference.toUpperCase() === ref) ?? null);
   },
 
-  async manualRefund(bookingId, amount, reason) {
-    await latency(300);
-    if (reason.trim().length < 5) throw new ServiceError("Add a reason (at least a few words). The driver sees it.", "validation", 422);
-    return refund(bookingId, amount, reason.trim(), "Manual refund");
-  },
-
   async money(periodDays = 30) {
     await latency(260);
-    const razorpay = await fetchPaymentsStatus();
-    return withAdmin((s, a, _actor, now) => ({ period_days: periodDays, commission_bps: COMMISSION_BPS, ...money(s, a, now, periodDays), razorpay }));
+    return withAdmin((s, a, _actor, now) => ({ period_days: periodDays, ...money(s, a, now, periodDays) }));
   },
 
   async users() {
@@ -480,7 +415,7 @@ function liveBookings(s: MockState, a: MockAdminState, now: number) {
   const all = allBookings(s, a, now);
   const soon = now + DAY;
   return {
-    holds: mine.filter((b) => b.status === "payment_pending" && (!b.hold_expires_at || Date.parse(b.hold_expires_at) > now)),
+    requests: mine.filter((b) => b.status === "pending_approval" && (!b.hold_expires_at || Date.parse(b.hold_expires_at) > now)),
     parked: all.filter((b) => b.status === "active").sort((x, y) => x.ends_at.localeCompare(y.ends_at)),
     upcoming: all.filter((b) => b.status === "confirmed" && Date.parse(b.starts_at) <= soon && Date.parse(b.ends_at) > now).sort((x, y) => x.starts_at.localeCompare(y.starts_at)),
   };

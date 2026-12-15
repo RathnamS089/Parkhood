@@ -4,15 +4,13 @@
  */
 import { RULES } from "@shared/driver/config";
 import { POLICIES } from "@shared/driver/lib/labels";
-import type { Booking, BookingStatus, CancellationPolicyKey, CheckInMethod, PaymentStatus, Photo, VehicleType } from "@shared/driver/types";
+import type { Booking, BookingStatus, CancellationPolicyKey, CashStatus, CheckInMethod, Photo, VehicleType } from "@shared/driver/types";
 import { checkInOtp, checkInQr } from "@backend/lib/bookings/access-codes";
-import { keyMode } from "./razorpay";
 
 export interface DriverBookingRow {
   id: string;
   reference: string;
   db_status: string;
-  payment_status: PaymentStatus;
   parking: { id: string; title: string; approx_area: string; is_mock: boolean; approx_location: { lat: number; lng: number } | null; cover_photo_path: string | null };
   owner: { id: string; first_name: string; avatar_url: string | null };
   vehicle: { id: string | null; type: string | null; registration_number: string | null; make_model: string | null };
@@ -22,22 +20,20 @@ export interface DriverBookingRow {
   checked_out_at: string | null;
   hold_expires_at: string | null;
   parking_fee_paise: number;
-  platform_fee_paise: number;
-  tax_paise: number;
   total_paise: number;
-  refund_paise: number;
+  /** Cash on arrival (migration 000018): what the driver hands the owner, and whether the owner marked it received. */
+  cash: { amount_paise: number; status: CashStatus; received_at: string | null; reported_at: string | null };
   cancellation_policy: string;
   access_method: Booking["access_method"];
   access: { address: string; lat: number; lng: number; instructions: string; entrance_photo_path: string | null } | null;
   extensions: Booking["extensions"];
   reviewed: boolean;
-  payment: { provider: string; payment_id: string | null; method: string | null } | null;
   /** Owner's terms version the driver accepted (migration 000013). */
   terms_version?: string | null;
   /** Overstay recorded at check-out (migration 000013). */
   overstay_minutes?: number;
   overstay_paise?: number;
-  /** Request-to-book: paid first, then the owner answers (migration 000016). */
+  /** Request-to-book: the owner answers before it is confirmed (migrations 000016 and 000018). */
   needs_approval?: boolean;
   cancelled_by?: string | null;
   created_at: string;
@@ -53,6 +49,9 @@ export function appStatus(db: string): BookingStatus {
     case "refund_pending":
     case "refunded":
       return "cancelled";
+    // Holds from before cash on arrival (000018 expires them).
+    case "payment_pending":
+      return "expired";
     default:
       return db as BookingStatus;
   }
@@ -86,7 +85,7 @@ export function checkInAccess(row: Pick<DriverBookingRow, "id" | "ends_at" | "ac
 
 export function toDriverBooking(
   row: DriverBookingRow,
-  opts: { supabaseUrl: string; razorpayKeyId?: string | null; now?: number; accessSecret?: string | null },
+  opts: { supabaseUrl: string; now?: number; accessSecret?: string | null },
 ): Booking {
   const now = opts.now ?? Date.now();
   const policy = POLICIES[(row.cancellation_policy as CancellationPolicyKey) in POLICIES ? (row.cancellation_policy as CancellationPolicyKey) : "moderate"];
@@ -96,7 +95,6 @@ export function toDriverBooking(
     id: row.id,
     reference: row.reference,
     status: appStatus(row.db_status),
-    payment_status: row.payment_status,
     parking: {
       id: row.parking.id, title: row.parking.title, approx_area: row.parking.approx_area, is_mock: row.parking.is_mock,
       approx_location: row.parking.approx_location ?? { lat: 0, lng: 0 },
@@ -111,9 +109,9 @@ export function toDriverBooking(
     hold_expires_at: row.hold_expires_at,
     needs_approval: row.needs_approval ?? false,
     cancelled_by: CANCELLED_BY[row.cancelled_by ?? ""] ?? null,
-    parking_fee_paise: row.parking_fee_paise, platform_fee_paise: row.platform_fee_paise, tax_paise: row.tax_paise, total_paise: row.total_paise,
+    parking_fee_paise: row.parking_fee_paise, total_paise: row.total_paise,
     additional_charges: overstayCharges(row),
-    refund_paise: row.refund_paise,
+    cash: row.cash ?? { amount_paise: row.total_paise, status: "due", received_at: null, reported_at: null },
     cancellation_policy: policy,
     access_method: row.access_method,
     access: row.access ? {
@@ -127,10 +125,6 @@ export function toDriverBooking(
     check_in_deadline: new Date(Date.parse(row.starts_at) + RULES.noShowGraceMinutes * 60_000).toISOString(),
     driver_details: null,
     terms_version: row.terms_version ?? null,
-    payment: row.payment ? {
-      provider: row.payment.provider === "razorpay" ? "razorpay" : "mock", payment_id: row.payment.payment_id, method: row.payment.method,
-      test_mode: row.payment.provider !== "razorpay" || keyMode(opts.razorpayKeyId) === "test",
-    } : null,
     created_at: row.created_at,
     server_now: new Date(now).toISOString(),
   };

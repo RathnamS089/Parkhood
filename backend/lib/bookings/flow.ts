@@ -1,17 +1,20 @@
 /**
  * Driver booking flow on the server (shared mode, Supabase). The routes under
  * frontend/app/api/driver/bookings (handlers in backend/routes/api/driver/bookings) call these; the database functions live in
- * supabase/migrations/20261211000013_driver_bookings.sql (plus
- * booking_hold_create / booking_hold_release from 000011).
+ * supabase/migrations/20261211000013_driver_bookings.sql, changed for cash on
+ * arrival by 20261215000018_cash_on_arrival.sql (plus booking_hold_create
+ * from 000011, which still claims the space through the rush line).
  *
  *   quoteBooking        server price for a window (anyone may ask)
- *   createBooking       checks, prices and creates: an instant-book hold through
- *                       the rush line, or a request to the owner. Idempotent.
+ *   createBooking       checks, prices and creates: instant book is confirmed
+ *                       straight away, request-to-book waits for the owner.
+ *                       Nothing is paid in the app: the driver pays the owner
+ *                       in cash on arrival (docs/cash-payments.md). Idempotent.
  *   listBookings / activeBooking
- *   checkIn / checkOut  check-out records overstay
- *   checkExtension      checks a later end and offers it for payment
- *                       (POST /driver/payments/orders, purpose "extension")
- *   releaseHold         gives an unpaid hold back and keeps the driver's turn
+ *   cancelBooking       free: nothing was paid
+ *   checkIn / checkOut  check-in tells the owner to collect the cash; check-out records overstay
+ *   checkExtension      checks a later end and prices it
+ *   extendBooking       moves the end (the extra is paid in cash too)
  *   submitReview / reportIssue / messageOwner
  *
  * Money is always priced here or in the database, never taken from the browser.
@@ -19,8 +22,8 @@
  */
 import { RULES } from "@shared/driver/config";
 import type { Booking, CheckoutSummary, Quote, Review } from "@shared/driver/types";
-import type { DriverBookingRow } from "@backend/lib/payments/booking-dto";
-import type { PaymentsDb } from "@backend/lib/payments/flow";
+import type { DriverBookingRow } from "./booking-dto";
+import type { ServerDb } from "@backend/lib/server-db";
 import type { PricingRow } from "@shared/lib/pricing";
 import type { TicketView } from "@shared/lib/rush/types";
 import type { VehicleClass } from "@shared/types/db";
@@ -35,7 +38,7 @@ export class BookingFlowError extends Error {
 }
 
 export interface BookingDeps {
-  db: PaymentsDb;
+  db: ServerDb;
   /** driver_booking_json() row → the app's Booking (photo URLs, test-mode flag). */
   toBooking(row: DriverBookingRow): Booking;
 }
@@ -81,7 +84,7 @@ async function mustLoad(deps: BookingDeps, bookingId: string, driverId: string) 
   return b;
 }
 
-async function loadListing(db: PaymentsDb, parkingId: string, driverId: string | null = null, vehicleId: string | null = null) {
+async function loadListing(db: ServerDb, parkingId: string, driverId: string | null = null, vehicleId: string | null = null) {
   return db.call<ListingRow | null>("booking_listing_json", { p_property: parkingId, p_driver: driverId, p_vehicle: vehicleId });
 }
 
@@ -94,7 +97,7 @@ const limitsOf = (l: ListingRow) => ({
 // Quote and create
 // ---------------------------------------------------------------------------
 
-export async function quoteBooking(db: PaymentsDb, input: { parkingId: string; startsAt: string; endsAt: string }, now = Date.now()): Promise<Quote> {
+export async function quoteBooking(db: ServerDb, input: { parkingId: string; startsAt: string; endsAt: string }, now = Date.now()): Promise<Quote> {
   const l = await loadListing(db, input.parkingId);
   if (!l || l.status !== "published" || !l.pricing) throw new BookingFlowError("Parking not found.", 404, "not_found");
   const problem = windowProblem(limitsOf(l), input.startsAt, input.endsAt, now);
@@ -128,11 +131,11 @@ function createError(r: CreateResult): BookingFlowError {
       return new BookingFlowError("You're in the waiting line for this space. We'll let you in shortly.", 409, "queue", { code: "queue", ticket: r.ticket });
     case "already_holding":
       return new BookingFlowError(
-        "You're already holding a time at this space. Pay for it, or cancel it from My bookings, before picking another.",
+        "You're already booking a time at this space. Finish that booking, or cancel it from My bookings, before picking another.",
         409, "already_holding", { code: "already_holding", booking_id: r.booking_id ?? null });
     case "taken":
       return r.blocker === "held"
-        ? new BookingFlowError("Someone is paying for part of that time right now. Pick another time, or wait: it frees up if they don't pay.", 409, "taken", { code: "taken", blocker: "held", ticket: r.ticket })
+        ? new BookingFlowError("Someone is booking part of that time right now. Pick another time, or wait: it frees up if they don't finish.", 409, "taken", { code: "taken", blocker: "held", ticket: r.ticket })
         : new BookingFlowError("Someone just booked part of that time. Pick another slot, or join the waiting queue.", 409, "taken", { code: "taken", blocker: "booked", ticket: r.ticket });
     default:
       return new BookingFlowError("That time can't be booked. Pick 30-minute steps in the future, up to 24 hours long.", 422, "validation");
@@ -143,8 +146,10 @@ function createError(r: CreateResult): BookingFlowError {
  * POST /driver/bookings. Checks (in order): an earlier request with the same
  * key, the listing, the driver's vehicle and its fit, the owner's terms
  * version, and the window; then prices it and lets the database claim a
- * space. Instant-book: a 10-minute payment hold through the rush line.
- * Request-to-book: pending_approval until the owner answers.
+ * space. Instant-book: confirmed at once (the rush line still decides who
+ * gets a busy space). Request-to-book: pending_approval until the owner
+ * answers, owner_answer_minutes at most. Either way the price is what the
+ * driver hands the owner in cash.
  */
 export async function createBooking(
   deps: BookingDeps,
@@ -189,6 +194,17 @@ export async function listBookings(deps: BookingDeps, driverId: string): Promise
 export async function activeBooking(deps: BookingDeps, driverId: string): Promise<Booking | null> {
   const row = await deps.db.call<DriverBookingRow | null>("driver_booking_active_json", { p_driver: driverId });
   return row ? deps.toBooking(row) : null;
+}
+
+/**
+ * POST /driver/bookings/:id/cancel. Free: nothing was paid. A request the
+ * owner hasn't answered is withdrawn; a confirmed booking can be cancelled
+ * until it starts. The owner is told.
+ */
+export async function cancelBooking(deps: BookingDeps, input: { driverId: string; bookingId: string; reason: string }): Promise<Booking> {
+  const r = await deps.db.call<{ error?: string }>("booking_cancel_by_driver", { p_booking: input.bookingId, p_driver: input.driverId, p_reason: input.reason });
+  if (r.error) throw new BookingFlowError("This booking can't be cancelled now.", 409, "not_cancellable");
+  return mustLoad(deps, input.bookingId, input.driverId);
 }
 
 // ---------------------------------------------------------------------------
@@ -237,10 +253,8 @@ interface PrepareResult {
 }
 
 /**
- * POST /driver/bookings/:id/extension/check. When the later end is possible it
- * is also offered for payment: the order route charges exactly this price.
- * The slot isn't held meanwhile; payment_capture() re-checks it and refunds
- * in full if someone booked it first.
+ * POST /driver/bookings/:id/extension/check. Is the later end possible, and
+ * what does it cost? The slot isn't held: extendBooking checks again.
  */
 export async function checkExtension(deps: BookingDeps, input: { driverId: string; bookingId: string; newEndsAt: string }): Promise<ExtensionCheck> {
   const b = await mustLoad(deps, input.bookingId, input.driverId);
@@ -269,12 +283,21 @@ export async function checkExtension(deps: BookingDeps, input: { driverId: strin
 }
 
 /**
- * Gives an unpaid hold back (the driver changed the time before paying) and
- * keeps their turn in the rush line. False when it wasn't an unpaid hold.
+ * POST /driver/bookings/:id/extension. Moves the departure later when the
+ * space is still free, at the price checkExtension quoted (worked out here
+ * again). The driver pays the extra to the owner in cash, and the owner is
+ * told how much more to collect.
  */
-export async function releaseHold(db: PaymentsDb, input: { driverId: string; bookingId: string }): Promise<boolean> {
-  const r = await db.call<{ released?: boolean; error?: string }>("booking_hold_release", { p_booking: input.bookingId, p_driver: input.driverId });
-  return r?.released === true;
+export async function extendBooking(deps: BookingDeps, input: { driverId: string; bookingId: string; newEndsAt: string }): Promise<Booking> {
+  const check = await checkExtension(deps, input);
+  if (!check.ok || !check.quote) throw new BookingFlowError(check.reason ?? "The space isn't free for that long.", 409, "unavailable", { latest_possible_end: check.latest_possible_end });
+  const r = await deps.db.call<{ error?: string; ok?: boolean }>("booking_extend", {
+    p_booking: input.bookingId, p_driver: input.driverId, p_new_ends: input.newEndsAt,
+    p_extra_parking_paise: check.quote.parking_fee_paise, p_extra_total_paise: check.quote.total_paise,
+  });
+  if (r.error === "not_active") throw new BookingFlowError("Only an active parking session can be extended.", 409, "not_active");
+  if (r.error || r.ok === false) throw new BookingFlowError("Someone just booked part of that time. Pick an earlier departure.", 409, "unavailable");
+  return mustLoad(deps, input.bookingId, input.driverId);
 }
 
 // ---------------------------------------------------------------------------

@@ -22,7 +22,7 @@ import { ModeSwitch } from "@/components/layout/mode-switch";
 import { cn } from "@/lib/utils";
 import { Notifications, OwnerProfile, Settings, StartHosting } from "./account";
 import { Dashboard, type Run } from "./dashboard";
-import { Payouts, Revenue, Transactions } from "./earnings";
+import { Revenue, Transactions } from "./earnings";
 import { ListingAvailability, ListingDetails, ListingWizard, ParkingIndex } from "./parking";
 import { BookingDetails, CancelBooking, CheckIn, Schedule } from "./schedule";
 import { Button, ButtonLink, EmptyState, InlineMessage, Skeleton } from "./ui";
@@ -44,7 +44,7 @@ function navActive(href: string, path: string) {
   if (href === "/host") return path === "/host";
   if (path === href || path.startsWith(href + "/")) return true;
   return href === "/host/schedule" && path.startsWith("/host/bookings/")
-    || href === "/host/revenue" && ["/host/transactions", "/host/payouts"].includes(path)
+    || href === "/host/revenue" && path === "/host/transactions"
     || href === "/host/profile" && ["/host/settings", "/host/onboarding"].includes(path);
 }
 
@@ -158,7 +158,6 @@ function HostShell({ children }: { children: ReactNode }) {
         break;
       case "revenue": content = <Revenue data={data} />; break;
       case "transactions": content = <Transactions data={data} />; break;
-      case "payouts": content = <Payouts data={data} run={run} busy={busy} />; break;
       case "notifications": content = <Notifications data={data} run={run} busy={busy} />; break;
       case "profile": content = <OwnerProfile owner={data.owner} run={run} busy={busy} />; break;
       case "onboarding": content = <OwnerProfile owner={data.owner} onboarding run={run} busy={busy} />; break;

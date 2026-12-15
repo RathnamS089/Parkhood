@@ -1,4 +1,4 @@
-import type { BookingStatus, CancellationPolicy, CancellationPolicyKey, Facility, PaymentStatus, PlaceCategory, VehicleType } from "@shared/driver/types";
+import type { BookingStatus, CancellationPolicy, CancellationPolicyKey, CashStatus, Facility, PlaceCategory, VehicleType } from "@shared/driver/types";
 
 export const VEHICLE_LABEL: Record<VehicleType, string> = {
   two_wheeler: "Two-wheeler", hatchback: "Hatchback", sedan: "Sedan", suv: "SUV", other: "Other",
@@ -17,7 +17,6 @@ export const PLACE_CATEGORY_LABEL: Record<PlaceCategory, string> = {
 export type Tone = "neutral" | "success" | "warning" | "danger" | "info";
 export const BOOKING_STATUS: Record<BookingStatus, { label: string; tone: Tone }> = {
   pending_approval: { label: "Awaiting owner", tone: "warning" },
-  payment_pending: { label: "Payment pending", tone: "warning" },
   confirmed: { label: "Confirmed", tone: "success" },
   active: { label: "Parked now", tone: "info" },
   completed: { label: "Completed", tone: "neutral" },
@@ -27,20 +26,23 @@ export const BOOKING_STATUS: Record<BookingStatus, { label: string; tone: Tone }
   disputed: { label: "In dispute", tone: "warning" },
 };
 
-export const PAYMENT_STATUS_LABEL: Record<PaymentStatus, string> = {
-  not_started: "Not paid", pending: "Payment pending", authorized: "Authorised", captured: "Paid",
-  failed: "Payment failed", refund_pending: "Refund pending", refunded: "Refunded", partially_refunded: "Partly refunded",
+/** Cash on arrival: where the driver's cash stands (docs/cash-payments.md). */
+export const CASH_STATUS: Record<CashStatus, { label: string; tone: Tone }> = {
+  due: { label: "Cash on arrival", tone: "neutral" },
+  received: { label: "Paid in cash", tone: "success" },
+  not_received: { label: "Cash not received", tone: "danger" },
+  none: { label: "Nothing to pay", tone: "neutral" },
 };
 
 export const POLICIES: Record<CancellationPolicyKey, CancellationPolicy> = {
-  flexible: { key: "flexible", title: "Flexible", summary: "Full refund up to 1 hour before arrival. 50% after that, until arrival.", full_refund_hours: 1, late_refund_percent: 50 },
-  moderate: { key: "moderate", title: "Moderate", summary: "Full refund up to 6 hours before arrival. 50% after that, until arrival.", full_refund_hours: 6, late_refund_percent: 50 },
-  strict: { key: "strict", title: "Strict", summary: "Full refund up to 24 hours before arrival. No refund after that.", full_refund_hours: 24, late_refund_percent: 0 },
+  flexible: { key: "flexible", title: "Flexible", summary: "Nothing is paid upfront, so cancelling is free. Please cancel at least 1 hour before arrival.", full_refund_hours: 1, late_refund_percent: 50 },
+  moderate: { key: "moderate", title: "Moderate", summary: "Nothing is paid upfront, so cancelling is free. Please cancel at least 6 hours before arrival.", full_refund_hours: 6, late_refund_percent: 50 },
+  strict: { key: "strict", title: "Strict", summary: "Nothing is paid upfront, so cancelling is free. Please cancel at least 24 hours before arrival.", full_refund_hours: 24, late_refund_percent: 0 },
 };
 
 /** Tabs on My bookings. */
 export const BOOKING_TABS = {
-  upcoming: ["pending_approval", "payment_pending", "confirmed"],
+  upcoming: ["pending_approval", "confirmed"],
   active: ["active"],
   completed: ["completed", "disputed"],
   cancelled: ["cancelled", "expired", "no_show"],

@@ -9,6 +9,7 @@ import { isMockMode } from "@shared/driver/config";
 import { useCountdown } from "@/driver/hooks/use-countdown";
 import { useAsync } from "@/driver/hooks/use-async";
 import { BOOKING_TABS, type BookingTab } from "@shared/driver/lib/labels";
+import { cashSummary } from "@/driver/lib/cash";
 import { formatINR } from "@/driver/lib/money";
 import { bookingActions } from "@/driver/lib/rules";
 import { fmtTime, istParts, relativeDay, serverNow } from "@shared/driver/lib/time";
@@ -89,13 +90,12 @@ function BookingRow({ b, onSheet }: { b: Booking; onSheet: (k: "cancel" | "repor
           <div className="flex items-center justify-between gap-2"><StatusBadge b={b} /><span className="font-mono text-xs text-muted-foreground">{b.reference}</span></div>
           <p className="mt-1 truncate font-semibold">{b.parking.title}</p>
           <p className="text-sm text-muted-foreground">{relativeDay(istParts(b.starts_at).date)} · {fmtTime(b.starts_at)} – {fmtTime(b.ends_at)}</p>
-          <p className="text-sm text-muted-foreground">{maskPlate(b.vehicle.registration_number)} · {formatINR(b.total_paise)}</p>
+          <p className="text-sm text-muted-foreground">{maskPlate(b.vehicle.registration_number)} · {b.cash.status === "none" ? formatINR(b.total_paise) : cashSummary(b)}</p>
         </div>
         <ChevronRight className="size-5 self-center text-muted-foreground" />
       </Link>
       <div className="no-scrollbar flex gap-2 overflow-x-auto border-t border-border px-3 py-2.5">
         <Button size="sm" variant="ghost" asChild><Link href={`/bookings/${b.id}`}>View details</Link></Button>
-        {act.pay && <Button size="sm" asChild><Link href={`/checkout?booking=${b.id}`}>Pay now</Link></Button>}
         {act.checkIn && <Button size="sm" asChild><Link href={`/bookings/${b.id}/check-in`}><LogIn />Check in</Link></Button>}
         {b.status === "active" && <Button size="sm" asChild><Link href={`/bookings/${b.id}/active`}><Timer />Open</Link></Button>}
         {act.navigate && nav && <Button size="sm" variant="secondary" asChild><a href={nav} target="_blank" rel="noreferrer"><Navigation />Navigate</a></Button>}
@@ -130,7 +130,7 @@ function QueueRow({ w, onChange }: { w: WaitlistEntry; onChange: () => void }) {
       {w.status === "offered" && left && left.ms > 0 && <p role="timer" className="text-sm font-medium text-accent-text">Accept within {left.m}:{String(left.s).padStart(2, "0")} or it goes to the next driver.</p>}
       <div className="flex flex-wrap gap-2">
         {w.status === "offered" && (
-          <Button size="sm" loading={busy} onClick={() => run(async () => { const b = await waitlistService.accept(w.id); toast.success("Slot is yours for 10 minutes. Pay to book it."); router.push(`/checkout?booking=${b.id}`); })}>Accept and pay</Button>
+          <Button size="sm" loading={busy} onClick={() => run(async () => { const b = await waitlistService.accept(w.id); toast.success("Booked", { description: `Pay ${b.owner.first_name} ${formatINR(b.cash.amount_paise)} in cash when you arrive.` }); router.push(`/bookings/${b.id}?confirmed=1`); })}>Accept and book</Button>
         )}
         {w.status === "waiting" && isMockMode && (
           <Button size="sm" variant="outline" loading={busy} onClick={() => run(async () => { await mockWaitlist.simulateRelease(w.id); toast("Simulated: the driver didn't show up"); onChange(); })}>Simulate no-show (mock)</Button>

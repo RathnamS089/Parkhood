@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { buildQuote, formatINR, overstayCharge, parkingFee, platformFee, taxOn } from "@/driver/lib/money";
+import { buildQuote, formatINR, overstayCharge, parkingFee } from "@/driver/lib/money";
+import { cashSummary } from "@/driver/lib/cash";
 import { firstBlocked, selectionFromTimes, tapSlot, viewState } from "@/driver/lib/slots";
 import { applyFilters, activeFilterCount, sortResults } from "@shared/driver/lib/search";
-import { bookingActions, checkInOpensAt, refundFor } from "@/driver/lib/rules";
+import { bookingActions, checkInOpensAt } from "@/driver/lib/rules";
 import { addDays, countdown, fromIST, istParts, syncServerClock, serverNow } from "@shared/driver/lib/time";
 import { POLICIES } from "@shared/driver/lib/labels";
 import type { Booking, ParkingSummary, Slot } from "@shared/driver/types";
@@ -14,19 +15,13 @@ describe("pricing (integer paise)", () => {
     expect(parkingFee(4500, 90)).toBe(6750);
     expect(parkingFee(4000, 0)).toBe(0);
   });
-  it("platform fee is 10% with a ₹5 minimum, GST 18% on the fee only", () => {
-    expect(platformFee(2000)).toBe(500);
-    expect(platformFee(10000)).toBe(1000);
-    expect(platformFee(0)).toBe(0);
-    expect(taxOn(1000)).toBe(180);
-  });
-  it("builds a quote whose lines add up to the total", () => {
+  it("builds a quote with no fee or tax on top: the total is the cash the driver pays the owner", () => {
     const q = buildQuote({ parkingId: "p", hourlyPaise: 4500, startsAt: "2027-01-11T10:00:00+05:30", endsAt: "2027-01-11T11:30:00+05:30", source: "mock" });
     expect(q.minutes).toBe(90);
     expect(q.parking_fee_paise).toBe(6750);
-    expect(q.platform_fee_paise).toBe(675);
-    expect(q.tax_paise).toBe(122);
-    expect(q.total_paise).toBe(7547);
+    expect(q.total_paise).toBe(6750);
+    expect(q).not.toHaveProperty("platform_fee_paise");
+    expect(q).not.toHaveProperty("tax_paise");
     expect(q.lines.reduce((a, l) => a + l.paise, 0)).toBe(q.total_paise);
     expect(Number.isInteger(q.total_paise)).toBe(true);
   });
@@ -36,7 +31,7 @@ describe("pricing (integer paise)", () => {
     expect(overstayCharge(4000, 45)).toBe(6000);
   });
   it("formats rupees for India", () => {
-    expect(formatINR(7547)).toBe("₹75.47");
+    expect(formatINR(6750)).toBe("₹67.50");
     expect(formatINR(120000)).toBe("₹1,200");
   });
 });
@@ -103,11 +98,18 @@ describe("search filters and sorting", () => {
 
 describe("booking rules", () => {
   const start = Date.parse("2027-01-11T10:00:00+05:30");
-  const b = { total_paise: 7547, parking_fee_paise: 6750, starts_at: new Date(start).toISOString() };
-  it("refunds per cancellation policy", () => {
-    expect(refundFor(POLICIES.flexible, b, start - 2 * 3_600_000)).toEqual({ paise: 7547, full: true });
-    expect(refundFor(POLICIES.flexible, b, start - 30 * 60_000)).toEqual({ paise: 3375, full: false });
-    expect(refundFor(POLICIES.flexible, b, start + 60_000)).toEqual({ paise: 0, full: false });
+  const b = { total_paise: 6750, parking_fee_paise: 6750, starts_at: new Date(start).toISOString() };
+  it("says cancelling is free in every policy, since nothing is paid upfront", () => {
+    for (const p of Object.values(POLICIES)) expect(p.summary).toMatch(/^Nothing is paid upfront, so cancelling is free\./);
+  });
+  it("sums up the cash for cards and lists", () => {
+    const base = { owner: { id: "o", first_name: "Ravi", avatar_url: null }, status: "confirmed" as const, checked_in_at: null };
+    const c = (status: Booking["cash"]["status"]) => ({ amount_paise: 12000, status, received_at: null, reported_at: null });
+    expect(cashSummary({ ...base, cash: c("due") })).toBe("₹120 cash to Ravi on arrival");
+    expect(cashSummary({ ...base, status: "active", checked_in_at: "2027-01-11T04:30:00Z", cash: c("due") })).toBe("Pay Ravi ₹120 in cash now");
+    expect(cashSummary({ ...base, cash: c("received") })).toBe("₹120 paid in cash");
+    expect(cashSummary({ ...base, cash: c("not_received") })).toBe("₹120 cash: Ravi says it wasn't received");
+    expect(cashSummary({ ...base, status: "cancelled", cash: c("none") })).toBe("Nothing to pay");
   });
   it("opens check-in 30 minutes before arrival", () => {
     expect(checkInOpensAt(b)).toBe(start - 30 * 60_000);

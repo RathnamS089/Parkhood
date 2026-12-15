@@ -5,10 +5,10 @@
  */
 import { describe, expect, it } from "vitest";
 import {
-  activeBooking, BookingFlowError, checkExtension, checkIn, checkOut, createBooking, listBookings, messageOwner, quoteBooking, releaseHold, reportIssue,
-  submitReview, type BookingDeps, type ListingRow,
+  activeBooking, BookingFlowError, cancelBooking, checkExtension, checkIn, checkOut, createBooking, extendBooking, listBookings, messageOwner, quoteBooking,
+  reportIssue, submitReview, type BookingDeps, type ListingRow,
 } from "@backend/lib/bookings/flow";
-import { toDriverBooking, type DriverBookingRow } from "@backend/lib/payments/booking-dto";
+import { toDriverBooking, type DriverBookingRow } from "@backend/lib/bookings/booking-dto";
 
 const at = (local: string) => new Date(`${local}+05:30`).toISOString();
 const NOW = Date.parse(at("2027-01-13T09:05:00"));
@@ -30,13 +30,14 @@ function listing(over: Partial<ListingRow> = {}): ListingRow {
 
 function row(over: Partial<DriverBookingRow> = {}): DriverBookingRow {
   return {
-    id: BOOKING, reference: "ABCD1234", db_status: "payment_pending", payment_status: "not_started",
+    id: BOOKING, reference: "ABCD1234", db_status: "confirmed",
     parking: { id: PARKING, title: "Covered spot", approx_area: "JP Nagar", is_mock: false, approx_location: { lat: 12.9, lng: 77.58 }, cover_photo_path: null },
     owner: { id: "h", first_name: "Asha", avatar_url: null },
     vehicle: { id: VEHICLE, type: "sedan", registration_number: "KA01AB1234", make_model: "Honda City" },
     starts_at: at("2027-01-13T10:00:00"), ends_at: at("2027-01-13T12:00:00"), checked_in_at: null, checked_out_at: null,
-    hold_expires_at: at("2027-01-13T09:15:00"), parking_fee_paise: 8000, platform_fee_paise: 800, tax_paise: 144, total_paise: 8944, refund_paise: 0,
-    cancellation_policy: "moderate", access_method: "open_access", access: null, extensions: [], reviewed: false, payment: null,
+    hold_expires_at: null, parking_fee_paise: 8000, total_paise: 8000,
+    cash: { amount_paise: 8000, status: "due", received_at: null, reported_at: null },
+    cancellation_policy: "moderate", access_method: "open_access", access: null, extensions: [], reviewed: false,
     created_at: at("2027-01-13T09:05:00"), ...over,
   };
 }
@@ -78,7 +79,8 @@ describe("quoteBooking", () => {
   it("prices published listings on the server", async () => {
     const { deps } = fakeDeps({ booking_listing_json: () => listing() });
     const q = await quoteBooking(deps.db, { parkingId: PARKING, startsAt: at("2027-01-13T10:00:00"), endsAt: at("2027-01-13T12:00:00") }, NOW);
-    expect(q).toMatchObject({ total_paise: 8944, source: "backend" });
+    expect(q).toMatchObject({ parking_fee_paise: 8000, total_paise: 8000, source: "backend" });
+    expect(q).not.toHaveProperty("platform_fee_paise");
   });
   it("is 404 for unpublished listings and 422 for a bad window", async () => {
     const { deps } = fakeDeps({ booking_listing_json: () => listing({ status: "paused" }) });
@@ -98,13 +100,13 @@ describe("createBooking", () => {
       driver_booking_json: () => row(),
     });
     const b = await createBooking(deps, { driverId: DRIVER, body: body({ rush_ticket_id: "t1" }), idempotencyKey: "key-12345678" }, NOW);
-    expect(b).toMatchObject({ id: BOOKING, status: "payment_pending", total_paise: 8944 });
+    expect(b).toMatchObject({ id: BOOKING, status: "confirmed", total_paise: 8000, cash: { amount_paise: 8000, status: "due" } });
     const create = calls.find((c) => c.fn === "driver_booking_create")!.args;
     expect(create).toMatchObject({
       p_driver: DRIVER, p_property: PARKING, p_vehicle: VEHICLE, p_ticket: "t1", p_idempotency_key: "key-12345678", p_terms_version: TERMS,
-      p_price: { parking_fee_paise: 8000, service_fee_paise: 800, tax_paise: 144, total_paise: 8944 },
+      p_price: { parking_fee_paise: 8000, service_fee_paise: 0, tax_paise: 0, total_paise: 8000 },
     });
-    // The browser never sets the commission or the host's share.
+    // No fees, and the browser never sets the commission or the host's share.
     expect(create.p_price).not.toHaveProperty("commission_paise");
   });
 
@@ -133,7 +135,7 @@ describe("createBooking", () => {
     const ticket = { id: "t1", state: "waiting", position: 3 };
     const answers: [object, object][] = [
       [{ error: "queue", ticket }, { status: 409, code: "queue", details: { code: "queue", ticket } }],
-      [{ error: "taken", blocker: "held" }, { status: 409, code: "taken", details: { code: "taken", blocker: "held" } }],
+      [{ error: "taken", blocker: "held" }, { status: 409, code: "taken", details: { code: "taken", blocker: "held" }, message: expect.stringContaining("Someone is booking part of that time right now.") }],
       [{ error: "taken", blocker: "booked" }, { status: 409, code: "taken", message: "Someone just booked part of that time. Pick another slot, or join the waiting queue." }],
       [{ error: "closed" }, { status: 409, code: "taken", details: { blocker: "closed" } }],
       [{ error: "already_holding", booking_id: BOOKING }, { status: 409, code: "already_holding", details: { booking_id: BOOKING } }],
@@ -150,7 +152,9 @@ describe("createBooking", () => {
 describe("reading", () => {
   it("maps the list and the active booking", async () => {
     const { deps } = fakeDeps({ driver_bookings_json: () => [row(), row({ id: "b2", db_status: "checked_in" })], driver_booking_active_json: () => null });
-    expect((await listBookings(deps, DRIVER)).map((b) => b.status)).toEqual(["payment_pending", "active"]);
+    expect((await listBookings(deps, DRIVER)).map((b) => b.status)).toEqual(["confirmed", "active"]);
+    // Old holds from before cash on arrival read as expired.
+    expect(deps.toBooking(row({ db_status: "payment_pending" })).status).toBe("expired");
     expect(await activeBooking(deps, DRIVER)).toBeNull();
   });
 });
@@ -185,7 +189,7 @@ describe("check-in and check-out", () => {
     const { deps } = fakeDeps({ booking_check_out: () => ({ booking_id: BOOKING, actual_minutes: 205, overstay_minutes: 25, overstay_paise: 3000 }), driver_booking_json: () => done });
     const s = await checkOut(deps, { driverId: DRIVER, bookingId: BOOKING });
     expect(s.additional_charges).toEqual([{ label: "Overstay 25 min (after 10 min grace)", paise: 3000 }]);
-    expect(s).toMatchObject({ actual_minutes: 205, final_amount_paise: 8944 + 4940 + 3000 });
+    expect(s).toMatchObject({ actual_minutes: 205, final_amount_paise: 8000 + 4940 + 3000 });
     const refused = fakeDeps({ booking_check_out: () => ({ error: "not_active" }) });
     expect(await refusal(checkOut(refused.deps, { driverId: DRIVER, bookingId: BOOKING }))).toMatchObject({ status: 409 });
   });
@@ -200,9 +204,9 @@ describe("checkExtension", () => {
       booking_extension_prepare: () => ({ ok: true, extension_id: "e1", latest_possible_end: at("2027-01-13T15:00:00") }),
     });
     const r = await checkExtension(deps, { driverId: DRIVER, bookingId: BOOKING, newEndsAt: at("2027-01-13T13:00:00") });
-    expect(r).toMatchObject({ ok: true, reason: null, quote: { starts_at: at("2027-01-13T12:00:00"), parking_fee_paise: 4000, total_paise: 4000 + 500 + 90 } });
+    expect(r).toMatchObject({ ok: true, reason: null, quote: { starts_at: at("2027-01-13T12:00:00"), parking_fee_paise: 4000, total_paise: 4000 } });
     expect(r.latest_possible_end).toBe(at("2027-01-13T15:00:00"));
-    expect(calls.find((c) => c.fn === "booking_extension_prepare")!.args).toMatchObject({ p_extra_parking_paise: 4000, p_extra_total_paise: 4590 });
+    expect(calls.find((c) => c.fn === "booking_extension_prepare")!.args).toMatchObject({ p_extra_parking_paise: 4000, p_extra_total_paise: 4000 });
   });
 
   it("explains why not, with the latest possible end", async () => {
@@ -220,6 +224,49 @@ describe("checkExtension", () => {
   });
 });
 
+describe("extendBooking", () => {
+  const active = row({ db_status: "active" });
+
+  it("checks again, then applies it at the quoted price", async () => {
+    const { deps, calls } = fakeDeps({
+      driver_booking_json: () => active, booking_listing_json: () => listing(),
+      booking_extension_prepare: () => ({ ok: true, extension_id: "e1", latest_possible_end: at("2027-01-13T15:00:00") }),
+      booking_extend: () => ({ ok: true, extension_id: "e1" }),
+    });
+    await extendBooking(deps, { driverId: DRIVER, bookingId: BOOKING, newEndsAt: at("2027-01-13T13:00:00") });
+    expect(calls.find((c) => c.fn === "booking_extend")!.args).toEqual({
+      p_booking: BOOKING, p_driver: DRIVER, p_new_ends: at("2027-01-13T13:00:00"), p_extra_parking_paise: 4000, p_extra_total_paise: 4000,
+    });
+  });
+
+  it("refuses when the space isn't free, or someone took it in between", async () => {
+    const busy = fakeDeps({
+      driver_booking_json: () => active, booking_listing_json: () => listing(),
+      booking_extension_prepare: () => ({ ok: false, reason: "unavailable", latest_possible_end: at("2027-01-13T12:30:00") }),
+    });
+    expect(await refusal(extendBooking(busy.deps, { driverId: DRIVER, bookingId: BOOKING, newEndsAt: at("2027-01-13T14:00:00") })))
+      .toMatchObject({ status: 409, code: "unavailable", details: { latest_possible_end: at("2027-01-13T12:30:00") } });
+    expect(busy.fns()).not.toContain("booking_extend");
+    const raced = fakeDeps({
+      driver_booking_json: () => active, booking_listing_json: () => listing(),
+      booking_extension_prepare: () => ({ ok: true, extension_id: "e1", latest_possible_end: null }),
+      booking_extend: () => ({ ok: false, reason: "unavailable" }),
+    });
+    expect(await refusal(extendBooking(raced.deps, { driverId: DRIVER, bookingId: BOOKING, newEndsAt: at("2027-01-13T13:00:00") })))
+      .toMatchObject({ status: 409, code: "unavailable" });
+  });
+});
+
+describe("cancelBooking", () => {
+  it("cancels for free and returns the booking, or says it can't", async () => {
+    const { deps, calls } = fakeDeps({ booking_cancel_by_driver: () => ({ booking_id: BOOKING }), driver_booking_json: () => row({ db_status: "cancelled", cancelled_by: "driver" }) });
+    expect(await cancelBooking(deps, { driverId: DRIVER, bookingId: BOOKING, reason: "Plans changed" })).toMatchObject({ status: "cancelled", cancelled_by: "driver" });
+    expect(calls[0]).toEqual({ fn: "booking_cancel_by_driver", args: { p_booking: BOOKING, p_driver: DRIVER, p_reason: "Plans changed" } });
+    const late = fakeDeps({ booking_cancel_by_driver: () => ({ error: "not_cancellable" }) });
+    expect(await refusal(cancelBooking(late.deps, { driverId: DRIVER, bookingId: BOOKING, reason: "" }))).toMatchObject({ status: 409, code: "not_cancellable" });
+  });
+});
+
 describe("after the stay", () => {
   it("maps review, issue and message refusals", async () => {
     const review = (error: string) => fakeDeps({ booking_review_create: () => ({ error }) }).deps;
@@ -232,8 +279,4 @@ describe("after the stay", () => {
       .toMatchObject({ status: 409 });
   });
 
-  it("releases only an unpaid hold", async () => {
-    expect(await releaseHold(fakeDeps({ booking_hold_release: () => ({ released: true }) }).deps.db, { driverId: DRIVER, bookingId: BOOKING })).toBe(true);
-    expect(await releaseHold(fakeDeps({ booking_hold_release: () => ({ error: "not_held" }) }).deps.db, { driverId: DRIVER, bookingId: BOOKING })).toBe(false);
-  });
 });

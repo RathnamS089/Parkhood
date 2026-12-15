@@ -1,13 +1,5 @@
 import { RULES } from "@shared/driver/config";
-import type { Booking, CancellationPolicy } from "@shared/driver/types";
-
-/** Refund for a driver cancellation at `now`. Platform fee and GST are refunded only with a full refund. */
-export function refundFor(policy: CancellationPolicy, b: Pick<Booking, "total_paise" | "parking_fee_paise" | "starts_at">, now: number) {
-  const hoursBefore = (Date.parse(b.starts_at) - now) / 3_600_000;
-  if (hoursBefore >= policy.full_refund_hours) return { paise: b.total_paise, full: true };
-  if (hoursBefore > 0) return { paise: Math.round((b.parking_fee_paise * policy.late_refund_percent) / 100), full: false };
-  return { paise: 0, full: false };
-}
+import type { Booking } from "@shared/driver/types";
 
 export function checkInOpensAt(b: Pick<Booking, "starts_at">) {
   return Date.parse(b.starts_at) - RULES.checkInOpensMinutesBefore * 60_000;
@@ -21,9 +13,8 @@ export function checkInDeadline(b: Pick<Booking, "starts_at">) {
 /** Which actions the UI offers. The backend re-validates every one of them. */
 export function bookingActions(b: Booking, now: number) {
   const start = Date.parse(b.starts_at), end = Date.parse(b.ends_at);
-  const upcoming = b.status === "confirmed" || b.status === "pending_approval" || b.status === "payment_pending";
+  const upcoming = b.status === "confirmed" || b.status === "pending_approval";
   return {
-    pay: b.status === "payment_pending",
     navigate: (b.status === "confirmed" || b.status === "active") && !!b.access,
     checkIn: b.status === "confirmed" && now >= checkInOpensAt(b) && now < Math.min(end, checkInDeadline(b)),
     checkInOpensSoon: b.status === "confirmed" && now < checkInOpensAt(b),

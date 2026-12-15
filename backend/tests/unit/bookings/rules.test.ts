@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { gstPaise, platformFeePaise, priceForDb, serverQuote } from "@backend/lib/bookings/pricing";
+import { priceForDb, serverQuote } from "@backend/lib/bookings/pricing";
 import { fitProblem, listingTermsVersion, splitTermLines, termsVersion, windowProblem } from "@backend/lib/bookings/rules";
 
 const at = (local: string) => new Date(`${local}+05:30`).toISOString();
@@ -61,21 +61,12 @@ describe("fitProblem (shared/lib/fit.ts rules)", () => {
 
 describe("serverQuote", () => {
   const id = "6b1f0c2e-8a4d-4c7e-9f00-000000000001";
-  it("prices per started 30 minutes, 10% platform fee, GST on the fee only", () => {
+  it("prices per started 30 minutes, with no fee or tax on top: the total is the cash the driver pays the owner", () => {
     const q = serverQuote(id, { hourly_paise: 4000 }, at("2027-01-13T10:00:00"), at("2027-01-13T12:00:00"));
-    expect(q).toMatchObject({ parking_id: id, minutes: 120, parking_fee_paise: 8000, platform_fee_paise: 800, tax_paise: 144, total_paise: 8944, source: "backend" });
-    expect(q.lines).toEqual([
-      { label: "₹40 × 2 h", paise: 8000 },
-      { label: "Platform fee", paise: 800 },
-      { label: "GST (18% on platform fee)", paise: 144 },
-    ]);
-  });
-  it("charges at least ₹5 platform fee", () => {
-    expect(platformFeePaise(2500)).toBe(500);
-    expect(platformFeePaise(0)).toBe(0);
-    expect(gstPaise(500)).toBe(90);
-    const q = serverQuote(id, { hourly_paise: 1000 }, at("2027-01-13T10:00:00"), at("2027-01-13T11:00:00"));
-    expect(q).toMatchObject({ parking_fee_paise: 1000, platform_fee_paise: 500, tax_paise: 90, total_paise: 1590 });
+    expect(q).toMatchObject({ parking_id: id, minutes: 120, parking_fee_paise: 8000, total_paise: 8000, source: "backend" });
+    expect(q.lines).toEqual([{ label: "₹40 × 2 h", paise: 8000 }]);
+    expect(q).not.toHaveProperty("platform_fee_paise");
+    expect(q).not.toHaveProperty("tax_paise");
   });
   it("uses the listing's weekend rate and keeps the pricing module's lines", () => {
     // 2027-01-16 is a Saturday.
@@ -83,8 +74,8 @@ describe("serverQuote", () => {
     expect(q.parking_fee_paise).toBe(12000);
     expect(q.lines[0]).toEqual({ label: "Parking, 2 h", paise: 12000 });
   });
-  it("hands the database the driver's side only (commission is added there)", () => {
+  it("hands the database the price with zero fees (commission is set there, and is 0)", () => {
     const q = serverQuote(id, { hourly_paise: 4000 }, at("2027-01-13T10:00:00"), at("2027-01-13T12:00:00"));
-    expect(priceForDb(q)).toEqual({ parking_fee_paise: 8000, service_fee_paise: 800, tax_paise: 144, total_paise: 8944, breakdown: { minutes: 120, lines: q.lines, source: "backend" } });
+    expect(priceForDb(q)).toEqual({ parking_fee_paise: 8000, service_fee_paise: 0, tax_paise: 0, total_paise: 8000, breakdown: { minutes: 120, lines: q.lines, source: "backend" } });
   });
 });

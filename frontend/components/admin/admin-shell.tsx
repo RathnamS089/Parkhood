@@ -16,7 +16,7 @@ const NAV = [
   { href: "/admin", label: "Overview", Icon: Gauge, match: (p: string) => p === "/admin" },
   { href: "/admin/listings", label: "Listings", Icon: ShieldCheck, match: (p: string) => p.startsWith("/admin/listings"), count: "listings" as const },
   { href: "/admin/disputes", label: "Disputes", Icon: LifeBuoy, match: (p: string) => p.startsWith("/admin/disputes"), count: "disputes" as const },
-  { href: "/admin/money", label: "Money", Icon: IndianRupee, match: (p: string) => p.startsWith("/admin/money") },
+  { href: "/admin/money", label: "Cash", Icon: IndianRupee, match: (p: string) => p.startsWith("/admin/money") },
   { href: "/admin/users", label: "Users", Icon: Users, match: (p: string) => p.startsWith("/admin/users") },
   { href: "/admin/live", label: "Live", Icon: Activity, match: (p: string) => p.startsWith("/admin/live") },
 ];

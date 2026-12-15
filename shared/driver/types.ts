@@ -20,7 +20,6 @@ export type VehicleType = (typeof VEHICLE_TYPES)[number];
 /** Exact booking status values, the same for drivers, hosts and the backend. */
 export const BOOKING_STATUSES = [
   "pending_approval",
-  "payment_pending",
   "confirmed",
   "active",
   "completed",
@@ -31,9 +30,26 @@ export const BOOKING_STATUSES = [
 ] as const;
 export type BookingStatus = (typeof BOOKING_STATUSES)[number];
 
-/** Payment status is tracked separately from the booking status. */
-export const PAYMENT_STATUSES = ["not_started", "pending", "authorized", "captured", "failed", "refund_pending", "refunded", "partially_refunded"] as const;
-export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
+/**
+ * Cash on arrival: nothing is paid in the app. The driver hands the owner the
+ * amount in cash at the space, and the owner marks it received.
+ *   due           pay on arrival (or, once checked in, now)
+ *   received      the owner confirmed they were paid
+ *   not_received  the owner says they weren't paid; ParkFee follows it up (admin dispute)
+ *   none          nothing to pay: the booking was declined, cancelled, expired or missed
+ */
+export const CASH_STATUSES = ["due", "received", "not_received", "none"] as const;
+export type CashStatus = (typeof CASH_STATUSES)[number];
+
+export interface BookingCash {
+  /** What to hand the owner: the parking charges, plus extensions and any overstay. */
+  amount_paise: Paise;
+  status: CashStatus;
+  /** When the owner marked it received. */
+  received_at: ISODateTime | null;
+  /** When the owner reported it not received. */
+  reported_at: ISODateTime | null;
+}
 
 export type AccessMethod = "open_access" | "host_assisted" | "security_assisted";
 export type CheckInMethod = "otp" | "qr" | "self";
@@ -238,14 +254,14 @@ export interface DayAvailability {
 }
 
 export interface PriceLine { label: string; paise: Paise }
+/** The price of a stay. ParkFee adds no fee: the driver pays the owner the parking charges in cash. */
 export interface Quote {
   parking_id: UUID;
   starts_at: ISODateTime;
   ends_at: ISODateTime;
   minutes: number;
   parking_fee_paise: Paise;
-  platform_fee_paise: Paise;
-  tax_paise: Paise;
+  /** Same as parking_fee_paise: there are no other charges. */
   total_paise: Paise;
   lines: PriceLine[];
   /** "estimate" when computed in the browser; "backend" when the shared API priced it. */
@@ -277,7 +293,6 @@ export interface Booking {
   id: UUID;
   reference: string;
   status: BookingStatus;
-  payment_status: PaymentStatus;
   parking: Pick<ParkingSummary, "id" | "title" | "approx_area" | "approx_location" | "cover_photo" | "is_mock">;
   owner: Pick<OwnerPublic, "id" | "first_name" | "avatar_url">;
   vehicle: Pick<Vehicle, "id" | "type" | "registration_number" | "make" | "model" | "colour">;
@@ -285,25 +300,19 @@ export interface Booking {
   ends_at: ISODateTime;
   checked_in_at: ISODateTime | null;
   checked_out_at: ISODateTime | null;
-  /**
-   * payment_pending: when the 10-minute payment hold ends. pending_approval:
-   * when the owner must answer by (the booking is paid; no answer by then
-   * means a full refund).
-   */
+  /** pending_approval: when the owner must answer by. No answer by then and the request expires. */
   hold_expires_at: ISODateTime | null;
-  /**
-   * A request-to-book space: the driver pays first, then the owner accepts
-   * (confirmed) or declines (cancelled, full refund). Older bookings don't have it.
-   */
+  /** A request-to-book space: the owner accepts (confirmed) or declines (cancelled). */
   needs_approval?: boolean;
   /** Who cancelled, once status is cancelled. "owner" means the owner declined or cancelled. */
   cancelled_by?: "driver" | "owner" | "admin" | "system" | null;
   parking_fee_paise: Paise;
-  platform_fee_paise: Paise;
-  tax_paise: Paise;
+  /** The booked time's price (the parking charges; no fees). */
   total_paise: Paise;
+  /** Added at check-out (overstay). */
   additional_charges: PriceLine[];
-  refund_paise: Paise;
+  /** Cash on arrival: what to hand the owner, and whether they've confirmed it. */
+  cash: BookingCash;
   cancellation_policy: CancellationPolicy;
   access_method: AccessMethod;
   access: BookingAccess | null;
@@ -314,12 +323,6 @@ export interface Booking {
   /** What the owner sees about the driver: masked. */
   driver_details: DriverDetailsPublic | null;
   terms_version: string | null;
-  /** Set once a payment was attempted. Older mock bookings don't have it. */
-  payment?: BookingPayment | null;
-  /** ParkFee cash used on this booking (the rest was paid by card/UPI). */
-  cashback_used_paise?: Paise;
-  /** Part of refund_paise that went back as ParkFee cash instead of to the card/UPI. */
-  cashback_returned_paise?: Paise;
   created_at: ISODateTime;
   /** Server clock when this object was produced, for countdowns. */
   server_now: ISODateTime;
@@ -332,43 +335,9 @@ export interface CheckoutSummary {
   final_amount_paise: Paise;
 }
 
-export interface PaymentOrder {
-  id: string;
-  booking_id: UUID;
-  amount_paise: Paise;
-  currency: "INR";
-  provider: "mock" | "razorpay";
-  /** Razorpay key id (public) when provider is razorpay. */
-  key_id: string | null;
-  purpose: "booking" | "extension";
-  /** True for Razorpay test keys (rzp_test_…): no real money moves. */
-  test_mode?: boolean;
-  /** Booking holds: Checkout closes itself when the hold runs out. */
-  hold_expires_at?: ISODateTime | null;
-  /** ParkFee cash taken off this order (amount_paise is what's left to pay). */
-  cashback_paise?: Paise;
-}
-
-/** How a booking was paid, for the booking page and receipt. */
-export interface BookingPayment {
-  provider: "mock" | "razorpay";
-  /** Razorpay payment id (pay_…), or the mock id. */
-  payment_id: string | null;
-  /** card, upi, netbanking, wallet… when Razorpay reports it. */
-  method: string | null;
-  test_mode: boolean;
-}
-
-export interface PaymentResult {
-  status: "captured" | "failed";
-  provider: "mock" | "razorpay";
-  payment_id: string | null;
-  message: string | null;
-}
-
 export interface Notification {
   id: UUID;
-  kind: "booking" | "payment" | "reminder" | "system";
+  kind: "booking" | "cash" | "reminder" | "system";
   title: string;
   body: string;
   href: string | null;
@@ -429,55 +398,4 @@ export interface WaitlistEntry {
   offer_expires_at: ISODateTime | null;
   booking_id: UUID | null;
   created_at: ISODateTime;
-}
-
-/* Rewards (ParkFee cash) ------------------------------------------------------ */
-
-/**
- * A scratch card earned by paying for a booking (or the welcome gift). The amount stays hidden
- * (null) until it's scratched. pending: unlocks when the driver checks out.
- * available: counts toward the balance until expires_at. void: the booking
- * was cancelled or missed before it unlocked.
- */
-export type CashbackStatus = "pending" | "available" | "used" | "expired" | "void";
-export interface ScratchCard {
-  id: UUID;
-  kind: "cashback" | "welcome";
-  booking_id: UUID | null;
-  booking_reference: string | null;
-  /** The parking space, or "Welcome to ParkFee" for the sign-up gift. */
-  title: string;
-  scratched: boolean;
-  amount_paise: Paise | null;
-  status: CashbackStatus;
-  created_at: ISODateTime;
-  unlocked_at: ISODateTime | null;
-  expires_at: ISODateTime | null;
-}
-
-export interface RewardsActivity {
-  id: string;
-  /** cashback: from a booking. welcome: sign-up gift. returned: given back after a cancellation. used: spent at checkout. */
-  kind: "cashback" | "welcome" | "returned" | "used";
-  title: string;
-  detail: string;
-  /** Positive adds to the balance, negative takes from it. */
-  amount_paise: Paise;
-  status: CashbackStatus;
-  at: ISODateTime;
-  expires_at: ISODateTime | null;
-  booking_id: UUID | null;
-}
-
-export interface RewardsSummary {
-  balance_paise: Paise;
-  lifetime_paise: Paise;
-  used_paise: Paise;
-  expired_paise: Paise;
-  /** Scratched cashback that unlocks after the driver checks out. */
-  pending_paise: Paise;
-  unscratched: number;
-  next_expiry: { amount_paise: Paise; expires_at: ISODateTime } | null;
-  cards: ScratchCard[];
-  activity: RewardsActivity[];
 }

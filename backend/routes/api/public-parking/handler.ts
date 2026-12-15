@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { OSM_ATTRIBUTION, OSM_COPYRIGHT_URL } from "@shared/lib/osm-parking";
 import { publicLotsNear } from "@backend/lib/osm-parking-source";
-import { fail, ok } from "@backend/lib/payments/route-helpers";
+import { fail, ok } from "@backend/lib/server-db";
 import { rateLimit } from "@backend/lib/rate-limit";
 
 const schema = z.object({

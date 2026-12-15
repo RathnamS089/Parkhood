@@ -1,9 +1,7 @@
 "use client";
 import { AnimatePresence, motion } from "framer-motion";
-import { Clock } from "lucide-react";
 import type { RushRoom } from "@/driver/hooks/use-rush";
 import { useTicker } from "@/driver/hooks/use-rush";
-import { fmtTime } from "@shared/driver/lib/time";
 import type { TicketView } from "@shared/lib/rush/types";
 import { cn } from "@/lib/utils";
 import { Button } from "./ui";
@@ -110,31 +108,5 @@ export function TurnBar({ room, onRejoin }: { room: RushRoom; onRejoin: () => vo
         <div className="h-full rounded-full bg-background transition-[width] duration-500 ease-linear" style={{ width: `${Math.min(100, (left / total) * 100)}%` }} />
       </div>
     </motion.div>
-  );
-}
-
-/**
- * Checkout's hold countdown, like a cinema seat lock: the time is yours until
- * it reaches zero, then it goes back on sale.
- */
-export function HoldTimer({ expiresAt, startedAt, startsAt, endsAt, now }: { expiresAt: string; startedAt: string; startsAt: string; endsAt: string; now: number }) {
-  const total = Math.max(1, Date.parse(expiresAt) - Date.parse(startedAt));
-  const left = Math.max(0, Date.parse(expiresAt) - now);
-  const urgent = left < 60_000;
-  return (
-    <div className={cn("rounded-2xl px-4 py-3 text-background transition-colors duration-500", urgent ? "bg-destructive" : "bg-foreground")} role="timer" aria-label="Time left on your hold" data-testid="hold-timer">
-      <div className="flex items-center gap-3">
-        <Clock className="size-5 shrink-0 opacity-80" />
-        <div className="min-w-0 flex-1">
-          <p className="font-semibold">Held for you · {fmtTime(startsAt)}–{fmtTime(endsAt)}</p>
-          <p className="text-sm opacity-75">Pay before the timer ends or the time goes back to other drivers.</p>
-        </div>
-        <span className="text-[28px] font-semibold tabular-nums tracking-[-0.02em]">{mmss(left)}</span>
-      </div>
-      <div className="mt-2 h-1 overflow-hidden rounded-full bg-background/20" aria-hidden>
-        <div className="h-full rounded-full bg-background transition-[width] duration-1000 ease-linear" style={{ width: `${(left / total) * 100}%` }} />
-      </div>
-      <span className="sr-only" aria-live="polite">{urgent ? "Less than a minute left on your hold" : ""}</span>
-    </div>
   );
 }

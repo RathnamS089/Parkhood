@@ -1,17 +1,17 @@
 /**
  * The host workspace's rules (shared/owner/domain.ts) and its mock engine
- * (frontend/host/mock): money, hours, check-in, answers and payouts.
+ * (frontend/host/mock): the cash ledger, hours, check-in, answers and cash on arrival.
  * Ported from the separate owner app's tests when it moved into /host.
  */
 import assert from "node:assert/strict";
 import { describe, it as test } from "vitest";
 import {
-  assertListingChange, atLocal, availableWindows, canAct, chartDays, defaultAvailability, displayPlate, entriesBetween,
-  hoursSummary, localDate, net, refreshLedger, totalNet, validateAvailability, weekStart,
+  assertListingChange, atLocal, availableWindows, canAct, cashEntries, chartDays, collectNow, defaultAvailability, displayPlate, entriesBetween,
+  hoursSummary, localDate, totalCollected, totalDue, totalNotReceived, validateAvailability, weekStart,
 } from "@shared/owner/domain";
 import { readCheckInQr, type CheckInCredential } from "@shared/owner/check-in";
 import { demoOtp, demoWorkspace } from "@/host/mock/demo";
-import { expireMockRequests, markMockPayoutSent, requestMockPayout, transitionMockBooking } from "@/host/mock/engine";
+import { expireMockRequests, transitionMockBooking } from "@/host/mock/engine";
 
 /** The demo driver account's sample workspace (the signed-in mock account hosts it). */
 const demo = (at: number) => demoWorkspace({ id: "11111111-2222-4333-8444-555555555555", name: "Demo Driver", email: "driver@parkfee.dev" }, at);
@@ -25,12 +25,14 @@ describe("host workspace rules", () => {
     assert.equal(weekStart("2026-12-13"), "2026-12-07");
   });
 
-  test("aggregates net integer paise after commissions and refunds", () => {
+  test("the cash ledger counts collected cash and keeps a not-received report apart", () => {
     const { entries } = demo(now);
     const filtered = entriesBetween(entries, "2026-11-01", "2026-11-30");
-    assert.ok(filtered.some(item => item.refundPaise > 0));
-    assert.equal(totalNet(filtered), filtered.reduce((sum, item) => sum + item.grossPaise - item.commissionPaise - item.refundPaise, 0));
-    assert.equal(chartDays(entries, "2026-11-01", "2026-11-30").reduce((sum, item) => sum + item.amount, 0), totalNet(filtered));
+    assert.ok(filtered.some(item => item.status === "not_received"), "last month has one report");
+    assert.equal(totalCollected(filtered), filtered.filter(item => item.status === "received").reduce((sum, item) => sum + item.amountPaise, 0));
+    assert.equal(totalNotReceived(filtered), filtered.filter(item => item.status === "not_received").reduce((sum, item) => sum + item.amountPaise, 0));
+    assert.equal(chartDays(entries, "2026-11-01", "2026-11-30").reduce((sum, item) => sum + item.amount, 0), totalCollected(filtered));
+    assert.ok(entries.every(item => !("commissionPaise" in item) && !("refundPaise" in item)), "no commission, no refunds");
   });
 
   test("charts one point per day and labels grouped days by their range", () => {
@@ -40,13 +42,13 @@ describe("host workspace rules", () => {
     assert.deepEqual(month.slice(0, 2).map(point => point.label), ["1 Dec", "2 Dec"]);
     for (const [index, point] of month.entries()) {
       const day = "2026-12-" + String(index + 1).padStart(2, "0");
-      assert.equal(point.amount, totalNet(entriesBetween(entries, day, day)));
+      assert.equal(point.amount, totalCollected(entriesBetween(entries, day, day)));
     }
     assert.deepEqual(chartDays(entries, "2026-12-07", "2026-12-09").map(point => point.label), ["Mon", "Tue", "Wed"]);
     const grouped = chartDays(entries, "2026-11-01", "2026-12-10");
     assert.equal(grouped.length, 31);
     assert.ok(grouped.every(point => /^\d+–\d+ [A-Z][a-z]{2}$|^\d+ [A-Z][a-z]{2}( – \d+ [A-Z][a-z]{2})?$/.test(point.label)), grouped.map(point => point.label).join(", "));
-    assert.equal(grouped.reduce((sum, point) => sum + point.amount, 0), totalNet(entriesBetween(entries, "2026-11-01", "2026-12-10")));
+    assert.equal(grouped.reduce((sum, point) => sum + point.amount, 0), totalCollected(entriesBetween(entries, "2026-11-01", "2026-12-10")));
   });
 
   test("summarises weekly hours by grouping matching days", () => {
@@ -78,62 +80,91 @@ describe("host workspace rules", () => {
     assert.doesNotThrow(() => assertListingChange(listing, { ...listing, capacity: 3 }, state.bookings));
   });
 
-  test("accepting a paid request books it; declining refunds it; no answer expires it", () => {
+  test("accepting a request books it with cash due on arrival; declining or no answer frees the time", () => {
     const state = demo(now);
     const booking = state.bookings[2];
     assert.equal(booking.status, "pending_approval");
-    assert.equal(booking.paymentStatus, "paid");
+    assert.equal(booking.cash.status, "due");
+    assert.equal(booking.cash.amountPaise, 24_000);
     assert.equal(transitionMockBooking(state, booking.id, "approve", {}, now).status, "confirmed");
-    const [entry] = state.entries.filter(item => item.bookingId === booking.id);
-    assert.equal(entry.grossPaise, 24_000);
-    assert.equal(entry.commissionPaise, 3_600, "ParkFee's 15%");
-    assert.equal(entry.status, "pending");
+    assert.equal(booking.cash.status, "due");
+    assert.equal(state.entries.filter(item => item.bookingId === booking.id).length, 0, "nothing on the ledger until the driver arrives");
+    assert.equal(collectNow(booking), false);
 
     const declined = demo(now);
     const request = declined.bookings[2];
     transitionMockBooking(declined, request.id, "reject", {}, now);
     assert.equal(request.status, "cancelled");
-    assert.equal(request.paymentStatus, "refunded");
-    assert.equal(declined.entries.filter(item => item.bookingId === request.id).length, 0);
+    assert.equal(request.cash.status, "none", "nothing was paid, so nothing to refund");
 
     const late = demo(now);
     const lapsed = late.bookings[2];
     assert.throws(() => transitionMockBooking(late, lapsed.id, "approve", {}, Date.parse(lapsed.answerBy!) + 1), /ran out/);
     assert.equal(lapsed.status, "expired");
-    assert.equal(lapsed.paymentStatus, "refunded");
+    assert.equal(lapsed.cash.status, "none");
     assert.equal(expireMockRequests(late, Date.parse(lapsed.answerBy!) + 2), false, "expires once");
   });
 
-  test("an unpaid request from before pay-first waits for payment before OTP check-in", () => {
+  test("on arrival the owner is told to collect the cash, then marks it received", () => {
     const state = demo(now);
-    const booking = state.bookings[2];
-    booking.paymentStatus = "unpaid";
-    booking.answerBy = null;
-    assert.equal(transitionMockBooking(state, booking.id, "approve").status, "payment_pending");
-    assert.equal(booking.paymentStatus, "unpaid");
-    assert.equal(canAct(booking, "check_in"), false);
-    assert.throws(() => transitionMockBooking(state, booking.id, "check_in", { credential: { method: "otp", otp: demoOtp } }, now), /unavailable/);
+    const [booking] = state.bookings;
+    assert.equal(canAct(booking, "cash_received", now), false, "not before the driver arrives");
+    assert.throws(() => transitionMockBooking(state, booking.id, "cash_received", {}, now), /unavailable/);
+    transitionMockBooking(state, booking.id, "check_in", { credential: { method: "otp", otp: demoOtp } }, now);
+    assert.equal(state.notifications[0].kind, "arrival");
+    assert.match(state.notifications[0].title, /arrived: collect ₹[\d,]+ cash$/);
+    assert.equal(collectNow(booking), true);
+    const [entry] = state.entries.filter(item => item.bookingId === booking.id);
+    assert.equal(entry.status, "due");
+    assert.equal(entry.amountPaise, booking.cash.amountPaise);
+    const dueBefore = totalDue(state.entries);
+    const collectedBefore = totalCollected(state.entries);
+
+    transitionMockBooking(state, booking.id, "cash_received", {}, now + 60_000);
+    assert.equal(booking.cash.status, "received");
+    assert.ok(booking.cash.receivedAt);
+    assert.equal(state.notifications[0].kind, "cash");
+    assert.match(state.notifications[0].title, /^Cash received: ₹/);
+    assert.equal(collectNow(booking), false);
+    assert.equal(totalDue(state.entries), dueBefore - booking.cash.amountPaise);
+    assert.equal(totalCollected(state.entries), collectedBefore + booking.cash.amountPaise);
+    assert.throws(() => transitionMockBooking(state, booking.id, "cash_received", {}, now), /unavailable/, "only once");
+    assert.throws(() => transitionMockBooking(state, booking.id, "cash_not_received", {}, now), /unavailable/);
   });
 
-  test("payout requests are records: ready earnings go into one payout, then it is marked sent", () => {
+  test("cash not received is reported once and can still be marked received later", () => {
     const state = demo(now);
-    const ready = state.entries.filter(item => item.status === "available");
-    assert.ok(ready.length > 0);
-    assert.equal(state.payout.eligiblePaise, totalNet(ready));
-    assert.equal(state.payout.canRequest, true);
-    const payout = requestMockPayout(state, now);
-    assert.equal(payout.amountPaise, totalNet(ready));
-    assert.equal(payout.bookings, ready.length);
-    assert.ok(ready.every(item => item.status === "in_payout" && item.payoutId === payout.id));
-    assert.equal(state.payout.eligiblePaise, 0);
-    assert.equal(state.payout.inPayoutPaise, payout.amountPaise);
-    assert.throws(() => requestMockPayout(state, now), /still being paid/);
-    const paidBefore = state.payout.paidPaise ?? 0;
-    markMockPayoutSent(state, payout.id, now);
-    assert.equal(payout.status, "settled");
-    assert.match(payout.reference ?? "", /^DEMO-UTR-/);
-    assert.equal(state.payout.paidPaise, paidBefore + payout.amountPaise);
-    assert.throws(() => requestMockPayout(state, now), /Nothing is ready/);
+    const [booking] = state.bookings;
+    transitionMockBooking(state, booking.id, "check_in", { credential: { method: "otp", otp: demoOtp } }, now);
+    transitionMockBooking(state, booking.id, "cash_not_received", {}, now);
+    assert.equal(booking.cash.status, "not_received");
+    assert.ok(booking.cash.reportedAt);
+    assert.equal(state.notifications[0].title, "Reported: cash not received");
+    assert.equal(state.entries.find(item => item.bookingId === booking.id)?.status, "not_received");
+    assert.throws(() => transitionMockBooking(state, booking.id, "cash_not_received", {}, now), /unavailable/, "reported once");
+    transitionMockBooking(state, booking.id, "cash_received", {}, now);
+    assert.equal(booking.cash.status, "received");
+  });
+
+  test("an approved extension adds to the cash the driver owes", () => {
+    const state = demo(now);
+    const [booking] = state.bookings;
+    const listing = state.listings.find(item => item.id === booking.listingId)!;
+    const before = booking.cash.amountPaise;
+    booking.extension = { endsAt: new Date(Date.parse(booking.endsAt) + 3_600_000).toISOString() };
+    transitionMockBooking(state, booking.id, "approve_extension", {}, now);
+    assert.equal(booking.cash.amountPaise, before + listing.hourlyPaise);
+    assert.equal(booking.expectedPaise, booking.cash.amountPaise);
+  });
+
+  test("the ledger only lists bookings where the driver arrived and owes or paid cash", () => {
+    const state = demo(now);
+    const listed = new Set(cashEntries(state.bookings).map(item => item.bookingId));
+    for (const booking of state.bookings) {
+      const owes = ["active", "completed", "disputed"].includes(booking.status) && booking.cash.status !== "none";
+      if (owes) assert.ok(listed.has(booking.id), booking.reference);
+      if (booking.status === "pending_approval" || booking.cash.status === "none") assert.equal(listed.has(booking.id), false, booking.reference);
+    }
   });
 
   test("requires the demo OTP and settles a departure once", () => {
@@ -141,30 +172,26 @@ describe("host workspace rules", () => {
     const [booking] = state.bookings;
     assert.throws(() => transitionMockBooking(state, booking.id, "check_in", { credential: { method: "otp", otp: "123456" } }, now), /does not match/);
     assert.equal(booking.status, "confirmed");
-    // Paid and confirmed: the earning is already on the ledger, waiting for the stay.
-    assert.equal(state.entries.filter(item => item.bookingId === booking.id).length, 1);
+    // Confirmed but not here yet: nothing to collect, so nothing on the ledger.
+    assert.equal(state.entries.filter(item => item.bookingId === booking.id).length, 0);
     assert.equal(transitionMockBooking(state, booking.id, "check_in", { credential: { method: "otp", otp: demoOtp } }, now).status, "active");
-    const previous = state.payout.pendingPaise;
     assert.equal(transitionMockBooking(state, booking.id, "depart", {}, now).status, "completed");
     assert.throws(() => transitionMockBooking(state, booking.id, "depart"), /unavailable/);
     const entries = state.entries.filter(item => item.bookingId === booking.id);
     assert.equal(entries.length, 1);
-    assert.equal(entries[0].status, "pending");
-    assert.equal(net(entries[0]), booking.expectedPaise);
-    assert.equal(state.payout.pendingPaise, previous);
-    // Ready to pay out a day after the stay.
-    refreshLedger(state, now + 25 * 3_600_000);
-    assert.equal(entries[0].status, "available");
+    assert.equal(entries[0].status, "due", "still to collect after the stay");
+    assert.equal(entries[0].amountPaise, booking.expectedPaise);
+    assert.equal(collectNow(booking), true);
   });
 
-  test("requires a cancellation reason and keeps the refund state separate", () => {
+  test("requires a cancellation reason; a cancelled booking owes no cash", () => {
     const state = demo(now);
     const [booking] = state.bookings;
     assert.throws(() => transitionMockBooking(state, booking.id, "cancel"), /reason/);
     assert.equal(booking.status, "confirmed");
     transitionMockBooking(state, booking.id, "cancel", { reason: "Maintenance", details: " Gate repairs. " });
     assert.equal(booking.status, "cancelled");
-    assert.equal(booking.paymentStatus, "refund_pending");
+    assert.equal(booking.cash.status, "none");
     assert.deepEqual(booking.cancellation, { reason: "Maintenance", details: "Gate repairs." });
   });
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseMultirange, parseRange } from "@shared/lib/ranges";
-import { hostTakeHome, listingPatchSchema, windowSchema } from "@shared/lib/listing";
+import { listingPatchSchema, windowSchema } from "@shared/lib/listing";
 
 describe("range parsing", () => {
   it("parses tstzrange and tstzmultirange literals from Postgres", () => {
@@ -16,9 +16,6 @@ describe("range parsing", () => {
 });
 
 describe("listing validation", () => {
-  it("computes host take-home from commission", () => {
-    expect(hostTakeHome(4000, 1500)).toEqual({ commission: 600, payout: 3400 });
-  });
   it("accepts 24:00 only as an end time", () => {
     expect(windowSchema.safeParse({ weekday: 1, start_time: "00:00", end_time: "24:00" }).success).toBe(true);
     expect(windowSchema.safeParse({ weekday: 1, start_time: "24:00", end_time: "06:00" }).success).toBe(false);

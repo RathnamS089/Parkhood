@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { BOOKING_STATUSES, PAYMENT_STATUSES, VEHICLE_TYPES } from "@shared/driver/types";
+import { BOOKING_STATUSES, CASH_STATUSES, VEHICLE_TYPES } from "@shared/driver/types";
 
 /** Request bodies of the /api/owner-link routes (types in ./types.ts). Bounded, since anything on localhost can call them. */
 const id = z.string().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/, "Invalid id");
@@ -43,7 +43,7 @@ export const ownerPublishSchema = z.object({
 
 export const ownerActionSchema = z.object({
   owner_id: id,
-  action: z.enum(["approve", "reject", "check_in", "depart", "cancel"]),
+  action: z.enum(["approve", "reject", "check_in", "depart", "cancel", "cash_received", "cash_not_received"]),
   credential: z.union([
     z.object({ method: z.literal("otp"), otp: text(12) }),
     z.object({ method: z.literal("qr"), qr_payload: text(300) }),
@@ -62,9 +62,10 @@ export const driverPushSchema = z.object({
     id, reference: text(24), listing_id: id, driver_name: text(120),
     vehicle: z.object({ type: z.enum(VEHICLE_TYPES), make: text(60).nullable(), model: text(60).nullable(), plate_masked: text(24).nullable() }),
     starts_at: iso, ends_at: iso,
-    status: z.enum(BOOKING_STATUSES), payment_status: z.enum(PAYMENT_STATUSES),
+    status: z.enum(BOOKING_STATUSES),
     hold_expires_at: iso.nullable().optional(),
-    parking_fee_paise: paise, total_paise: paise, refund_paise: paise,
+    parking_fee_paise: paise, total_paise: paise,
+    cash_paise: paise, cash_status: z.enum(CASH_STATUSES), cash_received_at: iso.nullable(), cash_reported_at: iso.nullable(),
     checked_in_at: iso.nullable(), checked_out_at: iso.nullable(),
     otp: text(12), qr_payload: text(300), created_at: iso,
     review: z.object({ parking_rating: z.number().int().min(1).max(5), owner_rating: z.number().int().min(1).max(5).nullable(), comment: text(1000).nullable(), created_at: iso }).nullable(),

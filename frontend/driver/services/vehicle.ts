@@ -70,7 +70,7 @@ export const mockVehicles: VehicleService = {
     mutate((s) => {
       const v = s.vehicles.find((x) => x.id === id && x.owner_id === uid);
       if (!v) throw new ServiceError("Vehicle not found.", "not_found", 404);
-      if (s.bookings.some((b) => b.vehicle.id === id && ["confirmed", "active", "payment_pending", "pending_approval"].includes(b.status))) {
+      if (s.bookings.some((b) => b.vehicle.id === id && ["confirmed", "active", "pending_approval"].includes(b.status))) {
         throw new ServiceError("This vehicle has an upcoming or active booking.", "conflict", 409);
       }
       s.vehicles = s.vehicles.filter((x) => x.id !== id);

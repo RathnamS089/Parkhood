@@ -1,11 +1,11 @@
 /**
  * Owner link, host side (frontend/host/link.ts): what Host mode publishes for
- * drivers in mock mode, and how drivers' bookings, messages and payments
- * land in the workspace. Ported from the separate owner app's tests.
+ * drivers in mock mode, and how drivers' bookings, messages and cash on
+ * arrival land in the workspace. Ported from the separate owner app's tests.
  */
 import assert from "node:assert/strict";
 import { describe, it as test } from "vitest";
-import { net, type Workspace } from "@shared/owner/domain";
+import { collectNow, type Workspace } from "@shared/owner/domain";
 import { googleMapsDirectionsUrl, googleMapsPinUrl } from "@shared/lib/directions";
 import { demoWorkspace } from "@/host/mock/demo";
 import { mergeView, publishShape } from "@/host/link";
@@ -22,8 +22,8 @@ function driverBooking(state: Workspace, patch: Partial<LinkedBooking> = {}): Li
   return {
     id: "b1111111-2222-4333-8444-555555555555", listingId: listing.id, reference: "PF-LINK01",
     customer: { name: "Demo Driver", initials: "DD" }, vehicle: { type: "Hatchback", model: "Maruti Suzuki Swift", plate_masked: "KA •••• 4821" },
-    startsAt: "2026-12-15T08:30:00.000Z", endsAt: "2026-12-15T10:30:00.000Z", status: "pending_approval", paymentStatus: "paid",
-    expectedPaise: 13_600, parkingFeePaise: 16_000, bay: 2, answerBy: at(15), refundPaise: 0, linked: true, createdAt: at(0), checkedInAt: null, checkedOutAt: null, review: null,
+    startsAt: "2026-12-15T08:30:00.000Z", endsAt: "2026-12-15T10:30:00.000Z", status: "pending_approval",
+    expectedPaise: 16_000, cash: { amountPaise: 16_000, status: "due", receivedAt: null, reportedAt: null }, parkingFeePaise: 16_000, bay: 2, answerBy: at(15), linked: true, createdAt: at(0), checkedInAt: null, checkedOutAt: null, review: null,
     ...patch,
   } as LinkedBooking;
 }
@@ -47,49 +47,61 @@ describe("owner link, host side", () => {
     assert.deepEqual(Object.keys(shape.owner).sort(), ["bio", "id", "name", "verification"]);
   });
 
-  test("turns drivers' changes into notifications, earnings and messages, once each", () => {
+  test("turns drivers' changes into notifications, the cash ledger and messages, once each", () => {
     const state = demo(now);
     const before = state.notifications.length;
     const view = (booking: LinkedBooking, notes: View["notes"] = []): View => ({ epoch: "e1", version: 1, bookings: [booking], notes, listings: [{ id: booking.listingId, visibleToDrivers: true }] });
+    const id = driverBooking(state).id;
 
-    // Pay first: the request arrives paid, with the time to answer by.
+    // The request arrives with nothing paid: the driver pays cash on arrival.
     mergeView(state, view(driverBooking(state)), { now: at(1) });
-    assert.equal(state.notifications[0].title, "New paid booking request");
+    assert.equal(state.notifications[0].title, "New booking request");
     assert.match(state.notifications[0].description, /Accept by/);
+    assert.match(state.notifications[0].description, /₹160 in cash on arrival/);
     assert.equal(state.link!.state, "connected");
     assert.equal(state.link!.visible[driverBooking(state).listingId], true);
-    assert.equal(state.entries.filter(entry => entry.bookingId === driverBooking(state).id).length, 0, "no earnings before the owner accepts");
+    assert.equal(state.entries.filter(entry => entry.bookingId === id).length, 0, "nothing to collect yet");
 
     mergeView(state, view(driverBooking(state)), { now: at(2) });
     assert.equal(state.notifications.length, before + 1, "no repeat for an unchanged booking");
 
-    const pending = state.payout.pendingPaise;
     mergeView(state, view(driverBooking(state, { status: "confirmed", answerBy: null })), { now: at(3) });
     assert.equal(state.notifications[0].title, "Request accepted");
-    let entries = state.entries.filter(entry => entry.bookingId === driverBooking(state).id);
-    assert.equal(entries.length, 1);
-    assert.equal(entries[0].grossPaise, 16_000);
-    assert.equal(entries[0].commissionPaise, 2_400, "ParkFee's 15%");
-    assert.equal(entries[0].status, "pending");
-    assert.equal(state.payout.pendingPaise, pending + 13_600);
+    assert.match(state.notifications[0].description, /pays you ₹160 in cash on arrival/);
+    assert.equal(state.entries.filter(entry => entry.bookingId === id).length, 0, "still nothing to collect before arrival");
 
-    const note: View["notes"][number] = { id: "n1", bookingId: driverBooking(state).id, listingId: driverBooking(state).listingId, reference: "PF-LINK01", from: "Demo", kind: "message", category: null, text: "Running ten minutes late", at: at(5) };
+    const note: View["notes"][number] = { id: "n1", bookingId: id, listingId: driverBooking(state).listingId, reference: "PF-LINK01", from: "Demo", kind: "message", category: null, text: "Running ten minutes late", at: at(5) };
     mergeView(state, view(driverBooking(state, { status: "confirmed", answerBy: null }), [note]), { now: at(5) });
     mergeView(state, view(driverBooking(state, { status: "confirmed", answerBy: null }), [note]), { now: at(6) });
     assert.equal(state.notifications.filter(item => item.kind === "message").length, 1);
     assert.match(state.notifications[0].description, /Running ten minutes late/);
 
-    const done = driverBooking(state, { status: "completed", answerBy: null, checkedOutAt: at(200) });
-    mergeView(state, view(done, [note]), { now: at(201) });
-    mergeView(state, view(done, [note]), { now: at(202) });
-    entries = state.entries.filter(entry => entry.bookingId === done.id);
+    // The driver checks in: the owner is told to collect the cash.
+    const here = driverBooking(state, { status: "active", answerBy: null, checkedInAt: at(10) });
+    mergeView(state, view(here, [note]), { now: at(10) });
+    assert.equal(state.notifications[0].kind, "arrival");
+    assert.equal(state.notifications[0].title, "Demo Driver arrived: collect ₹160 cash");
+    assert.match(state.notifications[0].description, /KA •••• 4821/);
+    let entries = state.entries.filter(entry => entry.bookingId === id);
     assert.equal(entries.length, 1);
-    assert.equal(entries[0].at, at(200));
-    assert.equal(entries[0].status, "pending");
-    assert.equal(net(entries[0]), 13_600);
-    // A day after the stay it's ready to pay out.
-    mergeView(state, view(done, [note]), { now: at(200 + 24 * 60) });
-    assert.equal(state.entries.find(entry => entry.bookingId === done.id)!.status, "available");
+    assert.equal(entries[0].status, "due");
+    assert.equal(entries[0].amountPaise, 16_000);
+    assert.equal(collectNow(state.bookings.find(item => item.id === id)!), true);
+
+    // The owner marks the cash received (through the link); the driver side reports it back.
+    const paid = driverBooking(state, { status: "active", answerBy: null, checkedInAt: at(10), cash: { amountPaise: 16_000, status: "received", receivedAt: at(12), reportedAt: null } });
+    mergeView(state, view(paid, [note]), { now: at(12) });
+    mergeView(state, view(paid, [note]), { now: at(13) });
+    assert.equal(state.notifications[0].title, "Cash received: ₹160");
+    assert.equal(state.notifications.filter(item => item.title === "Cash received: ₹160").length, 1, "once");
+    entries = state.entries.filter(entry => entry.bookingId === id);
+    assert.equal(entries[0].status, "received");
+    assert.equal(entries[0].at, at(12));
+
+    const done = { ...paid, status: "completed" as const, checkedOutAt: at(200) };
+    mergeView(state, view(done, [note]), { now: at(201) });
+    assert.equal(state.notifications[0].title, "Demo Driver has left");
+    assert.equal(state.entries.filter(entry => entry.bookingId === id).length, 1);
 
     // A booking the driver side no longer reports leaves the workspace; the owner's own bookings stay.
     const own = state.bookings.filter(booking => !booking.linked).length;
@@ -98,12 +110,13 @@ describe("owner link, host side", () => {
     assert.equal(state.bookings.length, own);
   });
 
-  test("a declined, withdrawn or unanswered request tells the owner and earns nothing", () => {
+  test("a declined, withdrawn or unanswered request tells the owner and owes no cash", () => {
     const view = (booking: LinkedBooking): View => ({ epoch: "e1", version: 1, bookings: [booking], notes: [], listings: [] });
+    const none = { amountPaise: 16_000, status: "none", receivedAt: null, reportedAt: null } as const;
     for (const [after, title] of [
-      [{ status: "cancelled", paymentStatus: "refunded", refundPaise: 18_880, cancellation: { reason: "Owner declined the booking request", details: "" } }, "Request declined"],
-      [{ status: "cancelled", paymentStatus: "refunded", refundPaise: 18_880, cancellation: { reason: "Cancelled by the driver", details: "" } }, "Request withdrawn"],
-      [{ status: "expired", paymentStatus: "refunded", refundPaise: 18_880 }, "Request PF-LINK01 expired"],
+      [{ status: "cancelled", cash: none, cancellation: { reason: "Owner declined the booking request", details: "" } }, "Request declined"],
+      [{ status: "cancelled", cash: none, cancellation: { reason: "Cancelled by the driver", details: "" } }, "Request withdrawn"],
+      [{ status: "expired", cash: none }, "Request PF-LINK01 expired"],
     ] as [Partial<LinkedBooking>, string][]) {
       const state = demo(now);
       mergeView(state, view(driverBooking(state)), { now: at(1) });
@@ -113,23 +126,16 @@ describe("owner link, host side", () => {
     }
   });
 
-  test("waits for a request space's payment before telling the owner, and keeps a late cancellation's share", () => {
+  test("a not-received report stays on the ledger for ParkFee to follow up", () => {
     const state = demo(now);
-    const listing = state.listings.find(item => item.status === "live")!;
-    listing.autoApprove = false;
-    const before = state.notifications.length;
     const view = (booking: LinkedBooking): View => ({ epoch: "e1", version: 1, bookings: [booking], notes: [], listings: [] });
-    mergeView(state, view(driverBooking(state, { status: "payment_pending", paymentStatus: "unpaid", answerBy: null })), { now: at(1) });
-    assert.equal(state.notifications.length, before, "the driver is still paying");
-    mergeView(state, view(driverBooking(state)), { now: at(2) });
-    assert.equal(state.notifications[0].title, "New paid booking request");
-    mergeView(state, view(driverBooking(state, { status: "confirmed", answerBy: null })), { now: at(3) });
-    // The driver cancels late: half the parking fee comes back, the owner keeps the rest less 15%.
-    mergeView(state, view(driverBooking(state, { status: "cancelled", answerBy: null, paymentStatus: "refunded", refundPaise: 8_000, cancellation: { reason: "Cancelled by the driver", details: "" } })), { now: at(4) });
+    mergeView(state, view(driverBooking(state, { status: "active", answerBy: null, checkedInAt: at(1) })), { now: at(1) });
+    mergeView(state, view(driverBooking(state, { status: "completed", answerBy: null, checkedInAt: at(1), checkedOutAt: at(120) })), { now: at(120) });
+    mergeView(state, view(driverBooking(state, { status: "completed", answerBy: null, checkedInAt: at(1), checkedOutAt: at(120), cash: { amountPaise: 16_000, status: "not_received", receivedAt: null, reportedAt: at(121) } })), { now: at(121) });
+    assert.equal(state.notifications[0].title, "Reported: cash not received");
     const [entry] = state.entries.filter(item => item.bookingId === driverBooking(state).id);
-    assert.equal(entry.refundPaise, 8_000);
-    assert.equal(entry.commissionPaise, 1_200);
-    assert.equal(net(entry), 6_800);
+    assert.equal(entry.status, "not_received");
+    assert.equal(entry.amountPaise, 16_000);
   });
 
   test("links to Google Maps without a key", () => {

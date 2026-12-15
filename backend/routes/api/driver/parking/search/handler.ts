@@ -2,7 +2,7 @@ import { z } from "zod";
 import { applyFilters, sortResults } from "@shared/driver/lib/search";
 import { SearchInputError, driverReadContext, searchListings } from "@backend/lib/driver-parking-data";
 import { driverSearchSchema } from "@backend/lib/driver-parking-query";
-import { fail, ok } from "@backend/lib/payments/route-helpers";
+import { fail, ok } from "@backend/lib/server-db";
 
 /**
  * Driver search on real listings: published spaces near a destination that

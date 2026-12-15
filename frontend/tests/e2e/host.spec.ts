@@ -125,7 +125,7 @@ test("edits pricing, blocks a date, and pauses a space with bookings kept", asyn
   await expect(page.getByText("Confirmed", { exact: true }).first()).toBeVisible();
 });
 
-test("shows the schedule, accepts a paid request, and checks a driver in with the code", async ({ page }) => {
+test("shows the schedule, accepts a request, checks a driver in and collects the cash", async ({ page }) => {
   await openHost(page, "/host/schedule");
   await expect(page.getByRole("heading", { name: "Schedule", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Month", exact: true }).click();
@@ -135,7 +135,7 @@ test("shows the schedule, accepts a paid request, and checks a driver in with th
 
   await page.goto("/host/bookings/" + pendingBooking);
   await page.getByRole("button", { name: "Accept booking" }).click();
-  await expect(page.getByText("Booking accepted. The driver has been told.")).toBeVisible();
+  await expect(page.getByText(/^Booking accepted\. Meera pays you ₹[\d,]+ in cash on arrival\.$/)).toBeVisible();
   await expect(page.getByText("Confirmed", { exact: true }).first()).toBeVisible();
 
   await page.goto("/host/bookings/" + nextBooking);
@@ -148,9 +148,34 @@ test("shows the schedule, accepts a paid request, and checks a driver in with th
   await expect(page.getByRole("heading", { name: "Booking details" })).toBeVisible();
   await expect(page.getByText("Parked", { exact: true }).first()).toBeVisible();
   await expect(page.getByText("KA •••• 4821", { exact: true }).first()).toBeVisible();
+
+  // The driver is here: the owner is told to collect the cash, then marks it received.
+  await expect(page.getByTestId("cash-panel")).toContainText(/Priya has arrived\. Collect ₹[\d,]+ in cash/);
+  await page.goto("/host/notifications");
+  await expect(page.getByText(/Priya .* arrived: collect ₹[\d,]+ cash/).first()).toBeVisible();
+  await page.goto("/host");
+  await expect(page.getByTestId("collect-cash")).toContainText("Priya");
+  await page.goto("/host/bookings/" + nextBooking);
+  await page.getByTestId("cash-panel").getByRole("button", { name: "Cash received" }).click();
+  await expect(page.getByText(/Cash received: ₹[\d,]+\. Priya has been told\./).first()).toBeVisible();
+  await expect(page.getByTestId("cash-panel")).toContainText(/Cash received · ₹/);
 });
 
-test("cancels a booking with a reason and records the refund", async ({ page }) => {
+test("reports cash not received, then marks it received when it turns up", async ({ page }) => {
+  await openHost(page, "/host/bookings/" + nextBooking);
+  await page.getByRole("link", { name: "Check in Priya" }).click();
+  await page.getByLabel("Customer’s six-digit OTP").fill("482901");
+  await page.getByRole("button", { name: "Verify and confirm arrival" }).click();
+  await expect(page.getByRole("heading", { name: "Booking details" })).toBeVisible();
+  await page.getByTestId("cash-panel").getByRole("button", { name: "Not received" }).click();
+  await page.getByRole("button", { name: "Report not received" }).click();
+  await expect(page.getByText("Reported. ParkFee support will follow up.").first()).toBeVisible();
+  await expect(page.getByTestId("cash-panel")).toContainText(/Reported not received · ₹/);
+  await page.getByRole("button", { name: "Cash received after all" }).click();
+  await expect(page.getByTestId("cash-panel")).toContainText(/Cash received · ₹/);
+});
+
+test("cancels a booking with a reason; nothing is owed", async ({ page }) => {
   await openHost(page, "/host/bookings/" + nextBooking);
   await page.getByRole("link", { name: "Cancel booking" }).click();
   await expect(page.getByRole("heading", { name: "Why are you cancelling this booking?" })).toBeVisible();
@@ -158,23 +183,23 @@ test("cancels a booking with a reason and records the refund", async ({ page }) 
   await page.getByLabel("Maintenance", { exact: true }).check();
   await page.getByLabel("Additional details (optional)").fill("Scheduled gate repairs");
   await page.getByRole("button", { name: "Confirm cancellation" }).click();
-  await expect(page.getByText("Refund pending", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("Cancelled", { exact: true }).first()).toBeVisible();
   await expect(page.getByText("Cancellation reason · Maintenance · Scheduled gate repairs")).toBeVisible();
+  await expect(page.getByTestId("cash-panel")).toHaveCount(0);
 });
 
-test("shows earnings, requests a payout, and marks notifications read", async ({ page }) => {
+test("shows the cash collected, with no payouts, and marks notifications read", async ({ page }) => {
   await openHost(page, "/host/revenue");
   await expect(page.getByRole("heading", { name: "Earnings", exact: true })).toBeVisible();
-  await expect(page.getByRole("img", { name: /Earnings by day/ })).toBeVisible();
+  await expect(page.getByText(/You keep all of it: ParkFee takes no fee/)).toBeVisible();
+  await expect(page.getByRole("img", { name: /Cash collected by day/ })).toBeVisible();
+  await expect(page.getByText("To collect now")).toBeVisible();
+  await expect(page.getByText("Reported not received")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Payouts", exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Custom range" }).click();
   await page.getByLabel("From", { exact: true }).fill("2099-01-01");
   await page.getByLabel("To", { exact: true }).fill("2099-01-31");
-  await expect(page.getByText("No earnings in this period")).toBeVisible();
-  await page.getByRole("link", { name: "Payouts", exact: true }).first().click();
-  await expect(page.getByRole("heading", { name: "Payouts", exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Request payout" }).click();
-  await expect(page.getByText("Payout requested. ParkFee will send it to your account.")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Request payout" })).toBeDisabled();
+  await expect(page.getByText("No cash collected in this period")).toBeVisible();
   await page.goto("/host/notifications");
   await page.getByRole("button", { name: "Mark all as read" }).click();
   await expect(page.getByText("You’re all caught up.")).toBeVisible();

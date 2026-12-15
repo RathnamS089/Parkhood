@@ -6,8 +6,9 @@ implement exactly this behaviour in the browser, and `frontend/tests/unit/driver
 is the executable version of the rules below. TypeScript shapes live in
 `shared/driver/types.ts`; the backend should return those field names.
 
-The driver app does not own booking data. It never writes bookings, payments or
-availability anywhere except through these endpoints.
+The driver app does not own booking data. It never writes bookings or
+availability anywhere except through these endpoints. No money passes through
+the app: drivers pay owners in cash on arrival ([cash-payments.md](cash-payments.md)).
 
 ## Conventions
 
@@ -22,29 +23,27 @@ availability anywhere except through these endpoints.
 | Slots | 30-minute steps. Start and end must be on a step. |
 | Success envelope | `{ "data": <payload>, "server_now": "<ISO>" }`. `server_now` is used to correct the phone's clock for countdowns, so send it on every response. |
 | Error envelope | HTTP 4xx/5xx with `{ "error": { "message": "<shown to the user>", "code": "<optional>", "details": <optional> } }` |
-| Status codes | 401 unauthenticated, 403 forbidden, 404 not found, 409 conflict (slot taken, wrong state, hold expired), 422 validation |
+| Status codes | 401 unauthenticated, 403 forbidden, 404 not found, 409 conflict (slot taken, wrong state, request ran out), 422 validation |
 | Idempotency | `POST /driver/bookings` sends `Idempotency-Key`. A retry with the same key and user returns the original booking instead of creating another. |
 
 ## Booking status
 
-The app uses exactly these values. Payment status is a separate field.
+The app uses exactly these values. The cash is a separate field (`Booking.cash`).
 
 | `status` | Meaning | Database `booking_status` values that map to it |
 |---|---|---|
-| `pending_approval` | Request-to-book space, paid; the owner must accept by `hold_expires_at` or the driver is refunded in full | `pending_approval` |
-| `payment_pending` | Held for 10 minutes (`hold_expires_at`) until paid | `payment_pending` |
-| `confirmed` | Paid; address and access details revealed | `confirmed` |
+| `pending_approval` | Request-to-book space; the owner must accept by `hold_expires_at` or the request expires (nothing was paid) | `pending_approval` |
+| `confirmed` | Booked, cash due on arrival; address and access details revealed | `confirmed` |
 | `active` | Checked in and parked | `checked_in`, `active`, `extension_requested`, `overstayed` |
 | `completed` | Checked out | `completed` |
 | `cancelled` | Cancelled by driver or owner | `cancelled` |
-| `expired` | Hold ran out or owner didn't answer | `expired` |
+| `expired` | The owner didn't answer in time | `expired`, and the old `payment_pending` (no longer created) |
 | `no_show` | Driver never checked in | `no_show` |
 | `disputed` | Issue under review | `disputed` |
 
-DB `refund_pending` / `refunded` are payment facts: report them as `payment_status`
-(`refund_pending`, `refunded`, `partially_refunded`) with the booking's own status
-(`cancelled` usually). `payment_status` values: `not_started`, `pending`, `authorized`,
-`captured`, `failed`, `refund_pending`, `partially_refunded`, `refunded`.
+DB `refund_pending` / `refunded` only exist on bookings from before cash on
+arrival; they report as `cancelled`. `Booking.cash.status` is `due`, `received`,
+`not_received` or `none` (see [Cash on arrival](#cash-on-arrival)).
 
 Vehicle type: the app's `other` is the database's `muv`.
 
@@ -62,8 +61,8 @@ Otherwise `access` is `null`.
 - **Booking details step.** Before booking, the driver picks a vehicle (registration number and type), the app checks it fits the bay (length, width, roof/gate height, gate 20 cm wider than the car; same rule as `shared/lib/fit.ts`), the driver gives a driving licence number and an ID (type + number), and accepts the owner's terms. The backend must re-check the fit and that licence + ID are on file.
 - **Identity data kept.** Full driving licence number, ID type, and only the **last 4 characters** of the ID number. The browser cuts the ID before sending; the backend must not accept or store more. No document photos. Owners see `licence_masked` (`KA01••••••••345`), the ID type and last 4.
 - **Owner's terms.** `ParkingDetails.site.terms` with `terms_version`. `POST /driver/bookings` and `POST /driver/waitlist` send the `terms_version` the driver accepted; 409 if it isn't the current one.
-- **No-show.** `Booking.check_in_deadline` = start + 10 minutes. A `confirmed` booking not checked in by then becomes `no_show`, with **no refund**, and its time is released to the waiting queue. Check-in is refused after the deadline.
-- **Waiting queue.** A driver can queue for booked time. When time is released (cancellation, no-show, expired hold), the first driver waiting (by join time) whose whole window is now free gets an offer for **5 minutes** (`offer_expires_at`); accepting creates a normal 10-minute payment hold, even on request-to-book spaces. A lapsed offer becomes `expired` and passes to the next driver.
+- **No-show.** `Booking.check_in_deadline` = start + 10 minutes. A `confirmed` booking not checked in by then becomes `no_show` (nothing is owed), and its time is released to the waiting queue. Check-in is refused after the deadline.
+- **Waiting queue.** A driver can queue for booked time. When time is released (cancellation, no-show, expired hold), the first driver waiting (by join time) whose whole window is now free gets an offer for **5 minutes** (`offer_expires_at`); accepting books it straight away (`confirmed`, cash on arrival), even on request-to-book spaces. A lapsed offer becomes `expired` and passes to the next driver.
 - **Search** returns every space near the destination, free ones first; spaces booked for the interval come back with `availability: "unavailable"` so drivers can open them and join the queue. `ParkingSummary.spaces_count` gives the number of bays.
 
 ## Endpoints
@@ -85,7 +84,7 @@ Sign in, sign up, Google OAuth, password reset and sign out go straight to Supab
 | `GET /driver/parking/search` | `lat, lng, q, starts_at, ends_at, vehicle_type?, radius_m?` plus filters `max_hourly_paise?, max_distance_m?, covered?, cctv?, verified?, available_now?` and `sort` = `recommended`, `distance`, `price` or `rating` | `{ items: ParkingSummary[], total, server_now }`. Only spaces open and free for the whole interval, for that vehicle type. |
 | `GET /driver/parking/:id` | | `ParkingDetails`: photos, owner (first name, verified, rating, response time), dimensions, entrance, facilities, house rules, cancellation policy, min/max stay, instant book, check-in method, recent reviews, and `site { spaces[] (label, length/width/height cm, covered, vehicle_types), layout, terms[], terms_version }`. No exact address. |
 | `GET /driver/parking/:id/reviews` | | `Review[]` |
-| `GET /driver/parking/:id/availability` | `date=YYYY-MM-DD` | `DayAvailability`: 48 slots for the IST day, each `available`, `unavailable` (closed, past, beyond the advance window), `booked` or `held` (another driver is paying for it right now; it comes back if their hold runs out). Live changes come from the rush stream below. |
+| `GET /driver/parking/:id/availability` | `date=YYYY-MM-DD` | `DayAvailability`: 48 slots for the IST day, each `available`, `unavailable` (closed, past, beyond the advance window), `booked` or `held` (another driver is booking it right now; it comes back if they don't finish). Live changes come from the rush stream below. |
 | `GET /driver/parking/recommended` | `lat, lng` | `ParkingSummary[]` |
 | `GET /driver/parking/nearby` | `lat, lng, limit` | `ParkingSummary[]` |
 | `GET /public-parking` | `lat, lng, radius_m?` (default 1500, max 5000), `limit?` (default 20, max 50) | `{ lots: PublicLot[], source, attribution }`. Public lots from OpenStreetMap. They can't be booked and have no live occupancy. No sign-in needed. |
@@ -96,16 +95,17 @@ Sign in, sign up, Google OAuth, password reset and sign out go straight to Supab
 
 | Method and path | Body | Returns and rules |
 |---|---|---|
-| `POST /driver/bookings/quote` | `{ parking_id, starts_at, ends_at }` | `Quote` with `source: "backend"`. Parking fee per started 30 minutes at the hourly rate; platform fee 10% of that, minimum ₹5; GST 18% on the platform fee only. 422 for min/max stay or off-step times. |
-| `POST /driver/bookings` | `{ parking_id, vehicle_id, starts_at, ends_at, terms_version, rush_ticket_id? }` + `Idempotency-Key` | `Booking`. Checks the vehicle is the caller's and fits the space, the window is valid, and no overlap (409 otherwise, decided in the database, not in the app). Every booking starts `payment_pending` with `hold_expires_at` = now + 10 min. On request-to-book spaces it also has `needs_approval: true`: once paid it becomes `pending_approval` and waits for the owner (see `docs/owner-answer-and-payouts.md`). The total is fixed here and never taken from the browser. Instant-book holds go through `booking_hold_create()` (migration `000011`): 409 `taken` with `details.blocker` (`held` or `booked`) when someone got there first, 409 `queue` with `details.ticket` when the space has a line and it isn't the caller's turn yet, 409 `already_holding` for a second hold in the same line. |
+| `POST /driver/bookings/quote` | `{ parking_id, starts_at, ends_at }` | `Quote` with `source: "backend"`. Parking fee per started 30 minutes at the hourly rate, and nothing else: no platform fee, no GST (`total_paise` = `parking_fee_paise`). The driver pays it to the owner in cash on arrival ([cash-payments.md](cash-payments.md)). 422 for min/max stay or off-step times. |
+| `POST /driver/bookings` | `{ parking_id, vehicle_id, starts_at, ends_at, terms_version, rush_ticket_id? }` + `Idempotency-Key` | `Booking`. Checks the vehicle is the caller's and fits the space, the window is valid, and no overlap (409 otherwise, decided in the database, not in the app). Nothing is paid: an instant-book booking is `confirmed` at once; on a request-to-book space it is `pending_approval` with `needs_approval: true` and `hold_expires_at` = the owner's answer-by time ([cash-payments.md](cash-payments.md)). The total is fixed here and never taken from the browser, and `cash` says what to hand the owner on arrival. Instant-book holds go through `booking_hold_create()` (migration `000011`): 409 `taken` with `details.blocker` (`held` or `booked`) when someone got there first, 409 `queue` with `details.ticket` when the space has a line and it isn't the caller's turn yet, 409 `already_holding` for a second hold in the same line. |
 | `GET /driver/bookings` | | `Booking[]`, newest start first. The app groups them into Upcoming, Active, Completed and Cancelled tabs. |
 | `GET /driver/bookings/active` | | The caller's `active` booking, else the next `confirmed` one, else `null` |
 | `GET /driver/bookings/:id` | | `Booking` (caller's only, 404 otherwise) |
-| `POST /driver/bookings/:id/cancel` | `{ reason }` | `Booking` with `refund_paise`. Allowed for `pending_approval`, `payment_pending`, `confirmed` before the start. Withdrawing a paid `pending_approval` request refunds everything. Otherwise the refund follows the space's policy: full (including fees) before `full_refund_hours`; `late_refund_percent` of the parking fee after that until the start; nothing after. |
-| `POST /driver/bookings/:id/check-in` | `{ method: "otp" \| "qr" \| "self", arrival_photo? }` | `Booking` with `status: "active"`, `checked_in_at`. Only `confirmed`, from 30 minutes before `starts_at` (inclusive) until the earlier of `ends_at` and `check_in_deadline` (exclusive), with the space's own method. |
+| `POST /driver/bookings/:id/cancel` | `{ reason }` | `Booking`. Allowed for `pending_approval` and `confirmed` before the start; free, since nothing was paid (`cash.status` becomes `none`). 409 `not_cancellable` otherwise. |
+| `POST /driver/bookings/:id/check-in` | `{ method: "otp" \| "qr" \| "self", arrival_photo? }` | `Booking` with `status: "active"`, `checked_in_at`. Only `confirmed`, from 30 minutes before `starts_at` (inclusive) until the earlier of `ends_at` and `check_in_deadline` (exclusive), with the space's own method. The owner gets "Driver arrived: collect ₹X cash". |
 | `POST /driver/bookings/:id/extension/check` | `{ new_ends_at }` | `{ ok, reason, quote, latest_possible_end }`. Only for `active`. Must stay within max stay, opening hours and free slots. |
-| `POST /driver/bookings/:id/check-out` | | `CheckoutSummary`: `{ booking, actual_minutes, additional_charges, final_amount_paise }`. Overstay after a 10-minute grace is billed per started 30 minutes at 1.5× the hourly rate. |
-| `POST /driver/bookings/:id/issues` | `{ booking_id, category, message }`, category one of `access`, `space_taken`, `safety`, `payment`, `damage`, `other` | `{ id }` |
+| `POST /driver/bookings/:id/extension` | `{ new_ends_at }` | `Booking` with the new `ends_at`; the extra is added to `cash.amount_paise` and the owner is told to collect it. 409 when the time is no longer free. |
+| `POST /driver/bookings/:id/check-out` | | `CheckoutSummary`: `{ booking, actual_minutes, additional_charges, final_amount_paise }`. Overstay after a 10-minute grace is charged per started 30 minutes at 1.5× the hourly rate, added to the cash. |
+| `POST /driver/bookings/:id/issues` | `{ booking_id, category, message }`, category one of `access`, `space_taken`, `safety`, `payment` (a problem with the cash or price), `damage`, `other` | `{ id }` |
 | `POST /driver/bookings/:id/messages` | `{ message }` | `null` (relayed to the host) |
 | `POST /driver/bookings/:id/review` | `{ booking_id, parking_rating 1–5, owner_rating 1–5, comment? }` | `Review`. Only `completed`, once. |
 
@@ -123,16 +123,16 @@ Sign in, sign up, Google OAuth, password reset and sign out go straight to Supab
 | `GET /driver/waitlist` | | `WaitlistEntry[]`: `status` `waiting`, `offered`, `accepted`, `expired` or `left`; `position` (1 = next); `offer_expires_at` while offered |
 | `POST /driver/waitlist` | `{ parking_id, vehicle_id, starts_at, ends_at, terms_version }` | `WaitlistEntry`. 409 if the time is actually free (book it instead) or the terms changed. Same vehicle and identity checks as a booking. |
 | `DELETE /driver/waitlist/:id` | | `null`. A live offer passes to the next driver. |
-| `POST /driver/waitlist/:id/accept` | | `Booking` in `payment_pending` with a 10-minute hold. 409 when there is no live offer. |
+| `POST /driver/waitlist/:id/accept` | | `Booking`, `confirmed` (cash on arrival). 409 when there is no live offer. |
 
 ### Rush hour: line, holds and live slots
 
 When more drivers want a space for one day than can sensibly choose at once,
 they wait in a virtual line, like a ticketing site's waiting room. The line is
 per listing and IST day. A few drivers (`capacity`, default 10) choose at a
-time; each gets a turn (`admit_ms`, default 3 minutes) to pick a time and start
-checkout, then a normal payment hold. The next driver is let in as soon as
-someone pays, releases, leaves or runs out of time. Drivers who close the page
+time; each gets a turn (`admit_ms`, default 3 minutes) to pick a time and confirm
+at checkout, which claims the time and books it in one step. The next driver
+is let in as soon as someone books, leaves or runs out of time. Drivers who close the page
 drop out after 45 seconds without a heartbeat. In this app the routes are
 served at `/api/rush/...` (both modes).
 
@@ -142,35 +142,21 @@ served at `/api/rush/...` (both modes).
 | `POST /rush/leave` | `{ ticket_id, client_id? }` | `null`. The next driver is let in. |
 | `GET /rush/snapshot` | `parking_id, date, ticket_id?, client_id?` | `RushSnapshot { slots[48] free\|held\|booked, mine[] (slot indexes the caller holds), ticket, hold, version }`, merged by the app over `DayAvailability`. |
 | `GET /rush/stream` | same as snapshot | Server-Sent Events, `event: snapshot` with the same payload whenever the line or the day changes (and a heartbeat that keeps the ticket alive). Clients fall back to polling the snapshot. |
-| `GET /rush/holds/:id` · `POST /rush/holds/:id/confirm` · `POST /rush/holds/:id/release` | `{ client_id? }` | `HoldView { state held\|booked\|released\|expired, expires_at, ms_left }`. Mock mode only; in shared mode confirm is the payment verify route and release is cancel. |
+| `GET /rush/holds/:id` · `POST /rush/holds/:id/confirm` · `POST /rush/holds/:id/release` | `{ client_id? }` | `HoldView { state held\|booked\|released\|expired, expires_at, ms_left }`. Mock mode only: booking in the mock app holds and confirms straight away; in shared mode `POST /driver/bookings` does both. |
 
 Countdowns use `ms_left` / `admit_ms_left` from the server rather than the
 phone's clock. Postgres guarantees no double booking with the
 `bookings_no_overlap` exclusion constraint; the line only spreads the load and
 makes the wait visible.
 
-### Payments
+### Cash on arrival
 
-Razorpay Standard Checkout. Setup, flows and the webhook: [payments.md](payments.md).
-
-| Method and path | Body | Returns and rules |
-|---|---|---|
-| `GET /payments/config` | | `{ provider: "razorpay" \| "mock", mode: "test" \| "live" \| null, key_id, flow: "backend" \| "demo" \| null }`. Public key id only. The app labels test mode from this. |
-| `POST /driver/payments/orders` | `{ booking_id, purpose: "booking" \| "extension", extension_ends_at? }` | `PaymentOrder { id, booking_id, amount_paise, currency, provider: "razorpay", key_id, purpose, test_mode, hold_expires_at }`. The server creates the Razorpay order for the stored total (or the stored `booking_extensions` row in `payment_pending`), and reuses an open order for the same amount. 409 if the hold expired or the booking doesn't need payment; 503 when Razorpay isn't configured. |
-| `POST /driver/payments/verify` | `{ order_id, provider: "razorpay", razorpay_payment_id, razorpay_order_id, razorpay_signature }` | `{ result: PaymentResult, booking }`. Only the order's driver. Checks HMAC-SHA256(`order_id\|payment_id`) with the key secret, then Razorpay's own record (captures it if auto-capture is off). Only then does the booking become `confirmed` or the extension apply. Money that arrives after the hold ended is refunded in full and `result.status` is `failed`. |
-| `POST /webhooks/razorpay` | Razorpay event, `X-Razorpay-Signature`, `x-razorpay-event-id` | Source of truth. Same capture as verify (idempotent), plus `payment.failed`, `refund.processed`, `refund.failed`. |
-
-`Booking.payment` (optional) says how it was paid: `{ provider, payment_id, method, test_mode }`.
-`Booking.payment_status` is `refund_pending` while a refund is on its way.
-`Booking.cashback_used_paise` is ParkFee cash taken off the booking (Razorpay was charged the rest) and
-`Booking.cashback_returned_paise` the part of a refund given back as ParkFee cash. `PaymentOrder.cashback_paise`
-is the cash on that order. ParkFee cash runs in mock mode only for now; see [payments.md](payments.md#parkfee-cash-cashback-rewards).
-
-`POST /driver/bookings/:id/cancel` refunds through Razorpay: the policy amount is
-computed in the database (`refund_due_paise`, same rule as `frontend/driver/lib/rules.ts`),
-the refund is opened in the same transaction as the cancellation, then sent to Razorpay
-with our refund id as its receipt (unique per payment, so a retry can't refund twice).
-`GET /cron/payments` (Bearer `CRON_SECRET`) re-sends refunds that couldn't reach Razorpay.
+There is no payment API. The driver pays the owner in cash at the space and the
+owner marks it received in Host mode ([cash-payments.md](cash-payments.md)).
+`Booking.cash` is `{ amount_paise, status, received_at, reported_at }`:
+`amount_paise` is the price plus approved extensions plus any overstay, and
+`status` is `due`, `received`, `not_received` (the owner reported it; ParkFee
+support follows up) or `none` (cancelled, declined, expired or no-show).
 
 ### Vehicles
 
@@ -194,38 +180,33 @@ with our refund id as its receipt (unique per payment, so a retry can't refund t
 
 The `/driver/...` routes above are the contract. In this repository the
 existing `/api/*` routes cover profile, onboarding, vehicles, saved spaces and
-search (Phases 1 to 3), payments (`/driver/payments/orders`,
-`/driver/payments/verify`, the Razorpay webhook) and every
-`/driver/bookings` route: quote, create, list, active, details, cancel,
-check-in, check-out, extension check, review, issues and messages
-(`backend/lib/bookings`, SQL in migration `000013_driver_bookings.sql`).
+search (Phases 1 to 3) and every `/driver/bookings` route: quote, create,
+list, active, details, cancel, check-in, check-out, extension check,
+extension, review, issues and messages (`backend/lib/bookings`, SQL in
+migrations `000013_driver_bookings.sql` and `000018_cash_on_arrival.sql`).
 
 How the booking routes behave in shared mode:
 
 - **Create.** Instant-book spaces go through `booking_hold_create()` (the rush
-  line and its race-safe claim). Request-to-book spaces get a
-  `payment_pending` booking with `needs_approval` claimed the same way (the
-  `bookings_no_overlap` constraint decides any race). Once paid it waits for
-  the owner (`pending_approval`, `hold_expires_at` = the answer-by time:
-  `owner_answer_minutes` after payment, never after the start); a decline or
-  no answer refunds it in full (migration `000016`,
-  `docs/owner-answer-and-payouts.md`). The commission is
-  added in the database from `platform_config`. The booking stores the
-  `Idempotency-Key` and the accepted `terms_version`; the server computes the
-  terms version from the listing's house rules and restrictions exactly like
+  line and its race-safe claim) and are confirmed in the same call.
+  Request-to-book spaces get a `pending_approval` booking claimed the same way
+  (the `bookings_no_overlap` constraint decides any race), with
+  `hold_expires_at` = the answer-by time (`owner_answer_minutes` from the
+  request, never after the start); a decline or no answer frees the time.
+  No fees and no commission. The booking stores the `Idempotency-Key` and the
+  accepted `terms_version`; the server computes the terms version from the
+  listing's house rules and restrictions exactly like
   `GET /driver/parking/:id` does.
-- **Cancel** hands an unpaid hold back with `booking_hold_release()`, so a
-  driver who changes the time keeps their turn in the line.
-- **Check-in.** OTP and QR credentials aren't issued yet (Phase 5), so shared
-  bookings report `check_in_method: "self"` and the route checks the window
-  only. `arrival_photo` is accepted but not stored.
-- **Check-out** records overstay on the parking session and shows it in
-  `additional_charges`; collecting that money is still to do.
-- **Extension check** also offers the extension for payment (a
-  `booking_extensions` row in `payment_pending` at the server's price), which
-  `POST /driver/payments/orders` with `purpose: "extension"` then charges.
-  The time isn't held meanwhile; `payment_capture()` re-checks it and refunds in
-  full if someone booked it first.
+- **Cancel** is free before the start and frees the time at once.
+- **Check-in.** OTP and QR credentials come from the booking's access codes
+  (`docs/owner-workspace.md`); self check-in spaces check the window only.
+  `arrival_photo` is accepted but not stored. The owner is notified to
+  collect the cash.
+- **Check-out** records overstay on the parking session, shows it in
+  `additional_charges` and adds it to the cash.
+- **Extension** (`/extension`, after `/extension/check`) applies the new end
+  at once when the time is free (`booking_extend`, the exclusion constraint
+  decides any race); the extra is paid in cash.
 - **Issues** become `disputes` rows (the admin space's queue); the owner gets a
   notification. **Messages** reach the owner as notifications.
 - **Reviews** are `driver_to_host` reviews: `overall` is the space's stars and
@@ -233,5 +214,5 @@ How the booking routes behave in shared mode:
 
 Still missing: driver identity on the server (`/driver/identity`; booking
 creation can't check the licence and ID yet), the waiting queue
-(`/driver/waitlist`), notifications routes, the owner's accept/decline for
-requests, and a cron that expires unanswered requests and marks no-shows.
+(`/driver/waitlist`), notifications routes, and a cron that marks no-shows
+(unanswered requests expire lazily when bookings are read).

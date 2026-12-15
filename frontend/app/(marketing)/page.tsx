@@ -14,8 +14,8 @@ import { cn } from "@/lib/utils";
 
 const STEPS = [
   { title: "Search", body: "Spaces are sorted by the walk from where you're going." },
-  { title: "Book", body: "Pick your hours. We check your car fits before you pay." },
-  { title: "Park", body: "Get the address and entry steps, then check in at the gate." },
+  { title: "Book", body: "Pick your hours. We check your car fits before you book." },
+  { title: "Park", body: "Get the address and entry steps, check in at the gate and pay the owner in cash." },
 ];
 
 /** Price pins over the hero picture, roughly where the listings in that view sit. */
@@ -101,7 +101,7 @@ export default async function LandingPage() {
           <div className="grid items-center gap-10 overflow-hidden rounded-[28px] bg-[#1d1d1f] p-8 text-white sm:p-12 lg:grid-cols-2 lg:gap-14 lg:p-14 dark:bg-[#161617]">
             <div>
               <h2 className="text-[clamp(1.9rem,3.4vw,2.75rem)] font-bold leading-[1.08] tracking-[-0.03em]">Earn from your empty driveway.</h2>
-              <p className="mt-4 max-w-md text-[17px] leading-snug text-white/70">Choose the hours it&rsquo;s free. Drivers book and pay ahead, and your address goes only to them.</p>
+              <p className="mt-4 max-w-md text-[17px] leading-snug text-white/70">Choose the hours it&rsquo;s free. Drivers book ahead and pay you in cash when they arrive, and your address goes only to them.</p>
               <Link href={host} className={cn(buttonVariants({ size: "lg" }), "mt-8 bg-white text-[#1d1d1f] hover:bg-white/90")}>List your space</Link>
             </div>
             <div className="overflow-hidden rounded-2xl">
@@ -119,7 +119,7 @@ export default async function LandingPage() {
               <li><Link href="/help" className="hover:text-foreground">Help</Link></li>
               <li><Link href="/legal/terms" className="hover:text-foreground">Terms</Link></li>
               <li><Link href="/legal/privacy" className="hover:text-foreground">Privacy</Link></li>
-              <li><Link href="/legal/cancellation" className="hover:text-foreground">Cancellation and refunds</Link></li>
+              <li><Link href="/legal/cancellation" className="hover:text-foreground">Cancellation policy</Link></li>
             </ul>
           </nav>
         </div>

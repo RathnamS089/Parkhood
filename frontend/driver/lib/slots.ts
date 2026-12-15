@@ -21,7 +21,7 @@ export function tapSlot(slots: Slot[], current: Selection | null, idx: number): 
   const slot = slots[idx];
   if (!slot) return { selection: current, error: null };
   if (slot.state === "booked") return { selection: current, error: "That slot is already booked." };
-  if (slot.state === "held") return { selection: current, error: "Someone is paying for that time right now. It comes back if they don't finish." };
+  if (slot.state === "held") return { selection: current, error: "Someone is booking that time right now. It comes back if they don't finish." };
   if (slot.state === "unavailable") return { selection: current, error: "The space isn't available then." };
   if (!current || current.start !== current.end) return { selection: { start: idx, end: idx }, error: null };
   if (idx === current.start) return { selection: null, error: null };
@@ -68,7 +68,7 @@ export function viewState(slots: Slot[], sel: Selection | null, i: number): Slot
 }
 
 function blockedReason(state: Slot["state"], booked: string, closed: string) {
-  return state === "held" ? "Someone is paying for part of that time right now." : state === "booked" ? booked : closed;
+  return state === "held" ? "Someone is booking part of that time right now." : state === "booked" ? booked : closed;
 }
 
 /**

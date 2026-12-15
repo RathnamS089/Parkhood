@@ -1,6 +1,6 @@
 import { adminApi } from "@backend/lib/admin/auth";
 import { adminError, bookings } from "@backend/lib/admin/server";
-import { fail, ok } from "@backend/lib/payments/route-helpers";
+import { fail, ok } from "@backend/lib/server-db";
 
 /** Find one booking by its reference (?reference=PF-AB12CD34 or AB12CD34). Admins only. */
 export async function GET(req: Request) {

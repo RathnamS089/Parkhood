@@ -1,11 +1,11 @@
 import { activeBooking } from "@backend/lib/bookings/flow";
 import { bookingDeps, bookingErrorResponse } from "@backend/lib/bookings/http";
 import { expireRequests } from "@backend/lib/owner/flow";
-import { backendContext, ok } from "@backend/lib/payments/route-helpers";
+import { backendContext, ok } from "@backend/lib/server-db";
 
 /** The parking session in progress, else the next confirmed booking, else null. */
 export async function GET(req: Request) {
-  const ctx = await backendContext(req, { needRazorpay: false, limit: 120 });
+  const ctx = await backendContext(req, { limit: 120 });
   if (!ctx.ok) return ctx.response;
   try {
     await expireRequests(ctx, { driverId: ctx.user.id });

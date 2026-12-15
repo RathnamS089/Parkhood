@@ -2,7 +2,7 @@ import { z } from "zod";
 import { adminApi } from "@backend/lib/admin/auth";
 import { adminError, rpc, setSignInBan, users } from "@backend/lib/admin/server";
 import { parseJson, sameOrigin } from "@backend/lib/api";
-import { fail, ok } from "@backend/lib/payments/route-helpers";
+import { fail, ok } from "@backend/lib/server-db";
 
 const Body = z.object({ suspended: z.boolean(), reason: z.string().max(500).optional().nullable() });
 

@@ -3,19 +3,19 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
-import { ArrowRight, BadgeCheck, Bell, CalendarDays, ChevronDown, ChevronRight, CircleHelp, CreditCard, IndianRupee, LogOut, MessageSquare, Settings2, ShieldCheck, Star, Timer, UserRound } from "lucide-react";
+import { ArrowRight, BadgeCheck, Banknote, Bell, CalendarDays, ChevronDown, CircleHelp, IndianRupee, LogOut, MessageSquare, Settings2, ShieldCheck, Star, Timer, UserRound } from "lucide-react";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
-import { COMMISSION_BPS, formatDate, formatTime, localDate, type Owner, type Preferences, type Workspace } from "@shared/owner/domain";
+import { formatDate, formatTime, localDate, type Owner, type Preferences, type Workspace } from "@shared/owner/domain";
 import { hostAccount, isMock, notificationService, ownerService } from "@/host/services";
 import type { Run } from "./dashboard";
 import { AvailabilityFields } from "./parking";
 import { Button, ButtonLink, EmptyState, Field, InlineMessage, PageTitle, SectionTitle, Toggle, VerificationBadge } from "./ui";
 
 const POINTS = [
-  { Icon: IndianRupee, title: "Earn from an empty space", body: `You set hourly, daily or monthly prices. ParkFee keeps ${COMMISSION_BPS / 100}% of the parking fee, and you see the split on every booking.` },
+  { Icon: IndianRupee, title: "Earn from an empty space", body: "You set hourly, daily or monthly prices. Drivers pay you in cash when they arrive, and ParkFee takes no fee." },
   { Icon: Timer, title: "Only when you're away", body: "Make it bookable on weekdays 9 to 6 while you're at work, and it's yours again in the evening." },
-  { Icon: ShieldCheck, title: "Your address stays private", body: "Drivers see an approximate area until they've paid. Entry instructions are shared only for confirmed bookings." },
+  { Icon: ShieldCheck, title: "Your address stays private", body: "Drivers see an approximate area until the booking is confirmed. Entry instructions are shared only for confirmed bookings." },
   { Icon: BadgeCheck, title: "Checked before going live", body: "ParkFee reviews every space and your permission to rent it before it appears in search." },
 ];
 
@@ -76,7 +76,6 @@ export function OwnerProfile({ owner, onboarding = false, run, busy }: { owner: 
         <p className="body-copy">{owner.verification === "approved" ? isMock ? "This is a sample approved host profile." : "ParkFee has approved your host profile." :
           owner.verification === "pending" ? "Your host details are awaiting review." : "Submit your host details for review."}</p>
         {!onboarding && !owner.onboarded && <ButtonLink href="/host/onboarding" variant="secondary">Continue onboarding <ArrowRight size={16} /></ButtonLink>}
-        {!onboarding && <Link className="text-link" href="/host/payouts"><CreditCard size={16} /> Payout account <ChevronRight size={15} /></Link>}
       </aside>
     </div>
   </>;
@@ -110,7 +109,7 @@ export function Settings({ owner, run, busy, logout }: { owner: Owner; run: Run;
         </div>
         <div className="switch-list">
           <SwitchLine title="Approve requests automatically" note="New listings accept eligible requests without waiting for you." checked={value.autoApprove} change={autoApprove => update({ autoApprove })} />
-          <SwitchLine title="Email notifications" note="Bookings, arrivals and payouts." checked={value.email} change={email => update({ email })} />
+          <SwitchLine title="Email notifications" note="Bookings, arrivals and cash to collect." checked={value.email} change={email => update({ email })} />
           <SwitchLine title="Push notifications" note={isMock ? "Not available in this demo." : "Alerts in this browser."} checked={value.push} disabled={isMock} change={push => update({ push })} />
         </div>
         <details className="settings-details"><summary><CalendarDays size={17} /> Default availability for new listings <ChevronDown size={16} className="summary-chevron" /></summary>
@@ -119,7 +118,7 @@ export function Settings({ owner, run, busy, logout }: { owner: Owner; run: Run;
       </form>
       <aside className="card detail-card action-card"><SectionTitle title="Account and support" />
         <ButtonLink href="/host/profile" variant="secondary"><UserRound size={16} /> Host profile and verification</ButtonLink>
-        <ButtonLink href="/host/payouts" variant="secondary"><CreditCard size={16} /> Payout account</ButtonLink>
+        <ButtonLink href="/host/revenue" variant="secondary"><Banknote size={16} /> Earnings and cash</ButtonLink>
         <form className="issue-form" onSubmit={async event => {
           event.preventDefault();
           if (await run(() => ownerService.support(support), isMock ? "Support request saved in this demo." : "Support request sent.")) setSupport("");
@@ -142,13 +141,13 @@ export function Notifications({ data, run, busy }: { data: Workspace; run: Run; 
       <Button variant="secondary" disabled={busy || !unread} onClick={() => void run(() => notificationService.markRead(), "All notifications marked as read.")}>Mark all as read</Button>
     </PageTitle>
     <section className="card notifications-card">
-      {data.notifications.length ? data.notifications.slice().sort((a, b) => b.at.localeCompare(a.at)).map(item => <article className={"notice-row " + (item.read ? "" : "unread")} key={item.id}>
-        <span className="notice-icon">{!item.read && <><i aria-hidden="true" /><span className="sr-only">Unread. </span></>}{["payment", "payout"].includes(item.kind) ? <CreditCard size={18} /> : item.kind === "verification" ? <ShieldCheck size={18} />
+      {data.notifications.length ? data.notifications.slice().sort((a, b) => b.at.localeCompare(a.at)).map(item => <article className={"notice-row " + (item.read ? "" : "unread")} key={item.id} data-kind={item.kind}>
+        <span className="notice-icon">{!item.read && <><i aria-hidden="true" /><span className="sr-only">Unread. </span></>}{item.kind === "cash" || item.kind === "arrival" ? <Banknote size={18} /> : item.kind === "verification" ? <ShieldCheck size={18} />
           : item.kind === "review" ? <Star size={18} /> : item.kind === "message" ? <MessageSquare size={18} /> : <Bell size={18} />}</span>
         <div>{item.href ? <Link href={item.href} onClick={() => { if (!item.read) void run(() => notificationService.markRead(item.id)); }}>{item.title}</Link> : <strong>{item.title}</strong>}
           <p>{item.description}</p><small>{localDate(item.at) === localDate() ? "Today" : formatDate(item.at)} · {formatTime(item.at)}</small></div>
         {!item.read && <Button variant="ghost" disabled={busy} onClick={() => void run(() => notificationService.markRead(item.id))}>Mark read</Button>}
-      </article>) : <EmptyState title="No notifications yet" icon={<Bell size={20} />}>Booking, listing and payout updates will appear here.</EmptyState>}
+      </article>) : <EmptyState title="No notifications yet" icon={<Bell size={20} />}>Booking, arrival, cash and listing updates will appear here.</EmptyState>}
     </section>
   </>;
 }

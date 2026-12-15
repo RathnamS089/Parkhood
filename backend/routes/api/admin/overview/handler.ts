@@ -1,9 +1,9 @@
 import type { AdminOverview, LiveView } from "@shared/admin/types";
 import { adminApi } from "@backend/lib/admin/auth";
-import { adminError, audit, disputes, listings, money, paymentsStatus, rpc, users } from "@backend/lib/admin/server";
-import { ok } from "@backend/lib/payments/route-helpers";
+import { adminError, audit, disputes, listings, money, rpc, users } from "@backend/lib/admin/server";
+import { ok } from "@backend/lib/server-db";
 
-/** Counts, last 30 days of money, gateway status and recent admin actions. Admins only. */
+/** Counts, the last 30 days of cash and recent admin actions. Admins only. */
 export async function GET(req: Request) {
   const a = await adminApi(req);
   if (!a.ok) return a.response;
@@ -18,13 +18,12 @@ export async function GET(req: Request) {
       suspended_users: people.filter((u) => u.status === "suspended").length,
       users: people.length,
       live: {
-        holds: live.holds.length,
+        requests: (live.requests ?? []).length,
         waiting: live.lines.reduce((n, l) => n + l.waiting, 0),
         parked: live.parked.length,
         upcoming: live.upcoming.length,
       },
       money: m.totals,
-      razorpay: paymentsStatus(),
       recent,
     };
     return ok(out, { headers: { "Cache-Control": "no-store" } });

@@ -1,8 +1,8 @@
 import { adminApi } from "@backend/lib/admin/auth";
 import { adminError, money } from "@backend/lib/admin/server";
-import { ok } from "@backend/lib/payments/route-helpers";
+import { ok } from "@backend/lib/server-db";
 
-/** Commission, refunds and host payouts for the last ?days (7, 30 or 90). Admins only. */
+/** Cash on arrival for the last ?days (7, 30 or 90): received, not marked yet, reported not received. Admins only. */
 export async function GET(req: Request) {
   const a = await adminApi(req);
   if (!a.ok) return a.response;
