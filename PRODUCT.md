@@ -24,16 +24,17 @@ A booked, specific bay in a private home or building, not a street spot or a pub
 
 ## Operating Context
 
-- Core loop: search a destination → compare spaces by walking distance → check the space and whether your vehicle fits → pick hours on a timeline → pay → get the address and entry steps → check in at the gate → extend if needed → check out → review.
-- Waiting queue: a driver can queue for a booked slot; if the booked driver doesn't check in within 10 minutes of the start, the booking is cancelled (no refund) and the slot is offered to the first in the queue for 5 minutes.
+- Core loop: search a destination → compare spaces by walking distance → check the space and whether your vehicle fits → pick hours on a timeline → confirm (nothing to pay in the app) → get the address and entry steps → check in at the gate and pay the owner in cash → extend if needed → check out → review.
+- Waiting queue: a driver can queue for a booked slot; if the booked driver doesn't check in within 10 minutes of the start, the booking is marked a no-show (nothing is owed) and the slot is offered to the first in the queue for 5 minutes.
 - Indian context: prices in rupees, Bengaluru place names, Indian plates (state + RTO codes, BH series), cars and two-wheelers.
 - One web app in this repo (frontend/, with its server code in backend/ and shared/): driving, Host mode at /host and the admin space share one account and login, switched with the Driver / Host control.
 
 ## Capabilities and Constraints
 
 - It is a **web app** first: desktop and phone browsers, installable as a PWA. Design desktop-first, responsive down to phones.
-- Mock mode (default) runs everything with demo data and a simulated payment provider; every simulated thing is labelled as mock or demo.
-- Shared mode talks to the shared backend (Supabase, Razorpay); docs/driver-api-contract.md is the contract.
+- Money: cash on arrival. ParkFee takes no payment, no fee and no commission; the owner gets a "driver arrived, collect ₹X cash" notification at check-in and marks it received, or reports it not received for ParkFee support. It runs on trust (docs/cash-payments.md).
+- Mock mode (default) runs everything with demo data; every simulated thing is labelled as mock or demo.
+- Shared mode talks to the shared backend (Supabase); docs/driver-api-contract.md is the contract.
 - Maps: MapLibre + OpenFreeMap with an optional deck.gl 3D view. No Google Maps.
 - Live "free/booked" state comes from ParkFee's own bookings, not from any external occupancy feed.
 
@@ -52,7 +53,7 @@ A booked, specific bay in a private home or building, not a street spot or a pub
 ## Product Principles
 
 1. The search is the product: the first thing on any driver screen is where you're going and what's free near it.
-2. Certainty before payment: price, hours, fit and cancellation terms are clear before the pay button.
+2. Certainty before booking: price (and that it's paid in cash on arrival), hours, fit and cancellation terms are clear before the confirm button.
 3. Privacy by default: full plates, licence numbers and host addresses are never shown where they aren't needed (state + last 4 only, address after booking).
 4. Honest states: mock, demo and "not configured" are always labelled; nothing simulated is presented as real.
 

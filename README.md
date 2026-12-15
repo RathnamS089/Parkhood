@@ -1,10 +1,10 @@
 # ParkFee
 
-Peer-to-peer parking marketplace for Bengaluru. Homeowners rent out unused parking by the hour, day, week or month; drivers find, book, pay for and access it.
+Peer-to-peer parking marketplace for Bengaluru. Homeowners rent out unused parking by the hour, day, week or month; drivers find, book and access it, and pay the owner in cash when they arrive.
 
 Architecture, data model, build phases and status: **[docs/PLAN.md](docs/PLAN.md)**.
 
-> Status: the driver app (search → book → pay → check in → extend → check out → review) runs end to end in **mock mode** with no keys. Shared-backend mode needs the booking endpoints in [docs/driver-api-contract.md](docs/driver-api-contract.md). Hosting screens need Supabase.
+> Status: the driver app (search → book → check in and pay cash → extend → check out → review) runs end to end in **mock mode** with no keys. Shared-backend mode needs the booking endpoints in [docs/driver-api-contract.md](docs/driver-api-contract.md). Hosting screens need Supabase.
 
 ## Try the driver app in 2 minutes (no keys)
 
@@ -13,33 +13,33 @@ npm install
 npm run dev            # NEXT_PUBLIC_APP_MODE defaults to mock
 ```
 
-Open http://localhost:3000, tap **Sign in** and use the demo account **driver@parkfee.dev / ParkFee2026** (or create your own; mock accounts live in your browser). Search a place such as "Jayanagar Metro", pick a space, choose a time on the timeline and pay with the **simulated** provider. Everything in mock mode is labelled: no money moves, addresses are demo addresses, and Settings → "Reset mock data" starts over. The app installs as a PWA from the browser menu.
+Open http://localhost:3000, tap **Sign in** and use the demo account **driver@parkfee.dev / ParkFee2026** (or create your own; mock accounts live in your browser). Search a place such as "Jayanagar Metro", pick a space, choose a time on the timeline and confirm the booking. Nothing is paid in the app: the price is paid to the owner **in cash on arrival**, the owner gets a "driver arrived, collect the cash" notification when you check in and marks it received ([docs/cash-payments.md](docs/cash-payments.md)). Everything in mock mode is labelled: no money moves, addresses are demo addresses, and Settings → "Reset mock data" starts over. The app installs as a PWA from the browser menu.
 
 ### Rush hour (the booking line)
 
-Busy spaces get a waiting line, like a ticketing site's waiting room: a few drivers choose at a time (10 by default, each with a 3-minute turn), everyone else sees their place in line and an ETA, and a time someone is paying for shows as "On hold" to everyone else until it is paid or released (10-minute hold). Open the same instant-book space in two browsers and press Continue in one to see the hold appear on the other's timeline.
+Busy spaces get a waiting line, like a ticketing site's waiting room: a few drivers choose at a time (10 by default, each with a 3-minute turn), everyone else sees their place in line and an ETA, and a time someone books shows as "Booked" on everyone else's timeline within a second. Open the same instant-book space in two browsers, confirm a booking in one and watch the other's timeline; confirming the same time in the second browser is refused.
 
 ### Admin space (operations team)
 
-`/admin` is the third role, next to driver and host. On the sign-in page in mock mode, press **sign in as admin** (or use **admin@parkfee.dev / ParkFee2026**). It has six pages: an overview, listing approval (approve and publish, or send back with a note), disputes and manual refunds, commission and host payouts with the Razorpay status, users (suspend and lift), and a read-only live view of holds, people parked, arrivals and the booking lines. In mock mode the other drivers, hosts, waiting listings and payout history are invented and labelled "Demo data". What you do still reaches the demo driver in the same browser: a refund shows up in their notifications, a suspension stops their sign-in, and a suspended host's spaces leave search. In shared mode the pages read `/api/admin/*`, which calls the `admin_*` SQL functions in `000012_admin.sql` with the admin's own session (each one checks the admin role and writes `audit_logs`). Refunds go through the same refund rows as cancellations and are sent to Razorpay when the keys are set, and suspending also bans the Supabase sign-in.
+`/admin` is the third role, next to driver and host. On the sign-in page in mock mode, press **sign in as admin** (or use **admin@parkfee.dev / ParkFee2026**). It has six pages: an overview, listing approval (approve and publish, or send back with a note), disputes (including hosts' "cash not received" reports), the cash hosts collected, users (suspend and lift), and a read-only live view of waiting requests, people parked, arrivals and the booking lines. In mock mode the other drivers, hosts, waiting listings and cash history are invented and labelled "Demo data". What you do still reaches the demo driver in the same browser: a dispute's outcome shows up in their notifications, a suspension stops their sign-in, and a suspended host's spaces leave search. In shared mode the pages read `/api/admin/*`, which calls the `admin_*` SQL functions in `000012_admin.sql` with the admin's own session (each one checks the admin role and writes `audit_logs`). Suspending also bans the Supabase sign-in.
 
 ### Driver app modes
 
-| `NEXT_PUBLIC_APP_MODE` | Data | Auth | Payments |
+| `NEXT_PUBLIC_APP_MODE` | Data | Auth | Money |
 |---|---|---|---|
-| `mock` (default) | demo listings in `shared/mock`, bookings saved in localStorage by `frontend/driver/services/mock` | mock email/password, mock Google | simulated provider, labelled "Mock payment" |
-| `shared` | shared backend at `NEXT_PUBLIC_API_BASE_URL` | Supabase (email/password), Google through Firebase | Razorpay Checkout; the server creates and verifies orders |
+| `mock` (default) | demo listings in `shared/mock`, bookings saved in localStorage by `frontend/driver/services/mock` | mock email/password, mock Google | cash on arrival; "Simulate owner: cash received (mock)" stands in for the owner on demo spaces |
+| `shared` | shared backend at `NEXT_PUBLIC_API_BASE_URL` | Supabase (email/password), Google through Firebase | cash on arrival; the owner marks it received in Host mode |
 
-UI code only imports `@/driver/services`; each service has a mock and a shared adapter with the same interface (`authService`, `parkingService`, `availabilityService`, `bookingService`, `paymentService`, `vehicleService`, `notificationService`, `reviewService`, `placesService`). The driver app has no map: spaces show as photos, and public lots as street photos taken at each lot (see `npm run data:seed-lots`). Without a Google Maps key, place search uses Photon (OpenStreetMap) with an offline Bengaluru list as the fallback.
+UI code only imports `@/driver/services`; each service has a mock and a shared adapter with the same interface (`authService`, `parkingService`, `availabilityService`, `bookingService`, `vehicleService`, `notificationService`, `reviewService`, `placesService`). The driver app has no map: spaces show as photos, and public lots as street photos taken at each lot (see `npm run data:seed-lots`). Without a Google Maps key, place search uses Photon (OpenStreetMap) with an offline Bengaluru list as the fallback.
 
 ## Driving and hosting: one app
 
-Drivers and hosts use the same app, account and login. The **Driver / Host** switch in the top bar (on phones: Profile → **Switch to hosting**) moves between the two. Host mode lives at `/host`: a dashboard, the schedule, your parking spaces (a step-by-step listing form with a map pin and photos), booking details with check-in by code or QR, earnings, payouts, notifications, host profile and settings. An account that doesn't host yet sees a **Start hosting** step there first.
+Drivers and hosts use the same app, account and login. The **Driver / Host** switch in the top bar (on phones: Profile → **Switch to hosting**) moves between the two. Host mode lives at `/host`: a dashboard, the schedule, your parking spaces (a step-by-step listing form with a map pin and photos), booking details with check-in by code or QR and **Cash received** / **Not received**, a cash ledger (Earnings), notifications, host profile and settings. An account that doesn't host yet sees a **Start hosting** step there first.
 
-In mock mode the demo account (`driver@parkfee.dev`) already hosts two sample spaces; any other account starts hosting from an empty workspace. Live spaces show up in driver search, and drivers' requests, bookings, reviews and messages show up in Host mode, where the host accepts, checks drivers in and cancels, also between two browsers or devices on the same dev server. How that works and its limits: [docs/owner-link.md](docs/owner-link.md). Every space and public lot also has a Google Maps directions link (no key needed): to the approximate area before booking, to the exact spot once a booking is confirmed.
+In mock mode the demo account (`driver@parkfee.dev`) already hosts two sample spaces; any other account starts hosting from an empty workspace. Live spaces show up in driver search, and drivers' requests, bookings, reviews and messages show up in Host mode, where the host accepts, checks drivers in, marks their cash received and cancels, also between two browsers or devices on the same dev server. How that works and its limits: [docs/owner-link.md](docs/owner-link.md). Every space and public lot also has a Google Maps directions link (no key needed): to the approximate area before booking, to the exact spot once a booking is confirmed.
 
 ## Stack
-Next.js 16 (App Router) · React 19 · TypeScript · Tailwind CSS 4 · Radix primitives · Framer Motion · Lucide · React Hook Form · Zod · sonner · Supabase (Postgres + PostGIS, Auth, Storage, Realtime, RLS) · Vitest · Playwright. Planned: Google Maps, Razorpay, Gemini, Resend, Web Push, Vercel.
+Next.js 16 (App Router) · React 19 · TypeScript · Tailwind CSS 4 · Radix primitives · Framer Motion · Lucide · React Hook Form · Zod · sonner · Supabase (Postgres + PostGIS, Auth, Storage, Realtime, RLS) · Vitest · Playwright. Planned: Google Maps, Gemini, Resend, Web Push, Vercel.
 
 ## Run locally
 
@@ -81,10 +81,10 @@ Tests live next to the code they cover: `frontend/tests` (unit, component, Playw
 
 `test:e2e` starts the frontend's `next dev` on port 3100 in mock mode (or reuses one already running). It uses the Chromium that Playwright finds; run `npx playwright install chromium` once if you have none.
 
-`test:db` recreates a throwaway database `parkfee_test`, loads a small Supabase stand-in (`backend/supabase/tests/supabase_shim.sql`: roles, `auth.uid()`, storage tables) and every migration, then checks RLS, role security, listing verification gating, address privacy, overlap prevention under concurrency, buffers, hold expiry, the booking state machine, review rules, the rush-hour line (simultaneous holds and joins) and the admin functions (role checks, suspensions, refunds, disputes). Configure with `PSQL_ADMIN` (default `psql -U postgres -h localhost`) and `TEST_DATABASE_URL`.
+`test:db` recreates a throwaway database `parkfee_test`, loads a small Supabase stand-in (`backend/supabase/tests/supabase_shim.sql`: roles, `auth.uid()`, storage tables) and every migration, then checks RLS, role security, listing verification gating, address privacy, overlap prevention under concurrency, buffers, hold expiry, the booking state machine, review rules, the rush-hour line (simultaneous holds and joins), cash on arrival (check-in notice, cash received and not received) and the admin functions (role checks, suspensions, disputes). Configure with `PSQL_ADMIN` (default `psql -U postgres -h localhost`) and `TEST_DATABASE_URL`.
 
 ## Deploy (Vercel)
-Import the repo in Vercel and set **Root Directory** to `frontend` (the Next.js app). The repo is an npm workspace, so Vercel installs from the repo root; keep "Include source files outside of the Root Directory in the Build Step" on (Project Settings → Build and Deployment → Root Directory), because the app compiles `../backend` and `../shared`. Add the variables from `frontend/.env.example`, deploy, then add the production URL to Supabase's Site URL and Redirect URLs. Cron jobs and webhooks are documented in the phase that adds them.
+Import the repo in Vercel and set **Root Directory** to `frontend` (the Next.js app). The repo is an npm workspace, so Vercel installs from the repo root; keep "Include source files outside of the Root Directory in the Build Step" on (Project Settings → Build and Deployment → Root Directory), because the app compiles `../backend` and `../shared`. Add the variables from `frontend/.env.example`, deploy, then add the production URL to Supabase's Site URL and Redirect URLs. There are no payment keys, webhooks or cron jobs to set up.
 
 ## Project layout
 
@@ -114,7 +114,7 @@ frontend/                the Next.js app (npm workspace "parkfee-frontend"); `np
 backend/                 server-only code, compiled into the Next.js app
   routes/                route handler logic: routes/api/search/handler.ts serves /api/search
   lib/                   API helpers, auth guards, server env, rate limit, Supabase server/admin clients,
-                         payments (Razorpay), rush line engine, admin queries, listing data, AI assistant,
+                         rush line engine, admin queries, listing data, AI assistant,
                          driver booking flow (bookings/), owner workspace (owner/), public lots source,
                          owner link store (mock mode)
   content/               osm-parking.json, the OpenStreetMap snapshot of Bengaluru's public lots
@@ -125,7 +125,7 @@ shared/                  code both sides use: types (db, driver API, admin), app
                          time and labels, env, validation, pricing, plates, password, fit, places,
                          rush types, Google Maps links, public lot and Photon helpers, owner-link types,
                          host workspace rules and types (owner/), mock-mode demo spaces and hosted spaces (mock/)
-docs/                    PLAN.md (architecture and phases), driver and owner API contracts, payments, auth
+docs/                    PLAN.md (architecture and phases), driver and owner API contracts, cash on arrival, auth
 ```
 
 Rules of the road:
@@ -145,4 +145,4 @@ Rules of the road:
 - To update: copy `.claude/skills/impeccable` and `.claude/agents/impeccable-*.md` from a newer upstream release over these files.
 
 ## Honesty rules this codebase follows
-No simulated payments, notifications, verification or AI results presented as real (mock mode labels every simulated thing as mock or demo). Demo data is labelled as demo. Integrations without credentials show a "not configured" state.
+No simulated cash confirmations, notifications, verification or AI results presented as real (mock mode labels every simulated thing as mock or demo). Demo data is labelled as demo. Integrations without credentials show a "not configured" state.

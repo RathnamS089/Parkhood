@@ -1,28 +1,24 @@
 "use client";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { Check, Clock, FileCheck2, IdCard, Lock, ShieldCheck } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Banknote, Check, Clock, FileCheck2, IdCard, Lock, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { isMockMode, RULES } from "@shared/driver/config";
 import { useAsync } from "@/driver/hooks/use-async";
-import { useCountdown } from "@/driver/hooks/use-countdown";
 import { VEHICLE_LABEL } from "@shared/driver/lib/labels";
 import { formatINR } from "@/driver/lib/money";
 import { fmtLongDay, fmtTime, formatMinutes } from "@shared/driver/lib/time";
 import { tripFromParams, tripToParams } from "@/driver/lib/trip";
-import { availabilityService, bookingService, errorMessage, identityService, parkingService, paymentService, rewardsService, vehicleService } from "@/driver/services";
-import { cashApplicable } from "@/driver/lib/rewards";
+import { availabilityService, bookingService, errorMessage, identityService, parkingService, vehicleService } from "@/driver/services";
 import { checkFit } from "@/driver/lib/fit";
+import { rushDetails } from "@/driver/services/rush";
 import { localAlert } from "@/driver/lib/alerts";
 import { ID_LABEL, maskLicence } from "@/driver/lib/identity";
 import { BookingSteps } from "./book-details";
 import type { Booking } from "@shared/driver/types";
-import { MockPaymentSheet } from "../payment-sheet";
 import { ParkingPhoto } from "../parking-photo";
 import { AppHeader } from "../shell";
-import { usePay, usePaymentsInfo } from "../use-pay";
-import { AnimatedINR, Button, Card, ErrorState, MockBadge, Notice, Skeleton, StickyBar, Toggle } from "../ui";
-import { HoldTimer } from "../rush";
+import { AnimatedINR, Button, Card, ErrorState, MockBadge, Notice, Skeleton, StickyBar } from "../ui";
 import { CarThumb } from "../car3d";
 import { maskPlate } from "@shared/lib/plates";
 
@@ -51,43 +47,31 @@ export function CheckoutScreen() {
   const starts = booking?.starts_at ?? trip.start, ends = booking?.ends_at ?? trip.end;
   const quote = useAsync(() => (booking || !pid ? Promise.resolve(null) : availabilityService.quote(pid, starts, ends)), [pid, starts, ends, Boolean(booking)]);
   const vehicle = booking?.vehicle ?? vehicles.data?.find((v) => v.id === trip.vehicleId) ?? vehicles.data?.find((v) => v.is_default) ?? vehicles.data?.[0];
-  const hold = useCountdown(booking?.hold_expires_at);
-  // ParkFee cash: on by default when there is some; the server re-checks the balance.
-  const cash = useAsync(() => (rewardsService.enabled ? rewardsService.balance() : Promise.resolve(0)), []);
-  const [useCash, setUseCash] = useState(true);
 
-  const onPaid = useCallback((b: Booking) => {
+  /** Booked (or asked): straight to the booking, where the cash amount and entry steps are. */
+  function done(b: Booking) {
+    const owner = b.owner.first_name;
     if (b.status === "pending_approval") {
-      // Request to book: paid, and now the owner answers (docs/owner-answer-and-payouts.md).
-      const owner = b.owner.first_name;
-      toast.success(`Paid. Request sent to ${owner}`, { description: `${owner} has ${RULES.ownerAnswerMinutes} minutes to accept. If they decline or don't answer, you get a full refund.` });
+      // Request to book: nothing is paid; the owner answers (docs/cash-payments.md).
+      toast.success(`Request sent to ${owner}`, { description: `${owner} has ${RULES.ownerAnswerMinutes} minutes to accept. You pay nothing now.` });
       localAlert("Request sent", `${b.parking.title}, ${fmtTime(b.starts_at)}–${fmtTime(b.ends_at)}. Waiting for ${owner} to accept.`);
       router.replace(`/bookings/${b.id}`);
       return;
     }
-    toast.success(b.payment?.provider === "mock" || (!b.payment && isMockMode) ? "Booking confirmed (mock payment)" : "Payment received. Booking confirmed.");
-    localAlert("Booked", `${b.parking.title}, ${fmtTime(b.starts_at)}–${fmtTime(b.ends_at)}. Ref ${b.reference}.`);
+    if (b.status !== "confirmed") { router.push(`/bookings/${b.id}`); return; }
+    toast.success("Booking confirmed", { description: `Pay ${owner} ${formatINR(b.cash.amount_paise)} in cash when you arrive.` });
+    localAlert("Booked", `${b.parking.title}, ${fmtTime(b.starts_at)}–${fmtTime(b.ends_at)}. Ref ${b.reference}. Pay ${owner} in cash on arrival.`);
     router.replace(`/bookings/${b.id}?confirmed=1`);
-  }, [router]);
-  const pay = usePay(onPaid);
-  const payInfo = usePaymentsInfo();
-  const razorpay = payInfo?.provider === "razorpay";
-  const testMoney = razorpay ? payInfo.mode === "test" : isMockMode;
+  }
 
-  const [releasing, setReleasing] = useState(false);
-
-  /** Back to the timeline with the same trip, giving a held time straight back to other drivers. */
-  async function changeTime() {
+  /** Back to the timeline with the same trip. */
+  function changeTime() {
     if (!pid) return;
     const b = booking;
     const params = tripToParams(
       { ...trip, ...(b ? { start: b.starts_at, end: b.ends_at, vehicleId: b.vehicle.id, vehicleType: b.vehicle.type } : {}) },
       b?.terms_version ? { terms: b.terms_version } : {},
     );
-    if (b?.status === "payment_pending") {
-      setReleasing(true);
-      try { await bookingService.cancel(b.id, "Changed the time before paying"); } catch { /* the hold runs out on its own */ }
-    }
     router.push(`/parking/${pid}/availability?${params}`);
   }
 
@@ -95,19 +79,16 @@ export function CheckoutScreen() {
     if (!pid || !vehicle) return;
     setCreating(true);
     try {
-      let b = booking;
-      if (!b) {
-        if (!terms) { router.push(`/parking/${pid}/book?${tripToParams(trip)}`); return; }
-        b = await bookingService.create({ parking_id: pid, vehicle_id: vehicle.id, starts_at: starts, ends_at: ends, terms_version: terms }, idemKey);
-        setBooking(b);
-        router.replace(`/checkout?booking=${b.id}`, { scroll: false });
-      }
-      if (b.status !== "payment_pending") { router.push(`/bookings/${b.id}`); return; }
-      const order = await paymentService.createOrder(b.id, "booking", undefined, { useCash: applied > 0 });
-      await pay.start(order);
+      if (booking) { router.push(`/bookings/${booking.id}`); return; }
+      if (!terms) { router.push(`/parking/${pid}/book?${tripToParams(trip)}`); return; }
+      const b = await bookingService.create({ parking_id: pid, vehicle_id: vehicle.id, starts_at: starts, ends_at: ends, terms_version: terms, rush_ticket_id: sp.get("rush") }, idemKey);
+      setBooking(b);
+      done(b);
     } catch (e) {
       toast.error(errorMessage(e));
-      if ((e as { code?: string }).code === "conflict" && pid) router.push(`/parking/${pid}/availability?${tripToParams(trip)}`);
+      // Taken a moment ago, or the driver's turn in a rush line ran out: back to the times.
+      const rushCode = rushDetails(e).code;
+      if (((e as { code?: string }).code === "conflict" || rushCode === "taken" || rushCode === "queue") && pid) router.push(`/parking/${pid}/availability?${tripToParams(trip, terms ? { terms } : {})}`);
     } finally {
       setCreating(false);
     }
@@ -118,37 +99,39 @@ export function CheckoutScreen() {
   const p = parking.data;
   const q = booking ?? quote.data;
   const minutes = (Date.parse(ends) - Date.parse(starts)) / 60_000;
-  const expired = booking && (booking.status === "expired" || (hold && hold.ms <= 0 && booking.status === "payment_pending"));
-  // Request to book: the driver pays now and the owner accepts or declines (full refund) within RULES.ownerAnswerMinutes.
+  const expired = booking?.status === "expired";
+  // Request to book: nothing is paid; the owner accepts or declines within RULES.ownerAnswerMinutes.
   const request = booking ? Boolean(booking.needs_approval) : Boolean(p && !p.instant_book);
   const waiting = booking?.status === "pending_approval";
-  const ownerName = p?.owner.first_name ?? "The owner";
-  const balance = cash.data ?? 0;
-  const applied = q && useCash ? cashApplicable(balance, q.total_paise) : 0;
-  const toPay = q ? q.total_paise - applied : 0;
+  const ownerName = p?.owner.first_name ?? "the owner";
+  const OwnerName = p?.owner.first_name ?? "The owner";
+  const toPay = q ? q.total_paise : 0;
 
   return (
     <div>
       <AppHeader title="Checkout" back />
       <div className="mx-auto max-w-3xl space-y-4 px-4 pt-4 md:px-6">
         <BookingSteps step={3} />
-        {payInfo && !razorpay && isMockMode && <Notice tone="mock" title="Mock mode">Payment uses a simulated provider. No money moves and nothing is booked for real.</Notice>}
-        {razorpay && payInfo.mode === "test" && (
-          <Notice tone="mock" title="Razorpay test mode">You pay in Razorpay's real checkout using its test details. No real money moves{isMockMode ? " and the demo spaces aren't real" : ""}.</Notice>
-        )}
-        {booking?.status === "payment_pending" && booking.hold_expires_at && hold && !expired && (
-          <HoldTimer expiresAt={booking.hold_expires_at} startedAt={booking.created_at} startsAt={booking.starts_at} endsAt={booking.ends_at} now={hold.now} />
+        {isMockMode && <Notice tone="mock" title="Mock mode">Bookings are stored in this browser. Nothing is booked for real.</Notice>}
+        {!expired && (
+          <div className="flex items-start gap-3 rounded-2xl bg-accent-soft p-4 text-accent-text" data-testid="cash-notice">
+            <Banknote className="mt-0.5 size-6 shrink-0" />
+            <div>
+              <p className="font-semibold">Pay cash to the owner on arrival{q ? `: ${formatINR(toPay)}` : ""}</p>
+              <p className="text-sm opacity-90">Nothing is paid online and ParkFee adds no fees. Hand the cash to {ownerName} when you check in; they mark it received in the app.</p>
+            </div>
+          </div>
         )}
         {request && !expired && (
-          <Notice title={waiting ? `Waiting for ${ownerName}` : `${ownerName} accepts each booking`}>
+          <Notice title={waiting ? `Waiting for ${ownerName}` : `${OwnerName} accepts each booking`}>
             {waiting
-              ? "You've paid. You'll see the answer on your booking as soon as it comes in."
-              : `You pay now. ${ownerName} has ${RULES.ownerAnswerMinutes} minutes to accept (or until your start time, if that's sooner). If they decline or don't answer, everything you paid comes back.`}
+              ? "You'll see the answer on your booking as soon as it comes in."
+              : `${OwnerName} has ${RULES.ownerAnswerMinutes} minutes to accept (or until your start time, if that's sooner). You pay nothing until you arrive.`}
           </Notice>
         )}
         {expired && (
-          <Notice tone="warning" title="Your hold ran out">
-            The time went back to other drivers. <button type="button" className="font-medium underline" onClick={() => void changeTime()}>Pick a time again</button>
+          <Notice tone="warning" title="This time is no longer held">
+            The time went back to other drivers. <button type="button" className="font-medium underline" onClick={changeTime}>Pick a time again</button>
           </Notice>
         )}
 
@@ -169,9 +152,6 @@ export function CheckoutScreen() {
           <Row label="Duration" value={formatMinutes(minutes)} />
           <Row label="Vehicle" value={vehicle ? <span className="inline-flex items-center gap-1.5"><CarThumb vehicle={vehicle} className="-my-1 h-6 w-9" />{vehicle.make ? `${vehicle.make} ${vehicle.model ?? ""}` : VEHICLE_LABEL[vehicle.type]} · {maskPlate(vehicle.registration_number)}</span> : vehicles.loading ? "…" : "Add a vehicle"} />
           {!booking && <button type="button" onClick={() => router.push(`/parking/${pid}/availability?${tripToParams(trip)}`)} className="text-sm font-medium text-accent-text">Change time or vehicle</button>}
-          {booking?.status === "payment_pending" && !expired && (
-            <button type="button" disabled={releasing} onClick={() => void changeTime()} className="text-sm font-medium text-accent-text disabled:opacity-50">{releasing ? "Releasing your hold…" : "Change time (releases your hold)"}</button>
-          )}
         </Card>
 
         {p && vehicle && (
@@ -186,7 +166,7 @@ export function CheckoutScreen() {
                   <li className="flex items-center gap-2"><CarThumb vehicle={full} className="-my-1 -ml-1 h-8 w-12" />{fit.fits ? `${maskPlate(vehicle.registration_number)} fits ${fit.best?.label}` : "Vehicle doesn't fit this bay"}</li>
                   <li className="flex items-center gap-2"><IdCard className="size-4 text-accent-text" />{d ? `Licence ${d.licence_masked} · ${ID_LABEL[d.id_type]} ending ${d.id_last4}` : "Licence and ID missing"}</li>
                   <li className="flex items-center gap-2"><FileCheck2 className="size-4 text-accent-text" />{booking?.terms_version || terms ? `${p.owner.first_name}'s terms accepted` : "Terms not accepted yet"}<Check className="size-4 text-accent-text" /></li>
-                  <li className="flex items-center gap-2"><Clock className="size-4 text-accent-text" />Arrive by {fmtTime(Date.parse(starts) + RULES.noShowGraceMinutes * 60_000)} or the booking is cancelled as a no-show (no refund)</li>
+                  <li className="flex items-center gap-2"><Clock className="size-4 text-accent-text" />Arrive by {fmtTime(Date.parse(starts) + RULES.noShowGraceMinutes * 60_000)} or the booking is cancelled as a no-show</li>
                 </ul>
               );
             })()}
@@ -198,20 +178,8 @@ export function CheckoutScreen() {
           {q ? (
             <>
               <Row label="Parking charges" value={formatINR(q.parking_fee_paise)} />
-              <Row label="Platform fee" value={formatINR(q.platform_fee_paise)} />
-              <Row label="Taxes (GST on platform fee)" value={formatINR(q.tax_paise)} />
-              <div className="border-t border-border pt-2"><Row strong label="Total" value={formatINR(q.total_paise)} /></div>
-              {balance > 0 && (
-                <div className="-mb-1 border-t border-border pt-1">
-                  <Toggle id="pf-use-cash" checked={useCash} onChange={setUseCash} label="Use ParkFee cash" description={`${formatINR(balance)} available from cashback`} />
-                  {applied > 0 && (
-                    <div className="space-y-2 pb-2">
-                      <div className="flex justify-between text-sm text-accent-text"><span>ParkFee cash</span><span>−{formatINR(applied)}</span></div>
-                      <Row strong label="To pay" value={formatINR(toPay)} />
-                    </div>
-                  )}
-                </div>
-              )}
+              <Row label="ParkFee fee" value="None" />
+              <div className="border-t border-border pt-2"><Row strong label="Pay in cash on arrival" value={formatINR(q.total_paise)} /></div>
             </>
           ) : quote.error ? <p className="text-sm text-destructive">{quote.error}</p> : <Skeleton className="h-24" />}
         </Card>
@@ -222,19 +190,18 @@ export function CheckoutScreen() {
             <p className="text-sm text-muted-foreground">{p.cancellation_policy.summary}</p>
           </Card>
         )}
-        <p className="flex items-start gap-2 px-1 text-xs text-muted-foreground"><Lock className="mt-0.5 size-3.5 shrink-0" />The exact address and entry steps unlock after payment. <ShieldCheck className="mt-0.5 size-3.5 shrink-0" />The amount is set by the server, not your browser.</p>
+        <p className="flex items-start gap-2 px-1 text-xs text-muted-foreground"><Lock className="mt-0.5 size-3.5 shrink-0" />The exact address and entry steps unlock once the booking is confirmed. <ShieldCheck className="mt-0.5 size-3.5 shrink-0" />The amount is set by the server, not your browser.</p>
       </div>
 
       <StickyBar>
         <div className="min-w-0 flex-1">
           <p className="text-lg font-semibold">{q ? <AnimatedINR paise={toPay} format={formatINR} /> : "…"}</p>
-          <p className="truncate text-xs text-muted-foreground">{request ? `Full refund if ${ownerName} declines` : razorpay ? `Secure payment by Razorpay${testMoney ? " · test mode" : ""}` : isMockMode ? "Mock payment · no money moves" : "Secure payment"}</p>
+          <p className="truncate text-xs text-muted-foreground">Cash to {ownerName} on arrival · nothing to pay now</p>
         </div>
-        <Button size="lg" onClick={proceed} loading={creating || pay.busy} disabled={!q || !vehicle || !!expired || waiting}>
-          {waiting ? "Waiting for owner" : request ? "Pay and send request" : "Proceed to Payment"}
+        <Button size="lg" onClick={proceed} loading={creating} disabled={!q || !vehicle || !!expired || waiting}>
+          {waiting ? "Waiting for owner" : request ? "Send request" : "Confirm booking"}
         </Button>
       </StickyBar>
-      <MockPaymentSheet {...pay.mockSheet} />
     </div>
   );
 }

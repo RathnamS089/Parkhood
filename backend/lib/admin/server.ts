@@ -1,20 +1,17 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { COMMISSION_BPS, DISPUTE_CATEGORY, keyHint, moneyFrom } from "@shared/admin/lib";
-import type {
-  AdminBooking, AdminDispute, AdminUser, AppRole, AuditEntry, ListingSubmission, MoneyOverview, PaymentsStatus, RefundResult,
-} from "@shared/admin/types";
+import { DISPUTE_CATEGORY, moneyFrom } from "@shared/admin/lib";
+import type { AdminBooking, AdminDispute, AdminUser, AppRole, AuditEntry, ListingSubmission, MoneyOverview } from "@shared/admin/types";
 import { publicEnv } from "@shared/lib/env";
 import { serverEnv } from "@backend/lib/env.server";
 import { listingPhotoUrl } from "@shared/lib/listing";
-import { paymentsConfig, razorpayFor } from "@backend/lib/payments/config";
-import { issueRefund } from "@backend/lib/payments/flow";
-import { adminDb, fail } from "@backend/lib/payments/route-helpers";
+import { fail } from "@backend/lib/server-db";
 import { createAdminClient } from "@backend/lib/supabase/admin";
 
 /**
  * Shared-mode admin routes: thin wrappers over the admin_* SQL functions
- * (backend/supabase/migrations/20261211000012_admin.sql). Each call runs with the
+ * (backend/supabase/migrations/20261211000012_admin.sql, changed for cash on
+ * arrival by 20261215000018_cash_on_arrival.sql). Each call runs with the
  * admin's own session, so the database checks the role again.
  */
 
@@ -41,23 +38,8 @@ export function adminError(e: unknown, where: string) {
   return fail(500, "Something went wrong on our side.", "server_error");
 }
 
-export function paymentsStatus(): PaymentsStatus {
-  const c = paymentsConfig();
-  return {
-    provider: c.provider, mode: c.mode, key_hint: keyHint(c.keyId), flow: c.flow,
-    webhook_secret_set: c.webhookConfigured, cron_secret_set: Boolean(serverEnv.CRON_SECRET), payouts: "manual", problem: c.problem,
-  };
-}
-
-/** The SQL doesn't know whether Razorpay keys are test keys; the server does. */
-export function withTestMode<T extends AdminBooking | null>(b: T): T {
-  if (!b?.payment) return b;
-  return { ...b, payment: { ...b.payment, test_mode: paymentsConfig().mode !== "live" } };
-}
-
 export async function bookings(db: SupabaseClient, q: { since?: Date; reference?: string }) {
-  const rows = await rpc<AdminBooking[]>(db, "admin_bookings", { p_since: q.since?.toISOString() ?? null, p_reference: q.reference ?? null });
-  return rows.map(withTestMode);
+  return rpc<AdminBooking[]>(db, "admin_bookings", { p_since: q.since?.toISOString() ?? null, p_reference: q.reference ?? null });
 }
 
 export async function bookingById(db: SupabaseClient, id: string) {
@@ -69,7 +51,7 @@ export async function bookingById(db: SupabaseClient, id: string) {
 type DisputeRow = Omit<AdminDispute, "category"> & { category: string };
 export async function disputes(db: SupabaseClient, closed: boolean): Promise<AdminDispute[]> {
   const rows = await rpc<DisputeRow[]>(db, "admin_disputes", { p_closed: closed });
-  return rows.map((d) => ({ ...d, category: DISPUTE_CATEGORY[d.category] ?? d.category, booking: withTestMode(d.booking) }));
+  return rows.map((d) => ({ ...d, category: DISPUTE_CATEGORY[d.category] ?? d.category }));
 }
 
 export async function users(db: SupabaseClient): Promise<AdminUser[]> {
@@ -109,7 +91,7 @@ export async function listings(db: SupabaseClient, reviewed: boolean): Promise<L
 const ACTION_LABEL: Record<string, string> = {
   "listing.approved": "Approved listing", "listing.rejected": "Sent back listing", "admin.user_suspended": "Suspended",
   "admin.user_reinstated": "Lifted suspension", "admin.refund": "Refunded", "admin.dispute_investigate": "Investigating dispute",
-  "admin.dispute_refund": "Refunded dispute", "admin.dispute_reject": "Closed dispute",
+  "admin.dispute_refund": "Refunded dispute", "admin.dispute_resolve": "Resolved dispute", "admin.dispute_reject": "Closed dispute",
 };
 
 export async function audit(db: SupabaseClient, limit = 8): Promise<AuditEntry[]> {
@@ -122,32 +104,13 @@ export async function audit(db: SupabaseClient, limit = 8): Promise<AuditEntry[]
   });
 }
 
-async function commissionBps(db: SupabaseClient) {
-  const { data } = await db.from("platform_config").select("value").eq("key", "commission_bps").maybeSingle();
-  const n = Number(data?.value);
-  return Number.isFinite(n) && n > 0 ? n : COMMISSION_BPS;
-}
-
+/** Cash on arrival: what hosts collected, what isn't marked yet and what they say never arrived. */
 export async function money(db: SupabaseClient, days: number): Promise<MoneyOverview> {
   const now = Date.now();
   const since = new Date(now - days * 86_400_000);
-  const [rows, payouts, people, bps] = await Promise.all([
-    bookings(db, { since }),
-    rpc<{ host_id: string; amount_paise: number; at: string }[]>(db, "admin_payouts", { p_since: since.toISOString() }),
-    users(db),
-    commissionBps(db),
-  ]);
+  const [rows, people] = await Promise.all([bookings(db, { since }), users(db)]);
   const suspendedHosts = new Set(people.filter((u) => u.status === "suspended").map((u) => u.id));
-  return { period_days: days, commission_bps: bps, ...moneyFrom(rows, payouts, { now, periodDays: days, suspendedHosts, commissionBps: bps }), razorpay: paymentsStatus() };
-}
-
-/** Send a refund the database opened to Razorpay, when this server can. */
-export async function sendRefund(r: { refund_id: string; amount_paise: number; provider_payment_id: string | null }, reason: string): Promise<RefundResult["sent_via"]> {
-  const cfg = paymentsConfig();
-  const rzp = cfg.flow === "backend" ? razorpayFor(cfg) : null;
-  if (!rzp || !r.provider_payment_id || !serverEnv.SUPABASE_SERVICE_ROLE_KEY) return "queued";
-  const sent = await issueRefund({ db: adminDb(), rzp }, { refundId: r.refund_id, paymentId: r.provider_payment_id, amount: r.amount_paise, reason });
-  return !sent.sent ? "queued" : cfg.mode === "live" ? "razorpay" : "razorpay_test";
+  return { period_days: days, ...moneyFrom(rows, { now, periodDays: days, suspendedHosts }) };
 }
 
 /** Ban or unban the sign-in itself (Supabase Auth), on top of the profile flag. Best effort without the service key. */

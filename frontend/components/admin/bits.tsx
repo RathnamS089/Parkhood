@@ -4,7 +4,6 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { Check, X } from "lucide-react";
 import { isMockMode } from "@shared/driver/config";
 import { formatINR } from "@/driver/lib/money";
-import type { PaymentsStatus } from "@shared/admin/types";
 import { cn } from "@/lib/utils";
 import { Badge, Card, Notice, type Tone } from "@/components/driver/ui";
 
@@ -39,7 +38,7 @@ export function DemoNote({ children }: { children?: React.ReactNode }) {
   if (!isMockMode) return null;
   return (
     <Notice tone="mock" title="Demo data" className="mb-6">
-      {children ?? "Listings waiting for review, other drivers' bookings and payouts are invented. What you do here changes this browser's demo store only."}
+      {children ?? "Listings waiting for review and other drivers' bookings are invented. What you do here changes this browser's demo store only."}
     </Notice>
   );
 }
@@ -66,16 +65,16 @@ export function StatRow({ items, className }: { items: { label: string; value: R
 }
 
 const STATUS_TONE: Record<string, Tone> = {
-  pending: "warning", open: "warning", investigating: "info", due: "warning", on_hold: "danger",
-  approved: "success", resolved: "success", paid_up: "success", active: "success", captured: "success", confirmed: "success", completed: "neutral",
-  rejected: "danger", suspended: "danger", cancelled: "neutral", refunded: "neutral", partially_refunded: "info", no_show: "neutral",
-  payment_pending: "warning", expired: "neutral", failed: "danger", refund_pending: "warning",
+  pending: "warning", open: "warning", investigating: "info", due: "warning", pending_approval: "warning",
+  approved: "success", resolved: "success", received: "success", active: "success", confirmed: "success", completed: "neutral",
+  rejected: "danger", suspended: "danger", not_received: "danger", cancelled: "neutral", no_show: "neutral", none: "neutral",
+  expired: "neutral", failed: "danger", disputed: "warning",
 };
 const STATUS_LABEL: Record<string, string> = {
-  pending: "Waiting", open: "Open", investigating: "Investigating", resolved: "Refunded", rejected: "Rejected", approved: "Approved",
-  due: "Payout due", on_hold: "On hold", paid_up: "Paid up", active: "Active", suspended: "Suspended", captured: "Paid",
-  refunded: "Refunded", partially_refunded: "Part refunded", refund_pending: "Refund pending", payment_pending: "On hold",
-  confirmed: "Confirmed", completed: "Completed", cancelled: "Cancelled", no_show: "No-show", expired: "Expired", failed: "Failed",
+  pending: "Waiting", open: "Open", investigating: "Investigating", resolved: "Resolved", rejected: "Closed", approved: "Approved",
+  due: "Cash due", received: "Cash received", not_received: "Not received", none: "Nothing owed", pending_approval: "Awaiting host",
+  active: "Active", suspended: "Suspended", confirmed: "Confirmed", completed: "Completed", cancelled: "Cancelled", no_show: "No-show",
+  expired: "Expired", failed: "Failed", disputed: "In dispute",
 };
 export function StatusBadge({ status, label }: { status: string; label?: string }) {
   return <Badge tone={STATUS_TONE[status] ?? "neutral"}>{label ?? STATUS_LABEL[status] ?? status.replace(/_/g, " ")}</Badge>;
@@ -98,30 +97,6 @@ export function KV({ label, children }: { label: string; children: React.ReactNo
       <dt className="max-w-[60%] shrink-0 text-muted-foreground">{label}</dt>
       <dd className="min-w-0 text-right [overflow-wrap:anywhere]">{children}</dd>
     </div>
-  );
-}
-
-/** Razorpay gateway status from the server: what's set, never a secret. */
-export function RazorpayStatus({ status }: { status: PaymentsStatus | undefined }) {
-  if (!status) return <Card className="h-[228px] animate-pulse bg-field" />;
-  const rzp = status.provider === "razorpay";
-  const gateway = rzp ? (status.mode === "live" ? "Razorpay, live" : "Razorpay, test mode") : "Mock provider (no Razorpay keys)";
-  return (
-    <Card className="p-5">
-      <div className="flex items-center justify-between gap-3">
-        <h2 className="text-[17px] font-semibold">Razorpay</h2>
-        <StatusBadge status={rzp ? (status.mode === "live" ? "active" : "investigating") : "pending"} label={rzp ? (status.mode === "live" ? "Live" : "Test mode") : "Not connected"} />
-      </div>
-      <dl className="mt-2 divide-y divide-border">
-        <KV label="Gateway">{gateway}</KV>
-        <KV label="Key">{status.key_hint ? <code className="text-[13px]">{status.key_hint}</code> : "Not set"}</KV>
-        <KV label="Bookings paid through">{status.flow === "backend" ? "Database (shared mode)" : status.flow === "demo" ? "Demo store, Razorpay test checkout" : "Simulated payment sheet"}</KV>
-        <KV label="Webhook secret">{status.webhook_secret_set ? "Set" : "Not set"}</KV>
-        <KV label="Refund retry job">{status.cron_secret_set ? "Set" : "Not set"}</KV>
-        <KV label="Host payouts">Manual (Razorpay Route not enabled)</KV>
-      </dl>
-      {status.problem && <p className="mt-3 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">{status.problem}</p>}
-    </Card>
   );
 }
 

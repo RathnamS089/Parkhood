@@ -6,8 +6,7 @@
  */
 import { RULES } from "@shared/driver/config";
 import { addDays, fromIST, istParts } from "@shared/driver/lib/time";
-import type { BookingPayment, BookingStatus, DriverDetails, DriverDetailsPublic, IssueReport, Notification, NotificationPrefs, PaymentStatus, PriceLine, Review, User, Vehicle, WaitlistStatus } from "@shared/driver/types";
-import { cashbackFor, expiryFrom, REWARDS } from "@/driver/lib/rewards";
+import type { BookingStatus, CashStatus, DriverDetails, DriverDetailsPublic, IssueReport, Notification, NotificationPrefs, PriceLine, Review, User, Vehicle, WaitlistStatus } from "@shared/driver/types";
 import { readJSON, writeJSON } from "../storage";
 import type { AuditEntry, AdminBooking, DisputeStatus, ListingSubmission } from "@shared/admin/types";
 import { MOCK_ADMIN, MOCK_LISTINGS, MOCK_USER } from "@shared/mock/fixtures";
@@ -23,14 +22,16 @@ export interface MockBooking {
   starts_at: string;
   ends_at: string;
   status: BookingStatus;
-  payment_status: PaymentStatus;
+  /** pending_approval: when the owner has to answer by. */
   hold_expires_at: string | null;
   parking_fee_paise: number;
-  platform_fee_paise: number;
-  tax_paise: number;
+  /** Same as parking_fee_paise: no fees on cash bookings. */
   total_paise: number;
   additional_charges: PriceLine[];
-  refund_paise: number;
+  /** Cash on arrival: "due" until the owner marks it received or not received. */
+  cash_status?: CashStatus;
+  cash_received_at?: string | null;
+  cash_reported_at?: string | null;
   checked_in_at: string | null;
   checked_out_at: string | null;
   extensions: { id: string; previous_ends_at: string; new_ends_at: string; amount_paise: number; created_at: string }[];
@@ -41,17 +42,12 @@ export interface MockBooking {
   idempotency_key?: string;
   terms_version?: string | null;
   driver_details?: DriverDetailsPublic | null;
-  /** How it was paid (mock sheet or Razorpay test mode). */
-  payment?: BookingPayment | null;
-  /** ParkFee cash used, and the part of a refund that went back as ParkFee cash. */
-  cashback_used_paise?: number;
-  cashback_returned_paise?: number;
-  /** The rush server's hold behind this booking's payment hold (instant-book spaces). */
+  /** The rush server's hold this booking was claimed with (instant-book spaces). */
   rush_hold_id?: string | null;
   /** Host spaces: the last owner action applied from the owner link, and the link run it came from. */
   link_epoch?: string | null;
   link_seq?: number;
-  /** Request-to-book: paid first, then the owner answers (see mock/requests.ts). */
+  /** Request-to-book: the owner answers first (see mock/requests.ts). */
   needs_approval?: boolean;
   cancelled_by?: "driver" | "owner" | "admin" | "system" | null;
 }
@@ -70,34 +66,6 @@ export interface MockWaitlist {
   created_at: string;
 }
 
-/** A cashback entry: a booking's scratch card, the welcome gift, or cash given back after a cancellation. */
-export interface MockCashback {
-  id: string;
-  user_id: string;
-  source: "booking" | "welcome" | "return";
-  booking_id: string | null;
-  amount_paise: number;
-  /** Spent or held at checkout. */
-  used_paise: number;
-  scratched_at: string | null;
-  status: "pending" | "available" | "expired" | "void";
-  created_at: string;
-  unlocked_at: string | null;
-  expires_at: string | null;
-}
-
-/** ParkFee cash taken at checkout: held while the driver pays, used once it's paid, released if not. */
-export interface MockCashSpend {
-  id: string;
-  user_id: string;
-  booking_id: string;
-  amount_paise: number;
-  state: "held" | "used" | "released";
-  allocations: { cashback_id: string; paise: number }[];
-  created_at: string;
-  used_at: string | null;
-}
-
 export interface MockState {
   version: 1;
   accounts: { user: User; password: string }[];
@@ -108,25 +76,32 @@ export interface MockState {
   notifications: (Notification & { user_id: string })[];
   prefs: Record<string, NotificationPrefs>;
   reviews: (Review & { listing_id: string })[];
-  issues: (IssueReport & { id: string; created_at: string })[];
-  orders: { id: string; booking_id: string; amount_paise: number; purpose: "booking" | "extension"; extension_ends_at?: string; status: "created" | "paid" | "failed"; provider?: "mock" | "razorpay"; cashback_paise?: number }[];
+  issues: MockIssue[];
   /** Driver licence + ID (last 4 only), per user. */
   driverDetails: Record<string, DriverDetails>;
   waitlist: MockWaitlist[];
   /** Fictional other drivers' slots that were released ("listingId:slotStartMs"). */
   released: string[];
-  cashback: MockCashback[];
-  cashSpends: MockCashSpend[];
-  /** Razorpay test-mode refunds a sweep or an owner's answer owes, sent by flushDemoRefunds (services/payment.ts). */
-  demoRefunds?: { booking_id: string; payment_id: string; amount_paise: number }[];
   /** Admin space (mock): seeded on the first admin visit. */
   admin?: MockAdminState;
 }
 
 /**
- * MOCK admin data. Submissions, other drivers' bookings (ledger) and payouts
- * are invented platform history; disputes are the driver's own issue reports
- * plus a few invented ones; decisions and suspensions are what the admin did.
+ * An issue report: the driver's own, or an owner's "cash not received" report
+ * (raised_by names the owner), which the admin space shows as a dispute.
+ */
+export type MockIssue = Omit<IssueReport, "category"> & {
+  category: IssueReport["category"] | "cash_not_received";
+  id: string;
+  created_at: string;
+  raised_by?: string;
+};
+
+/**
+ * MOCK admin data. Submissions and other drivers' bookings (ledger) are
+ * invented platform history; disputes are the driver's own issue reports,
+ * owners' "cash not received" reports and a few invented ones; decisions and
+ * suspensions are what the admin did.
  */
 export interface MockAdminState {
   seeded_at: string;
@@ -134,11 +109,10 @@ export interface MockAdminState {
   /** Invented bookings by other drivers, so the money pages have history. */
   ledger: AdminBooking[];
   /** Admin decisions on issue reports (by issue id). */
-  disputes: Record<string, { status: DisputeStatus; resolution: string | null; refund_paise: number | null; resolved_at: string | null }>;
+  disputes: Record<string, { status: DisputeStatus; resolution: string | null; resolved_at: string | null }>;
   /** Issue reports on ledger bookings (invented drivers). */
-  issues: (IssueReport & { id: string; created_at: string; raised_by: string })[];
+  issues: (MockIssue & { raised_by: string })[];
   suspensions: Record<string, { reason: string; at: string; by: string }>;
-  payouts: { id: string; host_id: string; amount_paise: number; at: string }[];
   audit: AuditEntry[];
 }
 export const uuid = () =>
@@ -165,8 +139,9 @@ function seed(): MockState {
   const completed: MockBooking = {
     id: "9a3e7f10-5b2c-4d8e-8f1a-000000000001", reference: "PF-DEMO11", listing_id: l.id, driver_id: MOCK_USER.id,
     vehicle: { id: demoVehicle.id, type: demoVehicle.type, registration_number: demoVehicle.registration_number, make: demoVehicle.make, model: demoVehicle.model, colour: demoVehicle.colour },
-    starts_at: pastStart, ends_at: pastEnd, status: "completed", payment_status: "captured", hold_expires_at: null,
-    parking_fee_paise: 12000, platform_fee_paise: 1200, tax_paise: 216, total_paise: 13416, additional_charges: [], refund_paise: 0,
+    starts_at: pastStart, ends_at: pastEnd, status: "completed", hold_expires_at: null,
+    parking_fee_paise: 12000, total_paise: 12000, additional_charges: [],
+    cash_status: "received", cash_received_at: new Date(Date.parse(pastStart) + 5 * 60_000).toISOString(), cash_reported_at: null,
     checked_in_at: pastStart, checked_out_at: new Date(Date.parse(pastEnd) - 20 * 60_000).toISOString(), extensions: [],
     otp: "482913", qr_payload: "parkfee:demo:PF-DEMO11", reviewed: false, created_at: new Date(Date.parse(pastStart) - 86_400_000).toISOString(),
   };
@@ -174,10 +149,10 @@ function seed(): MockState {
   const cancelled: MockBooking = {
     ...completed, id: "9a3e7f10-5b2c-4d8e-8f1a-000000000002", reference: "PF-DEMO22", listing_id: MOCK_LISTINGS[2].id,
     starts_at: fromIST(cancelledDate, "18:00").toISOString(), ends_at: fromIST(cancelledDate, "20:00").toISOString(),
-    status: "cancelled", payment_status: "refunded", refund_paise: 15576, parking_fee_paise: 12000, platform_fee_paise: 1200, tax_paise: 216, total_paise: 13416,
+    status: "cancelled", cancelled_by: "driver", parking_fee_paise: 12000, total_paise: 12000,
+    cash_status: "due", cash_received_at: null, cash_reported_at: null,
     checked_in_at: null, checked_out_at: null, qr_payload: "parkfee:demo:PF-DEMO22",
   };
-  cancelled.refund_paise = cancelled.total_paise;
   const state: MockState = {
     version: 1,
     accounts: [{ user: { ...MOCK_USER, avatar_url: null, onboarded_at: created, created_at: created, roles: ["driver"] }, password: "ParkFee2026" }, adminAccount(created)],
@@ -186,47 +161,19 @@ function seed(): MockState {
     bookings: [completed, cancelled],
     saved: [{ user_id: MOCK_USER.id, listing_id: MOCK_LISTINGS[1].id }],
     notifications: [
-      { id: uuid(), user_id: MOCK_USER.id, kind: "system", title: "Welcome to ParkFee", body: "This is mock mode: bookings and payments here are simulated.", href: null, read_at: null, created_at: created },
+      { id: uuid(), user_id: MOCK_USER.id, kind: "system", title: "Welcome to ParkFee", body: "This is mock mode: bookings here are simulated. You pay owners in cash when you arrive.", href: null, read_at: null, created_at: created },
       { id: uuid(), user_id: MOCK_USER.id, kind: "booking", title: "How was your parking?", body: "Rate your stay at Gated driveway near JP Nagar Metro.", href: `/bookings/${completed.id}/check-out`, read_at: null, created_at: pastEnd },
     ],
     prefs: {},
     reviews: [],
     issues: [],
-    orders: [],
     driverDetails: {
       [MOCK_USER.id]: { licence_number: "KA0520180012345", id_type: "aadhaar", id_last4: "0123", updated_at: created },
     },
     waitlist: [],
     released: [],
-    cashback: [],
-    cashSpends: [],
   };
-  state.cashback = seedCashback(state, now);
   return state;
-}
-
-/**
- * Demo rewards: the completed demo booking's cashback (already scratched and
- * usable) and a welcome scratch card waiting to be opened.
- */
-function seedCashback(s: MockState, now: number): MockCashback[] {
-  const out: MockCashback[] = [];
-  const done = s.bookings.find((b) => b.reference === "PF-DEMO11" && b.status === "completed");
-  if (!done) return out;
-  const uid = done.driver_id;
-  const unlocked = Date.parse(done.checked_out_at ?? done.ends_at);
-  out.push({
-    id: "c45b1d2e-0f3a-4b6c-8d7e-000000000001", user_id: uid, source: "booking", booking_id: done.id,
-    amount_paise: cashbackFor(done.id, done.parking_fee_paise), used_paise: 0, scratched_at: new Date(Date.parse(done.created_at) + 60_000).toISOString(),
-    status: "available", created_at: done.created_at, unlocked_at: new Date(unlocked).toISOString(), expires_at: expiryFrom(unlocked),
-  });
-  const created = s.accounts.find((a) => a.user.id === uid)?.user.created_at ?? new Date(now).toISOString();
-  out.push({
-    id: "c45b1d2e-0f3a-4b6c-8d7e-000000000002", user_id: uid, source: "welcome", booking_id: null,
-    amount_paise: REWARDS.welcomePaise, used_paise: 0, scratched_at: null,
-    status: "available", created_at: created, unlocked_at: created, expires_at: expiryFrom(now),
-  });
-  return out;
 }
 
 function adminAccount(created: string): MockState["accounts"][number] {
@@ -248,12 +195,28 @@ export function load(): MockState {
   cache.driverDetails ??= {};
   cache.waitlist ??= [];
   cache.released ??= [];
-  // Older stores (before rewards) get the demo cashback too.
-  cache.cashSpends ??= [];
-  cache.cashback ??= seedCashback(cache, Date.now());
+  // Older stores (before cash on arrival) drop the payment records, and holds that were waiting for payment lapse.
+  migrateToCash(cache);
   // Older stores (before the admin space) get the ops account.
   if (!cache.accounts.some((a) => a.user.id === MOCK_ADMIN.id)) cache.accounts.push(adminAccount(new Date(Date.now() - 30 * 86_400_000).toISOString()));
   return cache;
+}
+
+/** Stores from before cash on arrival: payment fields go, unpaid holds expire, fees come off. */
+function migrateToCash(s: MockState) {
+  const old = s as MockState & Record<string, unknown>;
+  for (const key of ["orders", "cashback", "cashSpends", "demoRefunds"]) delete old[key];
+  // The admin space's invented history was priced with fees and paid online: seed it again.
+  if (s.admin && (!s.admin.ledger[0] || !("cash" in s.admin.ledger[0]))) delete s.admin;
+  for (const b of s.bookings as (MockBooking & Record<string, unknown>)[]) {
+    if ((b.status as string) === "payment_pending") { b.status = "expired"; b.hold_expires_at = null; }
+    if ("payment_status" in b || "platform_fee_paise" in b) {
+      const paid = b.payment_status === "captured" || b.payment_status === "partially_refunded";
+      for (const key of ["payment_status", "payment", "platform_fee_paise", "tax_paise", "refund_paise", "cashback_used_paise", "cashback_returned_paise"]) delete b[key];
+      b.total_paise = b.parking_fee_paise;
+      b.cash_status ??= paid && b.status === "completed" ? "received" : "due";
+    }
+  }
 }
 
 export function save(s: MockState) {
@@ -290,29 +253,22 @@ export function currentUserId(s = load()) {
   return s.sessionUserId;
 }
 
-export function notify(s: MockState, userId: string, n: { kind: "booking" | "payment" | "reminder" | "system"; title: string; body: string; href: string | null }) {
+export function notify(s: MockState, userId: string, n: { kind: Notification["kind"]; title: string; body: string; href: string | null }) {
   s.notifications.unshift({ id: uuid(), user_id: userId, read_at: null, created_at: new Date().toISOString(), ...n });
 }
 
 /**
- * Time moves on between visits: expire stale holds, mark no-shows and hand
- * released time to the waiting queue, like the backend's sweeps.
+ * Time moves on between visits: mark no-shows and hand released time to the
+ * waiting queue, like the backend's sweeps.
  */
 export function sweep(s: MockState, now = Date.now()) {
   for (const b of s.bookings) {
-    if (b.status === "payment_pending" && b.hold_expires_at && Date.parse(b.hold_expires_at) < now) {
-      b.status = "expired";
-      b.payment_status = b.payment_status === "pending" ? "failed" : b.payment_status;
-    }
-    // No-show: not checked in 10 minutes after the start. The slot is released.
+    // No-show: not checked in 10 minutes after the start. The slot is released; nothing is owed.
     if (b.status === "confirmed" && now >= Date.parse(b.starts_at) + RULES.noShowGraceMinutes * 60_000) {
       b.status = "no_show";
-      const refund = Math.round((b.parking_fee_paise * RULES.noShowRefundPercent) / 100);
-      b.refund_paise = refund;
-      if (refund > 0) b.payment_status = "partially_refunded";
       notify(s, b.driver_id, {
         kind: "booking", title: "Booking cancelled: no-show",
-        body: `You didn't check in within ${RULES.noShowGraceMinutes} minutes of your start time, so the slot went to the next driver.${refund ? "" : " No refund for no-shows."}`,
+        body: `You didn't check in within ${RULES.noShowGraceMinutes} minutes of your start time, so the slot went to the next driver.`,
         href: `/bookings/${b.id}`,
       });
     }
@@ -325,22 +281,15 @@ export function sweep(s: MockState, now = Date.now()) {
     }
     if (w.status === "waiting" && Date.parse(w.starts_at) + RULES.noShowGraceMinutes * 60_000 < now && Date.parse(w.ends_at) < now) w.status = "expired";
   }
-  // Paid requests the owner didn't answer in time: expired and refunded in full.
+  // Requests the owner didn't answer in time expire.
   if (requestsHook) requestsHook(s, now);
   if (queueHook) queueHook(s, now);
-  if (rewardsHook) rewardsHook(s, now);
 }
 
-/** Set by mock/requests.ts (it needs the rewards helpers, which import this file). */
+/** Set by mock/requests.ts (avoids an import cycle with the listing engine). */
 let requestsHook: ((s: MockState, now: number) => void) | null = null;
 export function setRequestsHook(fn: (s: MockState, now: number) => void) {
   requestsHook = fn;
-}
-
-/** Set by mock/rewards.ts: voids, unlocks and expires cashback as bookings move on. */
-let rewardsHook: ((s: MockState, now: number) => void) | null = null;
-export function setRewardsHook(fn: (s: MockState, now: number) => void) {
-  rewardsHook = fn;
 }
 
 /** Set by mock/queue.ts (avoids an import cycle with the availability engine). */

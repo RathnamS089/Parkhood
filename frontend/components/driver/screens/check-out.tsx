@@ -8,6 +8,7 @@ import { CheckCircle2, Home, Receipt } from "lucide-react";
 import { toast } from "sonner";
 import { isMockMode } from "@shared/driver/config";
 import { useAsync } from "@/driver/hooks/use-async";
+import { cashSummary } from "@/driver/lib/cash";
 import { formatINR } from "@/driver/lib/money";
 import { fmtTime, formatMinutes } from "@shared/driver/lib/time";
 import { bookingService, errorMessage, reviewService } from "@/driver/services";
@@ -59,7 +60,8 @@ export function CheckOutScreen({ id }: { id: string }) {
           <div className="flex justify-between border-t border-border pt-2"><span className="text-muted-foreground">Booking charges</span><span>{formatINR(b.total_paise)}</span></div>
           {b.extensions.map((e) => <div key={e.id} className="flex justify-between"><span className="text-muted-foreground">Extension to {fmtTime(e.new_ends_at)}</span><span>{formatINR(e.amount_paise)}</span></div>)}
           {b.additional_charges.length ? b.additional_charges.map((c) => <div key={c.label} className="flex justify-between"><span className="text-muted-foreground">{c.label}</span><span>{formatINR(c.paise)}</span></div>) : <div className="flex justify-between"><span className="text-muted-foreground">Additional charges</span><span>None</span></div>}
-          <div className="flex justify-between border-t border-border pt-2 text-base font-semibold"><span>Final amount</span><span>{formatINR(final)}</span></div>
+          <div className="flex justify-between border-t border-border pt-2 text-base font-semibold"><span>Cash to {b.owner.first_name}</span><span>{formatINR(final)}</span></div>
+          <p className={b.cash.status === "received" ? "text-accent-text" : b.cash.status === "not_received" ? "text-destructive" : "text-muted-foreground"}>{cashSummary(b)}{b.cash.status === "due" ? `. ${b.owner.first_name} marks it received in the app.` : "."}</p>
           {isMockMode && <MockBadge>Simulated charges</MockBadge>}
         </Card>
 

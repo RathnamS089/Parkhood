@@ -2,10 +2,10 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { AlertTriangle, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Clock3, KeyRound, MapPin, MessageSquare, Phone, ScanLine, ShieldCheck, Smartphone, X } from "lucide-react";
+import { AlertTriangle, Banknote, CalendarDays, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Clock3, KeyRound, MapPin, MessageSquare, Phone, ScanLine, ShieldCheck, Smartphone, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
-  atLocal, cancellationReasons, canAct, checkInWindow, dateLabel, dateOffset, durationLabel, elapsedMinutes, formatDate, formatTime,
+  atLocal, cancellationReasons, canAct, cashLabels, checkInWindow, collectNow, dateLabel, dateOffset, durationLabel, elapsedMinutes, formatDate, formatTime,
   localDate, money, monthOffset, overlaps, weekStart, weekdays, type Booking, type BookingAction, type Workspace,
 } from "@shared/owner/domain";
 import { readCheckInQr } from "@shared/owner/check-in";
@@ -17,7 +17,7 @@ import { Avatar, Badge, BookingBadge, BookingRow, Button, ButtonLink, EmptyState
 const views = ["Day", "Week", "Month", "List"] as const;
 const tabs = ["Upcoming", "Active", "Completed", "Cancelled"] as const;
 const statuses: Record<(typeof tabs)[number], Booking["status"][]> = {
-  Upcoming: ["pending_approval", "payment_pending", "confirmed"], Active: ["active", "disputed"],
+  Upcoming: ["pending_approval", "confirmed"], Active: ["active", "disputed"],
   Completed: ["completed"], Cancelled: ["cancelled", "expired", "no_show"],
 };
 
@@ -103,7 +103,7 @@ export function Schedule({ data }: { data: Workspace }) {
 const legend: { label: string; className: string; statuses: Booking["status"][] }[] = [
   { label: "Confirmed", className: "event-confirmed", statuses: ["confirmed"] },
   { label: "Parked", className: "event-active", statuses: ["active", "disputed"] },
-  { label: "Needs you or the driver", className: "event-pending_approval", statuses: ["pending_approval", "payment_pending"] },
+  { label: "Needs you or the driver", className: "event-pending_approval", statuses: ["pending_approval"] },
   { label: "Completed", className: "event-completed", statuses: ["completed"] },
   { label: "Cancelled or no-show", className: "event-cancelled", statuses: ["cancelled", "expired", "no_show"] },
 ];
@@ -113,10 +113,6 @@ function CalendarLegend({ bookings }: { bookings: Booking[] }) {
   if (!shown.length) return null;
   return <ul className="calendar-legend" aria-label="Calendar key">{shown.map(item => <li key={item.label}><span className={"calendar-event " + item.className} aria-hidden="true" />{item.label}</li>)}</ul>;
 }
-
-const paymentLabels: Record<Booking["paymentStatus"], string> = {
-  unpaid: "Awaiting payment", paid: "Paid", refund_pending: "Refund pending", refunded: "Refunded",
-};
 
 function useCheckInClock(booking: Booking) {
   const [now, setNow] = useState(() => Date.now());
@@ -130,9 +126,9 @@ function useCheckInClock(booking: Booking) {
 
 function CheckInNotice({ booking, now }: { booking: Booking; now: number }) {
   const { opensAt } = checkInWindow(booking);
-  const label = booking.status === "confirmed" && booking.paymentStatus === "paid" && now < opensAt
+  const label = booking.status === "confirmed" && now < opensAt
     ? `Check-in opens ${formatDate(opensAt)} at ${formatTime(opensAt)} IST, 30 minutes before arrival.`
-    : booking.status === "confirmed" && booking.paymentStatus === "paid"
+    : booking.status === "confirmed"
       ? "The check-in window has closed."
       : "This booking is currently unavailable for check-in.";
   return <InlineMessage>{label}</InlineMessage>;
@@ -149,9 +145,8 @@ export function BookingDetails({ booking, data, run, busy }: { booking: Booking;
   const notes = (data.link?.notes ?? []).filter(note => note.bookingId === booking.id);
   const path = "/host/bookings/" + booking.id;
   const actions: { name: BookingAction; label: string; success: string; confirm?: string }[] = [
-    { name: "approve", label: "Accept booking", success: booking.paymentStatus === "paid" ? "Booking accepted. The driver has been told." : "Booking approved. Awaiting driver payment." },
-    { name: "reject", label: "Decline booking", success: booking.paymentStatus === "paid" ? "Request declined. The driver gets a full refund." : "Booking request declined.",
-      confirm: booking.paymentStatus === "paid" ? "Decline this request? The driver has paid and gets everything back." : "Decline this booking request?" },
+    { name: "approve", label: "Accept booking", success: `Booking accepted. ${first(booking)} pays you ${money(booking.cash.amountPaise)} in cash on arrival.` },
+    { name: "reject", label: "Decline booking", success: "Request declined. The driver has been told.", confirm: "Decline this booking request? Nothing has been paid, so nothing is refunded." },
     { name: "depart", label: "Confirm departure", success: "Vehicle departure confirmed.", confirm: "Confirm the vehicle has left the property?" },
   ];
   return <>
@@ -166,8 +161,7 @@ export function BookingDetails({ booking, data, run, busy }: { booking: Booking;
           <div><dt>Arrives</dt><dd>{formatDate(booking.startsAt, { weekday: "short", day: "numeric", month: "short" })} · {formatTime(booking.startsAt)}</dd></div>
           <div><dt>Leaves</dt><dd>{formatDate(booking.endsAt, { weekday: "short", day: "numeric", month: "short" })} · {formatTime(booking.endsAt)}</dd></div>
           <div><dt>Duration</dt><dd>{durationLabel(elapsedMinutes(booking.startsAt, booking.endsAt))}</dd></div>
-          <div><dt>Payment status</dt><dd>{paymentLabels[booking.paymentStatus]}</dd></div><div><dt>Expected earnings</dt><dd>{money(booking.expectedPaise)}</dd></div>
-          {booking.linked && booking.parkingFeePaise !== undefined && <div><dt>Driver paid (parking fee)</dt><dd>{money(booking.parkingFeePaise)}</dd></div>}
+          <div><dt>Cash</dt><dd>{cashLabels[booking.cash.status]}{booking.cash.receivedAt ? " · " + formatTime(booking.cash.receivedAt) : ""}</dd></div><div><dt>Cash to collect</dt><dd>{money(booking.cash.amountPaise)}</dd></div>
           {booking.checkedInAt && <div><dt>Checked in</dt><dd>{formatTime(booking.checkedInAt)}</dd></div>}
           {booking.checkedOutAt && <div><dt>Checked out</dt><dd>{formatTime(booking.checkedOutAt)}</dd></div>}
         </dl>
@@ -177,7 +171,7 @@ export function BookingDetails({ booking, data, run, busy }: { booking: Booking;
         {notes.length > 0 && <><SectionTitle title="From the driver" /><ul className="link-notes">{notes.map(note => <li key={note.id}>
           <strong>{note.kind === "issue" ? "Issue reported" + (note.category ? " · " + note.category.replace(/_/g, " ") : "") : "Message"}</strong>
           <span>{note.text}</span><small>{formatDate(note.at)} · {formatTime(note.at)}</small></li>)}</ul></>}
-        {status === "pending_approval" && booking.answerBy && <InlineMessage>{booking.customer.name.split(" ")[0]} has paid. Accept or decline by {formatTime(booking.answerBy)} IST, or the request expires and they get a full refund.</InlineMessage>}
+        {status === "pending_approval" && booking.answerBy && <InlineMessage>Accept or decline by {formatTime(booking.answerBy)} IST, or the request expires. If you accept, {first(booking)} pays you {money(booking.cash.amountPaise)} in cash on arrival.</InlineMessage>}
         {booking.cancellation && <InlineMessage>Cancellation reason · {booking.cancellation.reason}{booking.cancellation.details ? " · " + booking.cancellation.details : ""}</InlineMessage>}
         {booking.extension && canAct(booking, "approve_extension") && <div className="suggestion-box"><h3>Extension request</h3>
           <p>{booking.customer.name} requested to stay until {formatDate(booking.extension.endsAt)} at {formatTime(booking.extension.endsAt)}.</p>
@@ -186,6 +180,7 @@ export function BookingDetails({ booking, data, run, busy }: { booking: Booking;
         </div>}
       </section>
       <aside className="card detail-card action-card">
+        <CashPanel booking={booking} run={run} busy={busy} />
         <SectionTitle title="Booking actions" />
         {actions.filter(item => canAct(booking, item.name)).map(item => action === item.name ?
           <div key={item.name} className="suggestion-box"><p>{item.confirm}</p><div className="button-row">
@@ -195,7 +190,7 @@ export function BookingDetails({ booking, data, run, busy }: { booking: Booking;
             item.confirm ? setAction(item.name) : void run(() => bookingService.action(booking.id, item.name), item.success)}>{item.label}</Button>)}
         {canAct(booking, "check_in", now)
           ? <ButtonLink href={path + "/check-in"}><KeyRound size={17} /> Check in {booking.customer.name.split(" ")[0]}</ButtonLink>
-          : status === "confirmed" && booking.paymentStatus === "paid" && <CheckInNotice booking={booking} now={now} />}
+          : status === "confirmed" && <CheckInNotice booking={booking} now={now} />}
         {booking.customer.phone && (isMock ? <>
           <Button variant="secondary" aria-expanded={contact} onClick={() => setContact(!contact)}><Phone size={16} /> Contact customer</Button>
           {contact && <InlineMessage>Demo customer phone · {booking.customer.phone}</InlineMessage>}
@@ -209,6 +204,43 @@ export function BookingDetails({ booking, data, run, busy }: { booking: Booking;
       </aside>
     </div>
   </>;
+}
+
+const first = (booking: Booking) => booking.customer.name.split(" ")[0];
+
+/**
+ * Cash on arrival (docs/cash-payments.md): once the driver checks in, the
+ * owner collects the cash and marks it received, or reports it wasn't paid,
+ * which ParkFee support follows up.
+ */
+function CashPanel({ booking, run, busy }: { booking: Booking; run: Run; busy: boolean }) {
+  const [reporting, setReporting] = useState(false);
+  const amount = money(booking.cash.amountPaise);
+  const name = first(booking);
+  if (booking.cash.status === "received") {
+    return <div className="cash-panel cash-panel-done" data-testid="cash-panel"><CheckCircle2 size={20} />
+      <div><strong>Cash received · {amount}</strong><span>{booking.cash.receivedAt ? "Marked " + formatDate(booking.cash.receivedAt) + " at " + formatTime(booking.cash.receivedAt) : "Marked received"}. {name} can see it.</span></div></div>;
+  }
+  if (booking.cash.status === "not_received") {
+    return <div className="cash-panel cash-panel-problem" data-testid="cash-panel"><AlertTriangle size={20} />
+      <div><strong>Reported not received · {amount}</strong><span>ParkFee support will follow up with {name}. If the cash turns up, mark it received.</span>
+        {canAct(booking, "cash_received") && <Button disabled={busy} variant="secondary" onClick={() => void run(() => bookingService.action(booking.id, "cash_received"), "Marked as received.")}>Cash received after all</Button>}</div></div>;
+  }
+  if (!collectNow(booking)) {
+    if (booking.status !== "confirmed" && booking.status !== "pending_approval") return null;
+    return <div className="cash-panel" data-testid="cash-panel"><Banknote size={20} />
+      <div><strong>{amount} in cash on arrival</strong><span>{name} pays you when they arrive. You&rsquo;ll get a notification to collect it.</span></div></div>;
+  }
+  return <div className="cash-panel cash-panel-due" data-testid="cash-panel"><Banknote size={20} />
+    <div><strong>{name} has arrived. Collect {amount} in cash</strong>
+      <span>{booking.checkedInAt ? "Checked in at " + formatTime(booking.checkedInAt) + ". " : ""}Mark it received once you have the cash, so {name} sees it&rsquo;s settled.</span>
+      {reporting ? <div className="suggestion-box"><p>Report that {name} didn&rsquo;t pay? ParkFee support follows up with them.</p><div className="button-row">
+        <Button disabled={busy} variant="danger" onClick={async () => { if (await run(() => bookingService.action(booking.id, "cash_not_received"), "Reported. ParkFee support will follow up.")) setReporting(false); }}>Report not received</Button>
+        <Button variant="ghost" onClick={() => setReporting(false)}>Back</Button></div></div>
+        : <div className="button-row">
+          <Button disabled={busy} onClick={() => void run(() => bookingService.action(booking.id, "cash_received"), `Cash received: ${amount}. ${name} has been told.`)}><CheckCircle2 size={17} /> Cash received</Button>
+          <Button disabled={busy} variant="secondary" onClick={() => setReporting(true)}>Not received</Button></div>}
+    </div></div>;
 }
 
 type Scanner = { detect(source: HTMLVideoElement): Promise<{ rawValue: string }[]> };
@@ -271,7 +303,7 @@ export function CheckIn({ booking, run, busy }: { booking: Booking; run: Run; bu
       const credential = qrPayload
         ? { method: "qr" as const, qr_payload: qrPayload }
         : { method: "otp" as const, otp };
-      if (await run(() => bookingService.action(booking.id, "check_in", { credential }), "Vehicle arrival confirmed.")) router.push(path);
+      if (await run(() => bookingService.action(booking.id, "check_in", { credential }), `Arrival confirmed. Collect ${money(booking.cash.amountPaise)} in cash from ${first(booking)}.`)) router.push(path);
     }}>
       <SectionTitle title="Confirm the vehicle’s arrival" />
       <div className="booking-profile"><Avatar initials={booking.customer.initials} src={booking.customer.avatar} size={44} /><div><strong>{booking.customer.name}</strong><VehicleLine booking={booking} /></div><BookingBadge status={booking.status} /></div>
@@ -282,6 +314,7 @@ export function CheckIn({ booking, run, busy }: { booking: Booking; run: Run; bu
             ? <InlineMessage>Ask {booking.customer.name.split(" ")[0]} for the six-digit code on their booking, or scan their QR.</InlineMessage>
             : <InlineMessage>Demo check-in code · {demoOtp}</InlineMessage>)}
         </>}
+        {booking.cash.status === "due" && <InlineMessage><Banknote size={17} /> Once {first(booking)} is in, collect {money(booking.cash.amountPaise)} in cash and mark it received.</InlineMessage>}
         {!qrPayload && scannerError && <InlineMessage type="error">{scannerError}</InlineMessage>}
         {scanning && <video className="qr-video" ref={video} muted playsInline />}
         <div className="button-row">
@@ -316,7 +349,7 @@ export function CancelBooking({ booking, run, busy }: { booking: Booking; run: R
             {cancellationReasons.map(item => <label className="check-line choice-item" key={item}><input type="radio" name="reason" value={item} required checked={reason === item} onChange={() => setReason(item)} /> {item}</label>)}
           </div></fieldset>
           <Field label="Additional details (optional)"><textarea value={details} maxLength={1000} rows={4} onChange={event => setDetails(event.target.value)} /></Field>
-          <InlineMessage type="warning"><AlertTriangle size={17} /> Host cancellations can affect your listing. ParkFee applies the applicable cancellation policy.</InlineMessage>
+          <InlineMessage type="warning"><AlertTriangle size={17} /> Host cancellations can affect your listing.</InlineMessage>
           <div className="button-row"><Button variant="danger" disabled={busy || !reason} type="submit">Confirm cancellation</Button><ButtonLink href={path} variant="secondary">Keep booking</ButtonLink></div>
         </> : <InlineMessage>This booking is no longer eligible for cancellation.</InlineMessage>}
       </form>
@@ -324,8 +357,8 @@ export function CancelBooking({ booking, run, busy }: { booking: Booking; run: R
         <SectionTitle title="Booking summary" />
         <div className="booking-profile"><Avatar initials={booking.customer.initials} src={booking.customer.avatar} /><div><strong>{booking.customer.name}</strong><VehicleLine booking={booking} /></div></div>
         <dl className="definition-grid"><div><dt>Arrival</dt><dd>{formatDate(booking.startsAt)} · {formatTime(booking.startsAt)}</dd></div>
-          <div><dt>Expected earnings</dt><dd>{money(booking.expectedPaise)}</dd></div><div><dt>Payment</dt><dd>{paymentLabels[booking.paymentStatus]}</dd></div></dl>
-        <InlineMessage>{booking.paymentStatus === "paid" ? (booking.linked ? "The driver gets a full refund (demo, no money moves) and is told your reason." : isMock ? "The demo records a pending refund. No money moves." : "The shared payment service will calculate and process any refund due to the driver.") : "This booking has no paid amount to refund."}</InlineMessage>
+          <div><dt>Cash on arrival</dt><dd>{money(booking.cash.amountPaise)}</dd></div></dl>
+        <InlineMessage>The driver pays in cash on arrival, so nothing has been paid and nothing is refunded. They are told your reason straight away.</InlineMessage>
       </aside>
     </div>
   </>;

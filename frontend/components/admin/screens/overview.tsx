@@ -5,7 +5,7 @@ import { useAsync } from "@/driver/hooks/use-async";
 import { fmtDateTime, fmtLongDay } from "@shared/driver/lib/time";
 import { adminService } from "@/admin/service";
 import { Card, ErrorState, Skeleton } from "@/components/driver/ui";
-import { AdminHeader, DemoNote, KV, RazorpayStatus, StatRow, ago, inr } from "../bits";
+import { AdminHeader, DemoNote, KV, StatRow, ago, inr } from "../bits";
 
 export function AdminOverviewScreen() {
   const [today] = useState(() => Date.now());
@@ -19,7 +19,7 @@ export function AdminOverviewScreen() {
         <StatRow items={[
           { label: "Listings to review", value: d.pending_listings, href: "/admin/listings", tone: d.pending_listings ? "attention" : undefined },
           { label: "Open disputes", value: d.open_disputes, href: "/admin/disputes", tone: d.open_disputes ? "attention" : undefined },
-          { label: "On hold right now", value: d.live.holds, href: "/admin/live" },
+          { label: "Requests waiting", value: d.live.requests, href: "/admin/live" },
           { label: "Waiting in a line", value: d.live.waiting, href: "/admin/live" },
           { label: "Parked now", value: d.live.parked, href: "/admin/live" },
           { label: "Suspended users", value: d.suspended_users, href: "/admin/users" },
@@ -29,20 +29,23 @@ export function AdminOverviewScreen() {
       <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
         <Card className="p-5">
           <div className="flex items-center justify-between gap-3">
-            <h2 className="text-[17px] font-semibold">Money, last 30 days</h2>
-            <Link href="/admin/money" className="text-sm font-medium text-accent-text">Commission and payouts</Link>
+            <h2 className="text-[17px] font-semibold">Cash, last 30 days</h2>
+            <Link href="/admin/money" className="text-sm font-medium text-accent-text">Cash overview</Link>
           </div>
           {!d ? <Skeleton className="mt-4 h-40 w-full" /> : (
             <dl className="mt-2 divide-y divide-border">
-              <KV label="Paid bookings">{d.money.bookings}</KV>
-              <KV label="Parking fees drivers paid">{inr(d.money.gross_paise)}</KV>
-              <KV label="ParkFee revenue (platform fees + 15% commission)"><span className="font-semibold">{inr(d.money.platform_fee_paise + d.money.commission_paise)}</span></KV>
-              <KV label="Refunded to drivers">{inr(d.money.refunds_paise)}</KV>
-              <KV label="Owed to hosts now">{inr(d.money.payout_due_paise)}</KV>
+              <KV label="Bookings where the driver arrived">{d.money.bookings}</KV>
+              <KV label="Cash hosts marked received"><span className="font-semibold">{inr(d.money.received_paise)}</span></KV>
+              <KV label="Not marked yet">{inr(d.money.due_paise)}</KV>
+              <KV label="Hosts say not received">{inr(d.money.not_received_paise)}</KV>
+              <KV label="Booked, cash to come">{inr(d.money.upcoming_paise)}</KV>
             </dl>
           )}
         </Card>
-        <RazorpayStatus status={d?.razorpay} />
+        <Card className="p-5">
+          <h2 className="text-[17px] font-semibold">How money works</h2>
+          <p className="mt-2 text-sm text-muted-foreground">Drivers pay hosts in cash when they arrive. ParkFee takes no fee and handles no money, so there are no payments, refunds or payouts. A host who says the cash didn&apos;t arrive opens a dispute.</p>
+        </Card>
       </div>
 
       <section className="mt-8" aria-labelledby="recent">

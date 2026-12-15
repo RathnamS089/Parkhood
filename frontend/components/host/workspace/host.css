@@ -279,7 +279,7 @@
 .host-app .event-active, .host-app .event-disputed { background: var(--accent-soft); color: var(--accent-text); box-shadow: none; }
 .host-app .event-completed { background: var(--muted); color: var(--muted-foreground); box-shadow: none; }
 .host-app .event-cancelled, .host-app .event-no_show, .host-app .event-expired { background: var(--h-red-soft); color: var(--h-red-text); box-shadow: none; text-decoration: line-through; }
-.host-app .event-pending_approval, .host-app .event-payment_pending { background: var(--h-amber-soft); color: var(--h-amber-text); box-shadow: none; }
+.host-app .event-pending_approval { background: var(--h-amber-soft); color: var(--h-amber-text); box-shadow: none; }
 .host-app .calendar-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 12px 0 0; padding: 0; list-style: none; color: var(--h-muted); font-size: 13px; }
 .host-app .calendar-legend li { display: inline-flex; align-items: center; gap: 6px; }
 .host-app .calendar-legend .calendar-event { width: 14px; height: 14px; padding: 0; border-radius: 4px; text-decoration: none; }
@@ -314,8 +314,21 @@
 .host-app .balance-line { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
 .host-app .balance-line > span { color: var(--h-muted); }
 .host-app .balance-line strong { font-size: 17px; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.host-app .payout-request { display: grid; gap: 8px; justify-items: start; }
-.host-app .payout-request small { color: var(--h-muted); font-size: 13px; }
+.host-app .cash-due-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.host-app .cash-due-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border-radius: 12px; background: var(--h-amber-soft); }
+.host-app .cash-due-list a { display: grid; gap: 2px; color: inherit; text-decoration: none; min-width: 0; }
+.host-app .cash-due-list a span { font-size: 13px; color: var(--h-muted); }
+.host-app .cash-due-list li > strong { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.host-app .cash-panel { display: flex; align-items: flex-start; gap: 12px; padding: 14px; border-radius: 14px; background: var(--muted); }
+.host-app .cash-panel > svg { flex: none; margin-top: 2px; }
+.host-app .cash-panel > div { display: grid; gap: 6px; min-width: 0; }
+.host-app .cash-panel span { color: var(--h-muted); font-size: 14px; }
+.host-app .cash-panel .button-row { margin-top: 4px; }
+.host-app .cash-panel-due { background: var(--h-amber-soft); }
+.host-app .cash-panel-due > svg, .host-app .cash-panel-due strong { color: var(--h-amber-text); }
+.host-app .cash-panel-done > svg { color: var(--primary); }
+.host-app .cash-panel-problem { background: var(--h-red-soft); }
+.host-app .cash-panel-problem > svg, .host-app .cash-panel-problem strong { color: var(--h-red-text); }
 .host-app .transactions-card { margin-top: 14px; }
 .host-app .table-scroll { overflow: auto; }
 .host-app .owner-table { border-collapse: collapse; width: 100%; text-align: left; }

@@ -3,7 +3,9 @@ import { signInDemo, watchErrors } from "./helpers";
 
 /**
  * The admin space in mock mode: the operations account approves a listing,
- * refunds a dispute on the demo driver's booking, suspends the demo driver
+ * resolves a dispute on the demo driver's booking (nothing is refunded:
+ * drivers pay hosts in cash), sees a host's "cash not received" report,
+ * suspends the demo driver
  * (who then can't sign in) and lifts it again. Everything lives in this
  * browser's demo store.
  */
@@ -24,7 +26,7 @@ async function go(page: Page, name: string) {
   await page.getByRole("navigation", { name: "Admin" }).getByRole("link", { name: new RegExp(`^${name}`) }).click();
 }
 
-test("admin: approve a listing, refund a dispute, suspend and lift a driver", async ({ page }) => {
+test("admin: approve a listing, resolve a dispute, suspend and lift a driver", async ({ page }) => {
   const errors = watchErrors(page);
   await signInAdmin(page);
   await expect(page.getByText("Listings to review")).toBeVisible();
@@ -43,20 +45,28 @@ test("admin: approve a listing, refund a dispute, suspend and lift a driver", as
   await expect(page.getByRole("alert").filter({ hasText: /Tell the host why/ })).toBeVisible();
   await page.keyboard.press("Escape"); // closes the detail sheet on phones
 
-  // Dispute on the demo driver's own booking: refund it in full (mock provider).
+  // A host's "cash not received" report is in the queue with the booking's cash.
   await go(page, "Disputes");
+  await page.getByRole("button", { name: /Cash not received/ }).first().click();
+  await expect(page.getByText(/reported that the ₹\d+ cash for this booking wasn't received/).first()).toBeVisible();
+  await expect(page.getByText("Cash on arrival").first()).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  // Dispute on the demo driver's own booking: resolving needs a note, and there's no refund button.
   await page.getByRole("button", { name: /PF-DEMO11/ }).click();
-  await page.getByLabel("Note to the driver").fill("Sorry about the blocked bay. Full refund on its way.");
-  await page.getByRole("button", { name: /^Refund ₹\d/ }).click();
-  await expect(page.getByText(/Refunded ₹\d+ on PF-DEMO11/)).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Refund/ })).toHaveCount(0);
+  await page.getByLabel("Note").fill("Spoke to the host: the bay is now kept clear for bookings.");
+  await page.getByRole("button", { name: "Resolve" }).click();
+  await expect(page.getByText("Resolved PF-DEMO11")).toBeVisible();
   await expect(page.getByRole("button", { name: /PF-DEMO11/ })).toHaveCount(0);
   await page.getByRole("tab", { name: "Closed" }).click();
   await expect(page.getByRole("button", { name: /PF-DEMO11/ })).toBeVisible();
 
-  // Money and live views render with their sections.
-  await go(page, "Money");
-  await expect(page.getByRole("heading", { name: "Host payouts" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Razorpay" })).toBeVisible();
+  // Cash and live views render with their sections.
+  await go(page, "Cash");
+  await expect(page.getByRole("heading", { name: "By host" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Latest cash" })).toBeVisible();
+  await expect(page.getByText(/Razorpay|payout/i)).toHaveCount(0);
   await go(page, "Live");
   await expect(page.getByRole("heading", { name: "Booking lines" })).toBeVisible();
   await expect(page.getByRole("heading", { name: /Parked now/ })).toBeVisible();
@@ -73,14 +83,14 @@ test("admin: approve a listing, refund a dispute, suspend and lift a driver", as
   await expect(page.getByText(/This account is suspended/)).toBeVisible();
   await expect(page).toHaveURL(/\/login/);
 
-  // Lift it, and the driver is back in, with the refund in their notifications.
+  // Lift it, and the driver is back in, with the outcome in their notifications.
   await signInAdmin(page);
   await go(page, "Users");
   await page.getByRole("row", { name: /driver@parkfee\.dev/ }).getByRole("button", { name: "Lift" }).click();
   await expect(page.getByRole("row", { name: /driver@parkfee\.dev/ }).getByText("Active", { exact: true })).toBeVisible();
   await signOut(page);
   await signInDemo(page, "/notifications");
-  await expect(page.getByText("Refund from ParkFee support").first()).toBeVisible();
+  await expect(page.getByText("We looked into your report").first()).toBeVisible();
 
   // A driver who opens /admin gets a polite no.
   await page.goto("/admin");

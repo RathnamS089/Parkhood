@@ -2,7 +2,7 @@ import { z } from "zod";
 import { parseJson } from "@backend/lib/api";
 import { submitReview } from "@backend/lib/bookings/flow";
 import { bookingDeps, bookingErrorResponse } from "@backend/lib/bookings/http";
-import { backendContext, fail, ok } from "@backend/lib/payments/route-helpers";
+import { backendContext, fail, ok } from "@backend/lib/server-db";
 
 const stars = z.number().int().min(1).max(5);
 const schema = z.object({
@@ -16,7 +16,7 @@ const schema = z.object({
 export async function POST(req: Request, rc: RouteContext<"/api/driver/bookings/[id]/review">) {
   const { id } = await rc.params;
   if (!z.uuid().safeParse(id).success) return fail(404, "Booking not found.", "not_found");
-  const ctx = await backendContext(req, { needRazorpay: false, limit: 10 });
+  const ctx = await backendContext(req, { limit: 10 });
   if (!ctx.ok) return ctx.response;
   const body = await parseJson(req, schema);
   if (!body.ok) return body.response;

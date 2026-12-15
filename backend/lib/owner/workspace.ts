@@ -5,7 +5,8 @@ import type {
   OwnerAvailability, OwnerNotice, OwnerNoticeKind, OwnerPreferences, OwnerProfile, OwnerVerification, OwnerWorkspace,
 } from "@shared/owner/types";
 import { OWNER_WEEKDAYS } from "@shared/owner/types";
-import { expireRequests, ownerBookings, ownerEarnings, OwnerFlowError, type OwnerDeps } from "./flow";
+import { cashEntries } from "@shared/owner/domain";
+import { expireRequests, ownerBookings, OwnerFlowError, type OwnerDeps } from "./flow";
 import { checkWeek, type Row } from "./listing-map";
 import { availabilitySchema, dbFail, loadOwnerListings } from "./listings";
 
@@ -111,10 +112,10 @@ export async function updateOwnerSettings(sb: SupabaseClient, user: Pick<User, "
 /* ------------------------------ notifications ------------------------------ */
 
 function noticeKind(kind: string, title: string): OwnerNoticeKind {
-  if (kind === "payout") return "payout";
+  // Cash on arrival: "collect ₹X cash" and cash updates. Old payment and payout notices read as cash too.
+  if (kind === "cash" || kind === "payment" || kind === "payout") return "cash";
   if (kind === "listing_review") return "verification";
   if (kind === "review") return "review";
-  if (kind === "payment") return "payment";
   if (kind === "message") return "message";
   if (/checked in|arriv/i.test(title)) return "arrival";
   if (/checked out|left/i.test(title)) return "ending";
@@ -128,7 +129,7 @@ function noticeHref(row: Row): string | undefined {
   if (row.booking_id) return `/host/bookings/${row.booking_id}`;
   const listing = typeof row.link === "string" ? row.link.match(/^\/host\/listings\/([0-9a-f-]{36})/) : null;
   if (listing) return `/host/parking/${listing[1]}`;
-  if (row.kind === "payout") return "/host/payouts";
+  if (row.kind === "payout" || row.kind === "cash") return "/host/revenue";
   return undefined;
 }
 
@@ -159,15 +160,14 @@ export async function markOwnerNoticesRead(sb: SupabaseClient, userId: string, i
 
 /* -------------------------------- workspace -------------------------------- */
 
-/** Everything the host workspace shows after sign-in. Requests that ran out are expired (and refunded) first. */
+/** Everything the host workspace shows after sign-in. Requests that ran out are expired first. The cash ledger comes from the bookings. */
 export async function ownerWorkspace(ctx: OwnerDeps & { hostId: string; supabase: SupabaseClient; user: Pick<User, "id" | "email"> }): Promise<OwnerWorkspace> {
   await expireRequests(ctx, { hostId: ctx.hostId });
-  const [owner, listings, bookings, earnings, notifications] = await Promise.all([
+  const [owner, listings, bookings, notifications] = await Promise.all([
     loadOwnerProfile(ctx.supabase, ctx.user),
     loadOwnerListings(ctx.supabase, ctx.hostId),
     ownerBookings(ctx.db, ctx.hostId),
-    ownerEarnings(ctx.db, ctx.hostId),
     loadOwnerNotices(ctx.supabase, ctx.hostId),
   ]);
-  return { owner, listings, bookings, entries: earnings.entries, notifications, payout: earnings.payout };
+  return { owner, listings, bookings, entries: cashEntries(bookings), notifications };
 }

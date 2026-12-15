@@ -3,21 +3,20 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
-import { AlertTriangle, LogOut, MapPin, MessageCircle, Navigation, Plus } from "lucide-react";
+import { AlertTriangle, Banknote, LogOut, MapPin, MessageCircle, Navigation, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { isMockMode } from "@shared/driver/config";
 import { useAsync } from "@/driver/hooks/use-async";
 import { useCountdown } from "@/driver/hooks/use-countdown";
 import { formatINR } from "@/driver/lib/money";
 import { fmtTime, formatMinutes } from "@shared/driver/lib/time";
-import { availabilityService, bookingService, errorMessage, paymentService } from "@/driver/services";
+import { cashSummary } from "@/driver/lib/cash";
+import { availabilityService, bookingService, errorMessage } from "@/driver/services";
 import type { Booking } from "@shared/driver/types";
 import type { ExtensionCheck } from "@/driver/services/availability";
 import { cn } from "@/lib/utils";
 import { ContactOwnerSheet, ReportIssueSheet, directionsUrl } from "../booking-bits";
-import { MockPaymentSheet } from "../payment-sheet";
 import { AppHeader } from "../shell";
-import { usePay } from "../use-pay";
 import { Button, Card, Chip, ErrorState, MockBadge, Sheet, Skeleton } from "../ui";
 import { maskPlate } from "@shared/lib/plates";
 
@@ -84,6 +83,8 @@ export function ActiveScreen({ id }: { id: string }) {
           <Link href={`/bookings/${b.id}`} className="inline-block font-medium text-accent-text">Booking details</Link>
         </Card>
 
+        <CashCard booking={b} />
+
         <div className="grid grid-cols-2 gap-2">
           <Button size="lg" variant="secondary" onClick={() => setSheet("extend")}><Plus />Extend</Button>
           <Button size="lg" onClick={() => setSheet("checkout")}><LogOut />Check out</Button>
@@ -95,7 +96,7 @@ export function ActiveScreen({ id }: { id: string }) {
 
       <ExtendSheet booking={b} open={sheet === "extend"} onOpenChange={(o) => setSheet(o ? "extend" : null)} onExtended={(nb) => { q.setData(nb); setSheet(null); }} />
       <Sheet open={sheet === "checkout"} onOpenChange={(o) => setSheet(o ? "checkout" : null)} title="Check out now?" description="Make sure your vehicle has left the space." footer={<div className="flex gap-2"><Button variant="outline" className="flex-1" onClick={() => setSheet(null)}>Not yet</Button><Button className="flex-1" loading={busy} onClick={checkOut}>Check out</Button></div>}>
-        <p className="text-sm text-muted-foreground">{cd.overdue ? "Overstay charges may apply after the grace period." : `You still have ${formatMinutes(cd.ms / 60_000)} booked. Leaving early isn't refunded.`}</p>
+        <p className="text-sm text-muted-foreground">{cd.overdue ? "Overstay charges may apply after the grace period." : `You still have ${formatMinutes(cd.ms / 60_000)} booked. The cash amount stays the same if you leave early.`}</p>
       </Sheet>
       <ContactOwnerSheet booking={b} open={sheet === "contact"} onOpenChange={(o) => setSheet(o ? "contact" : null)} />
       <ReportIssueSheet booking={b} open={sheet === "report"} onOpenChange={(o) => setSheet(o ? "report" : null)} />
@@ -105,14 +106,13 @@ export function ActiveScreen({ id }: { id: string }) {
 
 const STEPS = [30, 60, 120, 180];
 
-/** Extension: the backend checks availability first; only then is payment taken and the new time confirmed. */
+/** Extension: the backend checks availability first, then confirms the new time. The extra is paid in cash to the owner. */
 export function ExtendSheet({ booking, open, onOpenChange, onExtended }: { booking: Booking; open: boolean; onOpenChange: (o: boolean) => void; onExtended: (b: Booking) => void }) {
   const [mins, setMins] = useState(60);
   const [check, setCheck] = useState<ExtensionCheck | null>(null);
   const [checking, setChecking] = useState(false);
   const [busy, setBusy] = useState(false);
   const newEnd = new Date(Date.parse(booking.ends_at) + mins * 60_000).toISOString();
-  const pay = usePay((b) => { toast.success(`Extended until ${fmtTime(b.ends_at)}`); onExtended(b); });
 
   useEffect(() => {
     if (!open) return;
@@ -125,7 +125,9 @@ export function ExtendSheet({ booking, open, onOpenChange, onExtended }: { booki
   async function confirm() {
     setBusy(true);
     try {
-      await pay.start(await paymentService.createOrder(booking.id, "extension", newEnd));
+      const b = await bookingService.extend(booking.id, newEnd);
+      toast.success(`Extended until ${fmtTime(b.ends_at)}`, { description: check?.quote ? `Pay ${booking.owner.first_name} ${formatINR(check.quote.total_paise)} more in cash.` : undefined });
+      onExtended(b);
     } catch (e) {
       toast.error(errorMessage(e));
     } finally {
@@ -135,21 +137,40 @@ export function ExtendSheet({ booking, open, onOpenChange, onExtended }: { booki
 
   return (
     <>
-      <Sheet open={open && !pay.mockSheet.open} onOpenChange={onOpenChange} title="Extend parking" description={`Currently until ${fmtTime(booking.ends_at)}`}
-        footer={<Button block size="lg" loading={busy || checking} disabled={!check?.ok} onClick={confirm}>{check?.quote ? `Pay ${formatINR(check.quote.total_paise)} and extend` : "Extend"}</Button>}>
+      <Sheet open={open} onOpenChange={onOpenChange} title="Extend parking" description={`Currently until ${fmtTime(booking.ends_at)}`}
+        footer={<Button block size="lg" loading={busy || checking} disabled={!check?.ok} onClick={confirm}>{check?.quote ? `Extend for ${formatINR(check.quote.total_paise)} more in cash` : "Extend"}</Button>}>
         <div className="space-y-4">
           <div className="flex flex-wrap gap-2">{STEPS.map((m) => <Chip key={m} active={mins === m} onClick={() => setMins(m)}>+{formatMinutes(m)}</Chip>)}</div>
           <p className="text-sm">New departure: <strong>{fmtTime(newEnd)}</strong></p>
           <div aria-live="polite" className="min-h-12 text-sm">
             {checking ? <p className="text-muted-foreground">Checking the space is free…</p> : check?.ok ? (
-              <p className="text-accent-text">Available. {check.quote && `${formatINR(check.quote.parking_fee_paise)} parking + ${formatINR(check.quote.platform_fee_paise + check.quote.tax_paise)} fees.`}</p>
+              <p className="text-accent-text">Available. {check.quote && `${formatINR(check.quote.total_paise)} more, paid to ${booking.owner.first_name} in cash. No fees.`}</p>
             ) : check ? (
               <p className="text-destructive">{check.reason}{check.latest_possible_end ? ` You can extend until ${fmtTime(check.latest_possible_end)}.` : " The space isn't free after your booking."}</p>
             ) : null}
           </div>
         </div>
       </Sheet>
-      <MockPaymentSheet {...pay.mockSheet} />
     </>
+  );
+}
+
+/** The cash the driver owes the owner, and whether the owner has marked it received. */
+function CashCard({ booking: b }: { booking: Booking }) {
+  const received = b.cash.status === "received";
+  return (
+    <Card className={cn("flex items-start gap-3 p-4 text-sm", !received && b.cash.status === "due" && "border-accent/40 bg-accent-soft")} data-testid="cash-card">
+      <Banknote className={cn("mt-0.5 size-5 shrink-0", received ? "text-accent-text" : "text-foreground")} />
+      <div>
+        <p className="font-semibold">{cashSummary(b)}</p>
+        <p className="text-muted-foreground">
+          {received
+            ? `${b.owner.first_name} marked it received. Nothing else to pay${b.extensions.length ? " unless you extend again" : ""}.`
+            : b.cash.status === "not_received"
+              ? `${b.owner.first_name} says the cash didn't reach them. ParkFee support will look into it.`
+              : `Hand it to ${b.owner.first_name} at the space. They mark it received in the app and you'll see it here.`}
+        </p>
+      </div>
+    </Card>
   );
 }

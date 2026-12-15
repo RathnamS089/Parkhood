@@ -11,12 +11,15 @@ const notice = (over: Record<string, unknown>) => ({ id: "n1", kind: "booking", 
 
 describe("toOwnerNotice", () => {
   it("sorts the backend's notifications into the host workspace's kinds and links", () => {
-    expect(toOwnerNotice(notice({ title: "New paid booking request", booking_id: B }))).toMatchObject({ kind: "approval", href: `/host/bookings/${B}`, read: false });
+    expect(toOwnerNotice(notice({ title: "New booking request", booking_id: B }))).toMatchObject({ kind: "approval", href: `/host/bookings/${B}`, read: false });
     expect(toOwnerNotice(notice({ title: "New booking", booking_id: B }))).toMatchObject({ kind: "new_booking" });
     expect(toOwnerNotice(notice({ title: "Driver checked in" }))).toMatchObject({ kind: "arrival" });
     expect(toOwnerNotice(notice({ title: "Driver checked out" }))).toMatchObject({ kind: "ending" });
     expect(toOwnerNotice(notice({ title: "Booking request expired" }))).toMatchObject({ kind: "cancellation" });
-    expect(toOwnerNotice(notice({ kind: "payout", title: "Payout sent", link: "/host/earnings" }))).toMatchObject({ kind: "payout", href: "/host/payouts" });
+    // Cash on arrival: "Driver arrived: collect ₹80 cash" opens the booking; old payout notices read as cash.
+    expect(toOwnerNotice(notice({ kind: "cash", title: "Driver arrived: collect ₹80 cash", link: `/host/bookings/${B}`, booking_id: B })))
+      .toMatchObject({ kind: "cash", href: `/host/bookings/${B}` });
+    expect(toOwnerNotice(notice({ kind: "payout", title: "Payout sent", link: "/host/earnings" }))).toMatchObject({ kind: "cash", href: "/host/revenue" });
     expect(toOwnerNotice(notice({ kind: "listing_review", title: "Your listing is live", link: `/host/listings/${P}`, read_at: "x" })))
       .toMatchObject({ kind: "verification", href: `/host/parking/${P}`, read: true, description: "Body" });
     expect(toOwnerNotice(notice({ kind: "message", title: "Message from Ravi", link: "/host/bookings" })).href).toBeUndefined();

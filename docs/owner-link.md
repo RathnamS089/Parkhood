@@ -8,10 +8,10 @@ The owner link fills that gap for demos and local development. The app's server 
 
 | From Host mode to drivers | From drivers to Host mode |
 |---|---|
-| Every space except drafts, with title, description, photos (entrance photo kept for after booking), hourly and daily price, weekly hours (overnight hours split across days), vacation mode, blocked dates, buffer and notice, booking length limits, bays, size limits, vehicle types, facilities, access type and entry steps, house rules, and the instant-book setting | Booking requests and bookings on those spaces, with the driver's first name, vehicle and **masked** plate (`KA •••• 4821`), times, payment state, parking fee and the owner's share |
+| Every space except drafts, with title, description, photos (entrance photo kept for after booking), hourly and daily price, weekly hours (overnight hours split across days), vacation mode, blocked dates, buffer and notice, booking length limits, bays, size limits, vehicle types, facilities, access type and entry steps, house rules, and the instant-book setting | Booking requests and bookings on those spaces, with the driver's first name, vehicle and **masked** plate (`KA •••• 4821`), times, parking fee and the cash (due, received or not received) |
 | The owner's own bookings, as busy bays, so drivers can't double book | Check-in and check-out times, cancellations with the reason, no-shows |
-| Approve, decline, check in (with the driver's code or QR), mark departed, cancel (with a full refund when paid) | Reviews, messages and issue reports from drivers |
-| The owner's name, bio and verification | A completed booking adds an earnings entry once |
+| Approve, decline, check in (with the driver's code or QR), mark the cash received or not received, mark departed, cancel | Reviews, messages and issue reports from drivers |
+| The owner's name, bio and verification | A driver's check-in tells the owner to collect the cash |
 
 Drivers only see spaces that are **live and approved**. A paused or archived space stays out of search; a driver who already booked it keeps the booking. The exact address, entrance photo and entry steps reach a driver only once their booking is confirmed, as with any other space.
 
@@ -47,9 +47,9 @@ No keys, no SQL and no second address: it runs on the app's own origin.
 - **One server process.** The state lives in the app's server process, written to one file. It works with `npm run dev` or `npm start` on one machine, not on serverless hosting where requests land on different instances.
 - **Several bays.** A slot shows as booked once every bay is taken. The rush-hour line still holds a time for one driver at a time, so on a space with two bays it can be stricter than it needs to be.
 - **No cancellation policy in Host mode's form yet.** Hosted demo spaces use the "moderate" policy.
-- **Commission.** ParkFee's one rule, 15% of the parking fee (`shared/lib/commission.ts`), as everywhere else.
-- **Pay first.** On a request-to-book space the driver pays before the owner sees the request; the owner then has until `answerBy` (15 minutes, never past the start) to accept or decline. A decline or no answer refunds the driver in full (see `docs/owner-answer-and-payouts.md`). Past `answerBy` the link shows the request as expired and refuses a late answer.
-- **Extensions** are paid for by the driver; the host gets a notification but is not asked to approve.
+- **Cash on arrival.** Nothing is paid in the app and ParkFee takes no commission ([cash-payments.md](cash-payments.md)). The driver's check-in reaches Host mode as "<driver> arrived: collect ₹X cash"; the owner's Cash received / Not received goes back to the driver's booking.
+- **Requests.** The owner has until `answerBy` (15 minutes, never past the start) to accept or decline. A decline or no answer frees the time; nothing was paid. Past `answerBy` the link shows the request as expired and refuses a late answer.
+- **Extensions** are confirmed when the time is free; the host gets a notification to collect the extra cash and is not asked to approve.
 - Hosted demo spaces show "Joined" as the first time Host mode published them.
 
 ## Wire format

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { driverReadContext, loadParkingDetails } from "@backend/lib/driver-parking-data";
-import { fail, ok } from "@backend/lib/payments/route-helpers";
+import { fail, ok } from "@backend/lib/server-db";
 
 /** One published listing for the driver's details page. No exact address. */
 export async function GET(req: Request, rc: RouteContext<"/api/driver/parking/[id]">) {

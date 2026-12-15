@@ -2,7 +2,7 @@ import { z } from "zod";
 import { parseJson } from "@backend/lib/api";
 import { reportIssue } from "@backend/lib/bookings/flow";
 import { bookingDeps, bookingErrorResponse } from "@backend/lib/bookings/http";
-import { backendContext, fail, ok } from "@backend/lib/payments/route-helpers";
+import { backendContext, fail, ok } from "@backend/lib/server-db";
 
 const schema = z.object({
   booking_id: z.uuid().optional(),
@@ -14,7 +14,7 @@ const schema = z.object({
 export async function POST(req: Request, rc: RouteContext<"/api/driver/bookings/[id]/issues">) {
   const { id } = await rc.params;
   if (!z.uuid().safeParse(id).success) return fail(404, "Booking not found.", "not_found");
-  const ctx = await backendContext(req, { needRazorpay: false, limit: 5 });
+  const ctx = await backendContext(req, { limit: 5 });
   if (!ctx.ok) return ctx.response;
   const body = await parseJson(req, schema);
   if (!body.ok) return body.response;

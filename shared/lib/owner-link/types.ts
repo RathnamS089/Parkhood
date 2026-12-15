@@ -5,7 +5,7 @@
  * types (shared/owner/domain.ts); the driver side follows shared/driver/types.ts.
  * Described for people in docs/owner-link.md.
  */
-import type { BookingStatus, PaymentStatus, VehicleType } from "@shared/driver/types";
+import type { BookingStatus, CashStatus, VehicleType } from "@shared/driver/types";
 import type { MockListing } from "@shared/mock/fixtures";
 
 /* ----------------------------- host workspace -> link ----------------------------- */
@@ -100,12 +100,15 @@ export interface DriverBookingPush {
   starts_at: string;
   ends_at: string;
   status: BookingStatus;
-  payment_status: PaymentStatus;
-  /** payment_pending: end of the payment hold. pending_approval: when the owner must answer by. */
+  /** pending_approval: when the owner must answer by. */
   hold_expires_at?: string | null;
   parking_fee_paise: number;
   total_paise: number;
-  refund_paise: number;
+  /** Cash on arrival: what the driver hands the owner (parking, extensions, overstay) and whether the owner confirmed it. */
+  cash_paise: number;
+  cash_status: CashStatus;
+  cash_received_at: string | null;
+  cash_reported_at: string | null;
   checked_in_at: string | null;
   checked_out_at: string | null;
   /** The check-in code and QR text, so the link can check what the owner types or scans. Never sent to the host workspace. */
@@ -133,7 +136,7 @@ export interface DriverNote {
 
 /* ------------------------------- link -> apps -------------------------------- */
 
-export type OwnerAction = "approve" | "reject" | "check_in" | "depart" | "cancel";
+export type OwnerAction = "approve" | "reject" | "check_in" | "depart" | "cancel" | "cash_received" | "cash_not_received";
 
 /** Something the owner did to a driver's booking, for the driver app to apply. */
 export interface OwnerEvent {
@@ -162,14 +165,12 @@ export interface OwnerBookingView {
   startsAt: string;
   endsAt: string;
   status: BookingStatus;
-  paymentStatus: "unpaid" | "paid" | "refund_pending" | "refunded";
-  /** What the owner earns: the parking fee minus ParkFee's commission (shared/lib/commission.ts). */
+  /** The cash the driver hands the owner on arrival: all of it is the owner's (ParkFee takes nothing). */
   expectedPaise: number;
+  cash: { amountPaise: number; status: CashStatus; receivedAt: string | null; reportedAt: string | null };
   bay: number;
-  /** While a paid request waits for the owner: accept or decline by then, or the driver is refunded in full. */
+  /** While a request waits for the owner: accept or decline by then, or it expires. */
   answerBy: string | null;
-  /** Refunded to the driver (fees included). */
-  refundPaise: number;
   cancellation?: { reason: string; details: string };
   linked: true;
   parkingFeePaise: number;

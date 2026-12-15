@@ -9,7 +9,7 @@ vi.hoisted(() => {
   process.env.OWNER_LINK_FILE = "off";
 });
 
-import { authService, availabilityService, bookingService, parkingService, paymentService, resetMockStore, vehicleService } from "@/driver/services";
+import { authService, availabilityService, bookingService, parkingService, resetMockStore, vehicleService } from "@/driver/services";
 import { findListing } from "@/driver/services/mock/engine";
 import { hoursFrom, snap, toMockListing, vehicleTypesFrom } from "@shared/lib/owner-link/convert";
 import { driverNote, driverSync, ownerAction, ownerView, publishOwner, resetOwnerLink } from "@backend/lib/owner-link/store";
@@ -49,8 +49,9 @@ function push(over: Partial<DriverBookingPush> = {}): DriverBookingPush {
   return {
     id: "b0000000-0000-4000-8000-000000000001", reference: "PF-TEST1", listing_id: SPACE, driver_name: "Demo Driver",
     vehicle: { type: "hatchback", make: "Maruti Suzuki", model: "Swift", plate_masked: "KA •••• 4821" },
-    starts_at: iso(T0 + hours(2)), ends_at: iso(T0 + hours(4)), status: "pending_approval", payment_status: "not_started",
-    parking_fee_paise: 16000, total_paise: 17888, refund_paise: 0, checked_in_at: null, checked_out_at: null,
+    starts_at: iso(T0 + hours(2)), ends_at: iso(T0 + hours(4)), status: "pending_approval", hold_expires_at: iso(T0 + 15 * 60_000),
+    parking_fee_paise: 16000, total_paise: 16000, cash_paise: 16000, cash_status: "due", cash_received_at: null, cash_reported_at: null,
+    checked_in_at: null, checked_out_at: null,
     otp: "123456", qr_payload: "parkfee:mock:b0000000-0000-4000-8000-000000000001", created_at: iso(T0), review: null, link_epoch: null, link_seq: 0,
     ...over,
   };
@@ -106,7 +107,7 @@ describe("link store", () => {
     expect(first.listings.map((l) => [l.id, l.linked?.bookable])).toEqual([[SPACE, true], ["affc9b07-ed16-4be8-ac50-017f296c960d", false]]);
     const view = ownerView(OWNER.id);
     expect(view.bookings).toHaveLength(1);
-    expect(view.bookings[0]).toMatchObject({ customer: { name: "Demo Driver", initials: "DD" }, vehicle: { type: "Hatchback", model: "Maruti Suzuki Swift", plate_masked: "KA •••• 4821" }, status: "pending_approval", paymentStatus: "unpaid", bay: 1, expectedPaise: 13600 });
+    expect(view.bookings[0]).toMatchObject({ customer: { name: "Demo Driver", initials: "DD" }, vehicle: { type: "Hatchback", model: "Maruti Suzuki Swift", plate_masked: "KA •••• 4821" }, status: "pending_approval", bay: 1, expectedPaise: 16000, cash: { amountPaise: 16000, status: "due" } });
     expect(JSON.stringify(view)).not.toContain("123456");
     // A full plate never gets stored.
     driverSync({ driver: DRIVER, bookings: [push({ vehicle: { type: "hatchback", make: null, model: null, plate_masked: "KA05MN4821" } })] });
@@ -115,68 +116,84 @@ describe("link store", () => {
 
   it("gives overlapping bookings different bays and marks the time taken for other drivers", () => {
     publishOwner({ owner: OWNER, listings: [listing()], reserved: [{ bookingId: "own-1", listingId: SPACE, bay: 1, startsAt: iso(T0 + hours(1)), endsAt: iso(T0 + hours(5)) }] });
-    const view = driverSync({ driver: DRIVER, bookings: [push({ status: "confirmed", payment_status: "captured" })] });
+    const view = driverSync({ driver: DRIVER, bookings: [push({ status: "confirmed", hold_expires_at: null })] });
     expect(ownerView(OWNER.id).bookings[0].bay).toBe(2);
     const busy = view.listings[0].linked!.busy.map((b) => b.id).sort();
     expect(busy).toEqual(["b0000000-0000-4000-8000-000000000001", "own-1"]);
   });
 
-  it("pay first: a paid request is booked when the owner accepts, refunded when they decline, expired when they don't answer", () => {
+  it("request to book: booked when the owner accepts, freed when they decline, expired when they don't answer; nothing to refund", () => {
     publishOwner({ owner: OWNER, listings: [listing()], reserved: [] });
-    const answerBy = iso(T0 + 15 * 60_000);
-    const paid = push({ payment_status: "captured", hold_expires_at: answerBy });
-    driverSync({ driver: DRIVER, bookings: [paid] });
-    expect(ownerView(OWNER.id).bookings[0]).toMatchObject({ status: "pending_approval", paymentStatus: "paid", answerBy, expectedPaise: 13600, refundPaise: 0 });
+    const asked = push();
+    const answerBy = asked.hold_expires_at;
+    driverSync({ driver: DRIVER, bookings: [asked] });
+    expect(ownerView(OWNER.id).bookings[0]).toMatchObject({ status: "pending_approval", answerBy, expectedPaise: 16000, cash: { status: "due" } });
     // Accept: booked straight away, on the owner's side and (once applied) the driver's.
-    expect(ownerAction(paid.id, { owner_id: OWNER.id, action: "approve" })).toMatchObject({ status: "confirmed", answerBy: null });
-    const [event] = driverSync({ driver: DRIVER, bookings: [paid] }).events;
-    const mine = { ...paid };
+    expect(ownerAction(asked.id, { owner_id: OWNER.id, action: "approve" })).toMatchObject({ status: "confirmed", answerBy: null, cash: { status: "due" } });
+    const [event] = driverSync({ driver: DRIVER, bookings: [asked] }).events;
+    const mine = { ...asked };
     expect(applyOwnerAction(mine, event.action, event.at)).toBe(true);
     expect(mine).toMatchObject({ status: "confirmed", hold_expires_at: null });
 
-    // Decline: everything comes back, fees included.
+    // Decline: the time is free and nothing is owed.
     resetOwnerLink();
     publishOwner({ owner: OWNER, listings: [listing()], reserved: [] });
-    driverSync({ driver: DRIVER, bookings: [paid] });
-    expect(ownerAction(paid.id, { owner_id: OWNER.id, action: "reject" })).toMatchObject({ status: "cancelled", paymentStatus: "refunded", refundPaise: 17888 });
+    driverSync({ driver: DRIVER, bookings: [asked] });
+    expect(ownerAction(asked.id, { owner_id: OWNER.id, action: "reject" })).toMatchObject({ status: "cancelled", cash: { status: "none" } });
 
-    // No answer: shown as expired and refunded, and a late answer is refused.
+    // No answer: shown as expired, and a late answer is refused.
     resetOwnerLink();
     publishOwner({ owner: OWNER, listings: [listing()], reserved: [] });
-    driverSync({ driver: DRIVER, bookings: [paid] });
+    driverSync({ driver: DRIVER, bookings: [asked] });
     vi.setSystemTime(T0 + 15 * 60_000);
-    expect(ownerView(OWNER.id).bookings[0]).toMatchObject({ status: "expired", paymentStatus: "refunded", refundPaise: 17888, answerBy: null });
-    expect(() => ownerAction(paid.id, { owner_id: OWNER.id, action: "approve" })).toThrow(/ran out before you answered/);
+    expect(ownerView(OWNER.id).bookings[0]).toMatchObject({ status: "expired", cash: { status: "none" }, answerBy: null });
+    expect(() => ownerAction(asked.id, { owner_id: OWNER.id, action: "approve" })).toThrow(/ran out before you answered/);
     // The time is free again for other drivers.
-    expect(driverSync({ driver: DRIVER, bookings: [paid] }).listings[0].linked!.busy).toEqual([]);
+    expect(driverSync({ driver: DRIVER, bookings: [asked] }).listings[0].linked!.busy).toEqual([]);
   });
 
-  it("passes the owner's actions to the driver once, and checks the driver's code at check-in (an unpaid request from before pay first)", () => {
+  it("passes the owner's actions to the driver once, checks the driver's code at check-in, and then the cash", () => {
     publishOwner({ owner: OWNER, listings: [listing()], reserved: [] });
     driverSync({ driver: DRIVER, bookings: [push()] });
-    expect(ownerAction("b0000000-0000-4000-8000-000000000001", { owner_id: OWNER.id, action: "approve" }).status).toBe("payment_pending");
+    expect(ownerAction("b0000000-0000-4000-8000-000000000001", { owner_id: OWNER.id, action: "approve" }).status).toBe("confirmed");
     expect(() => ownerAction("b0000000-0000-4000-8000-000000000001", { owner_id: "someone-else", action: "approve" })).toThrow(/could not be found/);
     const pulled = driverSync({ driver: DRIVER, bookings: [push()] });
     expect(pulled.events.map((e) => e.action)).toEqual(["approve"]);
-    // The driver applied it and paid; the event isn't sent again.
-    const paid = push({ status: "confirmed", payment_status: "captured", link_epoch: pulled.epoch, link_seq: pulled.events[0].seq });
-    expect(driverSync({ driver: DRIVER, bookings: [paid] }).events).toEqual([]);
-    expect(ownerView(OWNER.id).bookings[0]).toMatchObject({ status: "confirmed", paymentStatus: "paid" });
+    // The driver applied it; the event isn't sent again.
+    const booked = push({ status: "confirmed", hold_expires_at: null, link_epoch: pulled.epoch, link_seq: pulled.events[0].seq });
+    expect(driverSync({ driver: DRIVER, bookings: [booked] }).events).toEqual([]);
+    expect(ownerView(OWNER.id).bookings[0]).toMatchObject({ status: "confirmed" });
+    // Cash only once the driver is here.
+    expect(() => ownerAction(booked.id, { owner_id: OWNER.id, action: "cash_received" })).toThrow();
     // Check-in opens 30 minutes before the start and needs the driver's code.
-    expect(() => ownerAction(paid.id, { owner_id: OWNER.id, action: "check_in", credential: { method: "otp", otp: "123456" } })).toThrow(/closed/);
+    expect(() => ownerAction(booked.id, { owner_id: OWNER.id, action: "check_in", credential: { method: "otp", otp: "123456" } })).toThrow(/closed/);
     vi.setSystemTime(T0 + hours(2) - 10 * 60_000);
-    expect(() => ownerAction(paid.id, { owner_id: OWNER.id, action: "check_in", credential: { method: "otp", otp: "000000" } })).toThrow(/doesn't match/);
-    expect(ownerAction(paid.id, { owner_id: OWNER.id, action: "check_in", credential: { method: "qr", qr_payload: paid.qr_payload } }, Date.now())).toMatchObject({ status: "active" });
-    expect(driverNote({ driver: DRIVER, booking_id: paid.id, kind: "message", text: "Running 5 min late" })).toHaveProperty("id");
+    expect(() => ownerAction(booked.id, { owner_id: OWNER.id, action: "check_in", credential: { method: "otp", otp: "000000" } })).toThrow(/doesn't match/);
+    expect(ownerAction(booked.id, { owner_id: OWNER.id, action: "check_in", credential: { method: "qr", qr_payload: booked.qr_payload } }, Date.now()))
+      .toMatchObject({ status: "active", cash: { status: "due", amountPaise: 16000 } });
+    // The owner collects the cash; the driver's app hears about it on its next sync.
+    expect(ownerAction(booked.id, { owner_id: OWNER.id, action: "cash_received" })).toMatchObject({ cash: { status: "received", receivedAt: expect.any(String) } });
+    expect(driverSync({ driver: DRIVER, bookings: [booked] }).events.map((e) => e.action)).toEqual(["check_in", "cash_received"]);
+    expect(() => ownerAction(booked.id, { owner_id: OWNER.id, action: "cash_not_received" })).toThrow();
+    expect(driverNote({ driver: DRIVER, booking_id: booked.id, kind: "message", text: "Running 5 min late" })).toHaveProperty("id");
     expect(ownerView(OWNER.id).notes[0]).toMatchObject({ from: "Demo Driver", text: "Running 5 min late", reference: "PF-TEST1" });
   });
 
-  it("refunds in full when the owner cancels a paid booking, and keeps booked spaces when the owner drops them", () => {
+  it("can report cash not received, and still mark it received if it turns up", () => {
     publishOwner({ owner: OWNER, listings: [listing()], reserved: [] });
-    driverSync({ driver: DRIVER, bookings: [push({ status: "confirmed", payment_status: "captured" })] });
+    driverSync({ driver: DRIVER, bookings: [push({ status: "active", hold_expires_at: null, checked_in_at: iso(T0) })] });
+    const id = "b0000000-0000-4000-8000-000000000001";
+    expect(ownerAction(id, { owner_id: OWNER.id, action: "cash_not_received" })).toMatchObject({ cash: { status: "not_received", reportedAt: expect.any(String) } });
+    expect(() => ownerAction(id, { owner_id: OWNER.id, action: "cash_not_received" })).toThrow();
+    expect(ownerAction(id, { owner_id: OWNER.id, action: "cash_received" })).toMatchObject({ cash: { status: "received" } });
+  });
+
+  it("frees the time when the owner cancels (nothing to refund), and keeps booked spaces when the owner drops them", () => {
+    publishOwner({ owner: OWNER, listings: [listing()], reserved: [] });
+    driverSync({ driver: DRIVER, bookings: [push({ status: "confirmed", hold_expires_at: null })] });
     expect(() => ownerAction("b0000000-0000-4000-8000-000000000001", { owner_id: OWNER.id, action: "cancel" })).toThrow(/reason/);
     const cancelled = ownerAction("b0000000-0000-4000-8000-000000000001", { owner_id: OWNER.id, action: "cancel", reason: "Emergency", details: "Family visiting" });
-    expect(cancelled).toMatchObject({ status: "cancelled", paymentStatus: "refunded", cancellation: { reason: "Emergency", details: "Family visiting" } });
+    expect(cancelled).toMatchObject({ status: "cancelled", cash: { status: "none" }, cancellation: { reason: "Emergency", details: "Family visiting" } });
     publishOwner({ owner: OWNER, listings: [], reserved: [] });
     const [kept] = driverSync({ driver: DRIVER, bookings: [] }).listings;
     expect(kept.linked).toMatchObject({ owner_listing_status: "archived", bookable: false });
@@ -184,9 +201,13 @@ describe("link store", () => {
   });
 
   it("applies an action only while it still fits the booking", () => {
-    const b = { status: "cancelled" as const, payment_status: "not_started" as const, checked_in_at: null, checked_out_at: null, refund_paise: 0, total_paise: 100 };
+    const b = { status: "cancelled" as const, cash_status: "none" as const, checked_in_at: null, checked_out_at: null };
     expect(applyOwnerAction(b, "approve", iso(T0))).toBe(false);
     expect(b.status).toBe("cancelled");
+    const here = { status: "active" as const, checked_in_at: iso(T0), checked_out_at: null };
+    // Older bookings have no cash field: read as due.
+    expect(applyOwnerAction(here, "cash_received", iso(T0))).toBe(true);
+    expect(here).toMatchObject({ cash_status: "received", cash_received_at: iso(T0) });
   });
 });
 
@@ -219,13 +240,9 @@ describe("driver app with an host space (mock services)", () => {
     expect(details.photos.every((p) => p.kind !== "entrance")).toBe(true);
     const [vehicle] = await vehicleService.list();
     const b = await bookingService.create({ parking_id: SPACE, vehicle_id: vehicle.id, starts_at: "2027-01-11T10:00:00+05:30", ends_at: "2027-01-11T12:00:00+05:30", terms_version: details.site.terms_version }, "k1");
-    // Pay first: held for payment, then the owner answers.
-    expect(b).toMatchObject({ status: "payment_pending", needs_approval: true });
-    expect(b.access).toBeNull();
-    const order = await paymentService.createOrder(b.id);
-    const { booking: paid } = await paymentService.confirm(order, { provider: "mock", mock_outcome: "success" });
-    expect(paid).toMatchObject({ status: "pending_approval", payment_status: "captured", access: null });
-    expect(Date.parse(paid.hold_expires_at!)).toBe(T0 + 15 * 60_000);
+    // A request: nothing to pay now, the owner answers within 15 minutes, then the driver pays cash on arrival.
+    expect(b).toMatchObject({ status: "pending_approval", needs_approval: true, access: null, cash: { amount_paise: 16000, status: "due" } });
+    expect(Date.parse(b.hold_expires_at!)).toBe(T0 + 15 * 60_000);
   });
 });
 

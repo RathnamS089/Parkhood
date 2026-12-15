@@ -1,6 +1,6 @@
 import { serverEnv } from "@backend/lib/env.server";
 import { MAPILLARY_GRAPH } from "@shared/lib/public-lots";
-import { fail } from "@backend/lib/payments/route-helpers";
+import { fail } from "@backend/lib/server-db";
 import { rateLimit } from "@backend/lib/rate-limit";
 
 // Mapillary's picture links are signed and expire, so the table keeps only the

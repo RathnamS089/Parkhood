@@ -43,7 +43,9 @@ export interface ListingSubmission {
   review_href?: string;
 }
 
-/* Bookings, disputes and refunds ------------------------------------------- */
+/* Bookings and disputes ----------------------------------------------------- */
+export type AdminCashStatus = "due" | "received" | "not_received" | "none";
+
 export interface AdminBooking {
   id: string;
   reference: string;
@@ -57,13 +59,10 @@ export interface AdminBooking {
   ends_at: string;
   status: string;
   parking_fee_paise: number;
-  platform_fee_paise: number;
-  tax_paise: number;
   total_paise: number;
-  refunded_paise: number;
-  /** Still refundable to the driver: total paid minus refunds so far. */
-  refundable_paise: number;
-  payment: { provider: "razorpay" | "mock"; payment_id: string | null; test_mode: boolean; status: string } | null;
+  /** Cash on arrival: what the driver owes the host, and whether the host marked it received. */
+  cash: { amount_paise: number; status: AdminCashStatus; received_at: string | null; reported_at: string | null };
+  /** A request's answer-by time. */
   hold_expires_at: string | null;
   created_at: string;
   /** Mock mode: made in this browser ("app") or seeded platform history ("seed"). */
@@ -81,88 +80,54 @@ export interface AdminDispute {
   raised_at: string;
   status: DisputeStatus;
   resolution: string | null;
-  refund_paise: number | null;
   resolved_at: string | null;
 }
 
+/** No refunds: nothing is paid through ParkFee. An admin follows up and records the outcome. */
 export type DisputeAction =
   | { action: "investigate"; note?: string }
-  | { action: "refund"; amount_paise: number; note: string }
+  | { action: "resolve"; note: string }
   | { action: "reject"; note: string };
 
-export interface RefundResult {
-  booking: AdminBooking;
-  refund_paise: number;
-  /** "mock": no money moved; "razorpay_test" / "razorpay": sent to Razorpay; "queued": will be retried. */
-  sent_via: "mock" | "razorpay_test" | "razorpay" | "queued";
-}
-
-/* Money ---------------------------------------------------------------------- */
-export interface PaymentsStatus {
-  provider: "razorpay" | "mock";
-  mode: "test" | "live" | null;
-  /** "rzp_test_…AB12": never the secret. */
-  key_hint: string | null;
-  flow: "backend" | "demo" | null;
-  webhook_secret_set: boolean;
-  cron_secret_set: boolean;
-  /** Razorpay Route (automatic host payouts) needs a separate approval; until then payouts are manual. */
-  payouts: "manual";
-  /** Why Razorpay is off even though keys are set (e.g. live keys in mock mode). */
-  problem: string | null;
-}
-
-export interface MoneyTotals {
+/* Cash ----------------------------------------------------------------------- */
+export interface CashTotals {
+  /** Bookings where cash was owed (the driver arrived). */
   bookings: number;
-  /** Parking fees drivers paid (before refunds). */
-  gross_paise: number;
-  /** Driver-side platform fee kept after refunds. */
-  platform_fee_paise: number;
-  /** Host-side commission on parking fees kept. */
-  commission_paise: number;
-  gst_paise: number;
-  refunds_paise: number;
-  host_net_paise: number;
-  paid_out_paise: number;
-  payout_due_paise: number;
+  received_paise: number;
+  /** Drivers have arrived; the host hasn't marked the cash yet. */
+  due_paise: number;
+  /** Hosts reported the cash as not received (each one opens a dispute). */
+  not_received_paise: number;
+  /** Booked but not arrived yet: cash to come. */
+  upcoming_paise: number;
 }
 
-export interface HostPayoutRow {
+export interface HostCashRow {
   host_id: string;
   host_name: string;
   bookings: number;
-  gross_paise: number;
-  commission_paise: number;
-  refunds_paise: number;
-  net_paise: number;
-  paid_paise: number;
+  received_paise: number;
   due_paise: number;
-  status: "due" | "paid_up" | "on_hold";
-  last_payout_at: string | null;
+  not_received_paise: number;
   suspended: boolean;
 }
 
-export interface PaymentRow {
+export interface CashRow {
   booking_id: string;
   reference: string;
   driver_name: string;
+  host_name: string;
   listing_title: string;
   amount_paise: number;
-  refunded_paise: number;
-  provider: "razorpay" | "mock";
-  payment_id: string | null;
-  status: string;
-  test_mode: boolean;
+  status: AdminCashStatus;
   at: string;
 }
 
 export interface MoneyOverview {
   period_days: number;
-  commission_bps: number;
-  totals: MoneyTotals;
-  hosts: HostPayoutRow[];
-  payments: PaymentRow[];
-  razorpay: PaymentsStatus;
+  totals: CashTotals;
+  hosts: HostCashRow[];
+  cash: CashRow[];
 }
 
 /* Users ---------------------------------------------------------------------- */
@@ -204,8 +169,8 @@ export interface LiveLine {
 export interface LiveView {
   server_now: string;
   lines: LiveLine[];
-  /** Bookings waiting for payment (a hold is blocking the time). */
-  holds: AdminBooking[];
+  /** Requests waiting for the host to answer. */
+  requests: AdminBooking[];
   parked: AdminBooking[];
   upcoming: AdminBooking[];
 }
@@ -216,8 +181,7 @@ export interface AdminOverview {
   open_disputes: number;
   suspended_users: number;
   users: number;
-  live: { holds: number; waiting: number; parked: number; upcoming: number };
-  money: MoneyTotals;
-  razorpay: PaymentsStatus;
+  live: { requests: number; waiting: number; parked: number; upcoming: number };
+  money: CashTotals;
   recent: AuditEntry[];
 }

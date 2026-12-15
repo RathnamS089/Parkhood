@@ -3,11 +3,11 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
-import { Bell, Bookmark, CalendarDays, Gift, Search, Timer, User } from "lucide-react";
+import { Bell, Bookmark, CalendarDays, Search, Timer, User } from "lucide-react";
 import { isMockMode } from "@shared/driver/config";
 import { useSession } from "@/driver/hooks/session";
 import { useCountdown } from "@/driver/hooks/use-countdown";
-import { bookingService, notificationService, rewardsService } from "@/driver/services";
+import { bookingService, notificationService } from "@/driver/services";
 import type { Booking } from "@shared/driver/types";
 import { cn } from "@/lib/utils";
 import { ModeSwitch } from "@/components/layout/mode-switch";
@@ -18,9 +18,8 @@ export const DRIVER_TABS = [
   { href: "/", label: "Find parking", short: "Explore", Icon: Search, match: (p: string) => p === "/" || ["/explore", "/parking", "/lots", "/checkout"].some((x) => p.startsWith(x)) },
   { href: "/bookings", label: "Bookings", short: "Bookings", Icon: CalendarDays, match: (p: string) => p.startsWith("/bookings") },
   { href: "/saved", label: "Saved", short: "Saved", Icon: Bookmark, match: (p: string) => p.startsWith("/saved") },
-  { href: "/rewards", label: "Rewards", short: "Rewards", Icon: Gift, match: (p: string) => p.startsWith("/rewards") },
   { href: "/profile", label: "Account", short: "Account", Icon: User, match: (p: string) => ["/profile", "/vehicles", "/settings", "/help", "/notifications"].some((x) => p.startsWith(x)) },
-].filter((t) => t.href !== "/rewards" || rewardsService.enabled);
+];
 
 /** Flow screens (details, booking, checkout, active parking) use a sticky action bar instead of the tab bar. */
 export const isFlowRoute = (p: string) => /^\/(parking\/|checkout|bookings\/[^/]+)/.test(p);

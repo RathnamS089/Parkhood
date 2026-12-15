@@ -2,7 +2,7 @@
  * waitlistService: the waiting queue for booked time. When a booking is
  * cancelled or becomes a no-show (not checked in 10 minutes after the start),
  * the first driver waiting for that time is offered it and has 5 minutes to
- * accept; accepting starts a normal 10-minute payment hold.
+ * accept; accepting books it straight away (paid in cash on arrival).
  */
 import { APP_MODE, RULES } from "@shared/driver/config";
 import type { Booking, WaitlistEntry } from "@shared/driver/types";
@@ -23,7 +23,7 @@ export interface WaitlistService {
   list(): Promise<WaitlistEntry[]>;
   join(input: JoinWaitlistInput): Promise<WaitlistEntry>;
   leave(id: string): Promise<void>;
-  /** Accept an offer: creates the booking as a payment hold. */
+  /** Accept an offer: books the time (confirmed; cash on arrival). */
   accept(id: string): Promise<Booking>;
 }
 

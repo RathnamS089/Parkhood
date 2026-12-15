@@ -2,7 +2,7 @@ import { z } from "zod";
 import { sortResults } from "@shared/driver/lib/search";
 import { driverReadContext, searchListings } from "@backend/lib/driver-parking-data";
 import { nearSchema } from "@backend/lib/driver-parking-query";
-import { fail, ok } from "@backend/lib/payments/route-helpers";
+import { fail, ok } from "@backend/lib/server-db";
 
 /** Closest published spaces to a point (no time window). */
 export async function GET(req: Request) {

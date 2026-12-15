@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useTheme } from "next-themes";
 import { AnimatePresence, motion } from "framer-motion";
-import { Bell, BellOff, Bookmark, Car, ChevronRight, CircleHelp, Gift, Home, LogOut, Mail, Monitor, Moon, RotateCcw, Settings, Sun, User, ShieldCheck } from "lucide-react";
+import { Bell, BellOff, Bookmark, Car, ChevronRight, CircleHelp, Home, LogOut, Mail, Monitor, Moon, RotateCcw, Settings, Sun, User, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -14,7 +14,7 @@ import { useSession } from "@/driver/hooks/session";
 import { useAsync } from "@/driver/hooks/use-async";
 import { fmtDateTime } from "@shared/driver/lib/time";
 import { indianPhone } from "@/driver/schemas";
-import { authService, errorMessage, notificationService, parkingService, resetMockStore, rewardsService } from "@/driver/services";
+import { authService, errorMessage, notificationService, parkingService, resetMockStore } from "@/driver/services";
 import type { NotificationPrefs } from "@shared/driver/types";
 import { cn } from "@/lib/utils";
 import { ParkingCard, ParkingCardSkeleton } from "../parking-card";
@@ -108,7 +108,6 @@ export function ProfileScreen() {
   const links = [
     { href: "/vehicles", label: "My vehicles", Icon: Car },
     { href: "/saved", label: "Saved parking", Icon: Bookmark },
-    ...(rewardsService.enabled ? [{ href: "/rewards", label: "Rewards and ParkFee cash", Icon: Gift }] : []),
     { href: "/notifications", label: "Notifications", Icon: Bell },
     { href: "/settings", label: "Settings", Icon: Settings },
     { href: "/help", label: "Help and support", Icon: CircleHelp },
@@ -246,9 +245,9 @@ function ChangePasswordSheet({ open, onOpenChange }: { open: boolean; onOpenChan
 const FAQ = [
   ["How do I find the exact address?", "It appears in your booking once it's confirmed, with an entrance photo and access steps. Before that we only show the neighbourhood, to protect owners' privacy."],
   ["When can I check in?", "From 30 minutes before your arrival time. Depending on the space you show a 6-digit code, a QR code, or check yourself in."],
-  ["What if I need more time?", "Open your active parking and tap Extend. We check the space is free first, then you pay only for the extra time."],
-  ["What if I stay longer than booked?", "There's a 10-minute grace period. After that, overstay is charged per 30 minutes at 1.5× the hourly rate."],
-  ["How do cancellations work?", "Each space shows its policy (flexible, moderate or strict) before you pay. Refunds go back to your original payment method."],
+  ["What if I need more time?", "Open your active parking and tap Extend. We check the space is free first, then you pay the owner for the extra time in cash, with the rest."],
+  ["What if I stay longer than booked?", "There's a 10-minute grace period. After that, overstay is charged per 30 minutes at 1.5× the hourly rate, paid to the owner in cash."],
+  ["How do cancellations work?", "You pay nothing upfront, so cancelling costs nothing. Each space shows how much notice the owner asks for (flexible, moderate or strict)."],
   ["Is my car insured while parked?", "Parking is at your own risk, as in any private parking. Report any problem from the booking and we'll help."],
 ];
 

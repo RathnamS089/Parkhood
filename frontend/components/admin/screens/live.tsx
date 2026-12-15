@@ -37,7 +37,7 @@ export function AdminLiveScreen() {
           </section>
 
           <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
-            <BookingList title="On hold, paying now" empty={d.lines.some((l) => l.holding > 0) ? "The holds right now are on the booking lines above." : "No one is paying right now."} rows={d.holds} now={now} kind="hold" />
+            <BookingList title="Requests waiting for a host" empty="No requests waiting right now." rows={d.requests} now={now} kind="request" />
             <BookingList title="Parked now" empty="No one is parked right now." rows={d.parked} now={now} kind="parked" />
             <BookingList title="Arriving in the next 24 hours" empty="No arrivals in the next 24 hours." rows={d.upcoming} now={now} kind="upcoming" />
           </div>
@@ -87,22 +87,23 @@ function LineCard({ l, now }: { l: LiveLine; now: number }) {
   );
 }
 
-function BookingList({ title, empty, rows, now, kind }: { title: string; empty: string; rows: AdminBooking[]; now: number; kind: "hold" | "parked" | "upcoming" }) {
+function BookingList({ title, empty, rows, now, kind }: { title: string; empty: string; rows: AdminBooking[]; now: number; kind: "request" | "parked" | "upcoming" }) {
   return (
     <section aria-label={title}>
       <h2 className="mb-3 text-[17px] font-semibold">{title} <span className="text-muted-foreground tabular-nums">{rows.length}</span></h2>
       <Card className="divide-y divide-border">
         {rows.length === 0 ? <p className="px-4 py-6 text-center text-sm text-muted-foreground">{empty}</p> : rows.slice(0, 12).map((b) => {
-          const until = kind === "hold" ? b.hold_expires_at : kind === "parked" ? b.ends_at : b.starts_at;
+          const until = kind === "request" ? b.hold_expires_at : kind === "parked" ? b.ends_at : b.starts_at;
           const cd = until ? countdown(until, now) : null;
           return (
             <div key={b.id} className="px-4 py-3 text-sm">
               <div className="flex items-center justify-between gap-2"><span className="truncate font-medium">{b.listing_title}</span><StatusBadge status={b.status} /></div>
               <div className="mt-0.5 flex items-center justify-between gap-2 text-muted-foreground">
                 <span className="truncate">{b.reference} · {b.driver_name} · {fmtDateTime(b.starts_at)}–{fmtTime(b.ends_at)}</span>
-                {cd && <span className="shrink-0 tabular-nums">{kind === "hold" ? `${cd.m}:${String(cd.s).padStart(2, "0")} to pay` : kind === "parked" ? (cd.overdue ? "overstaying" : `${cd.h}h ${cd.m}m left`) : `in ${cd.h}h ${cd.m}m`}</span>}
+                {cd && <span className="shrink-0 tabular-nums">{kind === "request" ? `${cd.m}:${String(cd.s).padStart(2, "0")} to answer` : kind === "parked" ? (cd.overdue ? "overstaying" : `${cd.h}h ${cd.m}m left`) : `in ${cd.h}h ${cd.m}m`}</span>}
               </div>
-              {kind === "hold" && <div className="mt-0.5 text-xs text-muted-foreground">{inr(b.total_paise)} waiting for payment</div>}
+              {kind === "request" ? <div className="mt-0.5 text-xs text-muted-foreground">{inr(b.cash.amount_paise)} in cash on arrival if accepted</div>
+                : kind === "parked" && b.cash.status !== "none" && <div className="mt-0.5 text-xs text-muted-foreground">{inr(b.cash.amount_paise)} cash · {b.cash.status === "received" ? "received" : b.cash.status === "not_received" ? "host says not received" : "not marked yet"}</div>}
             </div>
           );
         })}

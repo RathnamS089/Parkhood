@@ -1,6 +1,6 @@
 import { adminApi } from "@backend/lib/admin/auth";
 import { adminError, disputes } from "@backend/lib/admin/server";
-import { ok } from "@backend/lib/payments/route-helpers";
+import { ok } from "@backend/lib/server-db";
 
 /** Open disputes (?tab=open, default) or closed ones (?tab=closed), oldest first. Admins only. */
 export async function GET(req: Request) {

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { setLinkedListings } from "@shared/mock/linked";
 import type { Review } from "@shared/driver/types";
 import { toMockListing } from "@shared/lib/owner-link/convert";
-import { applyOwnerAction, canApply, OWNER_VEHICLE, ownerPaymentStatus, ownerPayout } from "@shared/lib/owner-link/transitions";
+import { applyOwnerAction, canApply, OWNER_VEHICLE } from "@shared/lib/owner-link/transitions";
 import type {
   DriverBookingPush, DriverNote, DriverPush, DriverView, OwnerAction, OwnerBookingView, OwnerEvent, OwnerListing,
   OwnerNoteView, OwnerProfile, OwnerPublish, OwnerReservation, OwnerView,
@@ -39,7 +39,7 @@ export class LinkError extends Error {
   }
 }
 
-const BLOCKING = new Set(["pending_approval", "payment_pending", "confirmed", "active"]);
+const BLOCKING = new Set(["pending_approval", "confirmed", "active"]);
 const FILE = process.env.OWNER_LINK_FILE || join(tmpdir(), "parkfee-owner-link.json");
 const g = globalThis as unknown as { __parkfeeOwnerLink?: LinkState; __parkfeeOwnerLinkSave?: ReturnType<typeof setTimeout> | null };
 
@@ -105,16 +105,15 @@ function withEvents(s: LinkState, b: StoredBooking): StoredBooking {
   return out;
 }
 
-/** A paid request the owner didn't answer in time (the driver app expires and refunds it on its next sweep). */
+/** A request the owner didn't answer in time (the driver app expires it on its next sweep). */
 const lapsed = (b: Pick<StoredBooking, "status" | "hold_expires_at" | "starts_at">, now: number) =>
   b.status === "pending_approval" && Math.min(b.hold_expires_at ? Date.parse(b.hold_expires_at) : Infinity, Date.parse(b.starts_at)) <= now;
 
-/** What the booking is now: owner actions on top, and a lapsed request shown as expired and refunded. */
+/** What the booking is now: owner actions on top, and a lapsed request shown as expired. */
 function effective(s: LinkState, b: StoredBooking, now = Date.now()): StoredBooking {
   const out = withEvents(s, b);
   if (!lapsed(out, now)) return out;
-  const paid = out.payment_status === "captured";
-  return { ...out, status: "expired", hold_expires_at: null, ...(paid ? { payment_status: "refunded" as const, refund_paise: out.total_paise } : {}) };
+  return { ...out, status: "expired", hold_expires_at: null, cash_status: "none" };
 }
 
 function busyFor(s: LinkState, listingId: string, exceptBookingId?: string) {
@@ -174,10 +173,11 @@ function toOwnerBooking(s: LinkState, stored: StoredBooking): OwnerBookingView {
     id: b.id, listingId: b.listing_id, reference: b.reference,
     customer: { name: b.driver_name, initials: initials(b.driver_name) },
     vehicle: { type: OWNER_VEHICLE[b.vehicle.type] ?? "Sedan", model: [b.vehicle.make, b.vehicle.model].filter(Boolean).join(" ") || "Vehicle", plate_masked: b.vehicle.plate_masked },
-    startsAt: b.starts_at, endsAt: b.ends_at, status: b.status, paymentStatus: ownerPaymentStatus(b.payment_status),
-    expectedPaise: ownerPayout(b.parking_fee_paise), bay: b.bay,
+    startsAt: b.starts_at, endsAt: b.ends_at, status: b.status,
+    expectedPaise: b.cash_paise,
+    cash: { amountPaise: b.cash_paise, status: b.cash_status, receivedAt: b.cash_received_at, reportedAt: b.cash_reported_at },
+    bay: b.bay,
     answerBy: b.status === "pending_approval" ? (b.hold_expires_at ?? b.starts_at) : null,
-    refundPaise: b.refund_paise,
     ...(cancellation ? { cancellation } : {}),
     linked: true, parkingFeePaise: b.parking_fee_paise, checkedInAt: b.checked_in_at, checkedOutAt: b.checked_out_at, createdAt: b.created_at,
     review: b.review ? { parkingRating: b.review.parking_rating, ownerRating: b.review.owner_rating, comment: b.review.comment, at: b.review.created_at } : null,
@@ -243,7 +243,7 @@ export function ownerAction(
   const listing = stored ? s.listings[stored.listing_id] : undefined;
   if (!stored || !listing || listing.ownerId !== input.owner_id) throw new LinkError(404, "This booking could not be found.");
   const answering = input.action === "approve" || input.action === "reject";
-  if (answering && lapsed(withEvents(s, stored), now)) throw new LinkError(409, "This request ran out before you answered, so the driver got a full refund.");
+  if (answering && lapsed(withEvents(s, stored), now)) throw new LinkError(409, "This request ran out before you answered, so the time is free again.");
   const b = effective(s, stored, now);
   if (!canApply(b, input.action)) throw new LinkError(409, "This action is unavailable for the current booking status.");
   if (input.action === "check_in") {

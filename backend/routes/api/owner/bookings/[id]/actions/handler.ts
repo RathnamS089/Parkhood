@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { checkInCredentialMatches } from "@backend/lib/bookings/access-codes";
 import { serverEnv } from "@backend/lib/env.server";
-import { answerRequest, cancelBooking, checkInBooking, departBooking, ownerBookings } from "@backend/lib/owner/flow";
+import { answerRequest, cancelBooking, checkInBooking, departBooking, markCash, ownerBookings } from "@backend/lib/owner/flow";
 import { ownerContext, ownerError, ownerFail, ownerOk } from "@backend/lib/owner/http";
 import { limitReached, rateLimit } from "@backend/lib/rate-limit";
 
@@ -11,7 +11,7 @@ const credential = z.discriminatedUnion("method", [
 ]);
 
 const schema = z.object({
-  action: z.enum(["approve", "reject", "check_in", "depart", "approve_extension", "reject_extension", "cancel"]),
+  action: z.enum(["approve", "reject", "check_in", "depart", "approve_extension", "reject_extension", "cancel", "cash_received", "cash_not_received"]),
   reason: z.string().max(500).optional(),
   details: z.string().max(1000).optional(),
   credential: credential.optional(),
@@ -23,13 +23,16 @@ const WRONG_CODES = 5;
 /**
  * The owner acts on a booking on one of their spaces. Returns the booking as
  * the host workspace shows it.
- *   approve / reject   answer a paid request; reject refunds the driver in full
- *   check_in           the driver is here: needs the code or QR from their booking
- *   depart             the car has left (any overstay goes on the driver's bill)
- *   cancel             cancel a confirmed booking (or decline a request): full
- *                      refund for the driver, no earning for the owner
- * Extensions don't wait for the owner in shared mode: a driver extends by
- * paying, if the space is free.
+ *   approve / reject   answer a request (nothing was paid either way)
+ *   check_in           the driver is here: needs the code or QR from their booking;
+ *                      the owner then collects the cash
+ *   cash_received      the owner has the driver's cash (the driver sees it)
+ *   cash_not_received  the driver didn't pay: a dispute for ParkFee support
+ *   depart             the car has left (any overstay is added to the cash)
+ *   cancel             cancel a confirmed booking (or decline a request)
+ * Drivers pay the owner in cash on arrival (docs/cash-payments.md).
+ * Extensions don't wait for the owner in shared mode: a driver extends when
+ * the space is free and pays the extra in cash.
  */
 export async function POST(req: Request, rc: RouteContext<"/api/owner/bookings/[id]/actions">) {
   const { id } = await rc.params;
@@ -67,8 +70,11 @@ export async function POST(req: Request, rc: RouteContext<"/api/owner/bookings/[
       case "cancel":
         if (!reason?.trim()) return ownerFail(req, 422, "Choose a cancellation reason.", "validation");
         return ownerOk(req, await cancelBooking(ctx, { hostId: ctx.hostId, bookingId: id, reason: why ?? reason }));
+      case "cash_received":
+      case "cash_not_received":
+        return ownerOk(req, await markCash(ctx.db, { hostId: ctx.hostId, bookingId: id, received: action === "cash_received", note: why }));
       default:
-        return ownerFail(req, 409, "There's no extension waiting for your answer. Drivers extend by paying, if your space is free.", "no_extension");
+        return ownerFail(req, 409, "There's no extension waiting for your answer. Drivers extend when your space is free and pay the extra in cash.", "no_extension");
     }
   } catch (e) {
     return ownerError(req, e, action);

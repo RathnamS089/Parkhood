@@ -7,7 +7,8 @@
  * - Pushes this browser's bookings on those spaces (plate masked) so the
  *   owner sees them, with reviews, messages and issue reports.
  * - Applies what the owner did (accept, decline, check in, mark departed,
- *   cancel) to the booking here, with the same rule the link uses.
+ *   cancel, cash received or not received) to the booking here, with the
+ *   same rule the link uses.
  *
  * Screens refresh themselves when something changes: useAsync listens for
  * LINK_EVENT. In shared mode none of this runs; both apps use Supabase.
@@ -16,13 +17,10 @@ import { isMockMode } from "@shared/driver/config";
 import type { DriverBookingPush, DriverView, OwnerEvent } from "@shared/lib/owner-link/types";
 import { applyOwnerAction } from "@shared/lib/owner-link/transitions";
 import { maskPlate } from "@shared/lib/plates";
-import { holdExpiry } from "./mock/bookings";
+import { cashOf, syncCashDispute } from "./mock/bookings";
 import { MOCK_LISTINGS } from "@shared/mock/fixtures";
 import { linkedListing, setLinkedListings } from "@shared/mock/linked";
-import { settleFullRefund } from "./mock/requests";
-import { unlockCashback } from "./mock/rewards";
 import { load, mutate, notify, setSaveHook, type MockBooking, type MockState } from "./mock/store";
-import { flushDemoRefunds } from "./payment";
 
 /** Fired on window when the link brought changes; data screens reload quietly. */
 export const LINK_EVENT = "parkfee:owner-link";
@@ -48,8 +46,9 @@ function toPush(s: MockState, b: MockBooking, driverName: string): DriverBooking
   return {
     id: b.id, reference: b.reference, listing_id: b.listing_id, driver_name: driverName,
     vehicle: { type: b.vehicle.type, make: b.vehicle.make, model: b.vehicle.model, plate_masked: b.vehicle.registration_number ? maskPlate(b.vehicle.registration_number) : null },
-    starts_at: b.starts_at, ends_at: b.ends_at, status: b.status, payment_status: b.payment_status, hold_expires_at: b.hold_expires_at ?? null,
-    parking_fee_paise: b.parking_fee_paise, total_paise: b.total_paise, refund_paise: b.refund_paise,
+    starts_at: b.starts_at, ends_at: b.ends_at, status: b.status, hold_expires_at: b.hold_expires_at ?? null,
+    parking_fee_paise: b.parking_fee_paise, total_paise: b.total_paise,
+    ...(({ amount_paise, status, received_at, reported_at }) => ({ cash_paise: amount_paise, cash_status: status, cash_received_at: received_at, cash_reported_at: reported_at }))(cashOf(b)),
     checked_in_at: b.checked_in_at, checked_out_at: b.checked_out_at, otp: b.otp, qr_payload: b.qr_payload, created_at: b.created_at,
     review: r ? { parking_rating: r.parking_rating, owner_rating: r.owner_rating, comment: r.comment, created_at: r.created_at } : null,
     link_epoch: b.link_epoch ?? null, link_seq: b.link_seq ?? 0,
@@ -63,50 +62,41 @@ function who(s: MockState) {
 }
 
 const rupees = (paise: number) => `₹${(paise / 100).toFixed(paise % 100 ? 2 : 0)}`;
-const refundHow = (b: MockBooking) => (b.payment?.provider === "razorpay" ? "Razorpay test refund, no real money" : "mock, no money moved");
 
-/** The driver-side effects of an owner action, after the shared rule changed the status. */
-function afterOwnerAction(s: MockState, b: MockBooking, e: OwnerEvent, now: number) {
+/** The driver-side effects of an owner action, after the shared rule changed the booking. */
+function afterOwnerAction(s: MockState, b: MockBooking, e: OwnerEvent) {
   const owner = linkedListing(b.listing_id)?.owner.first_name ?? "The owner";
   const title = linkedListing(b.listing_id)?.title ?? "your space";
+  const cash = rupees(cashOf(b).amount_paise);
   switch (e.action) {
     case "approve":
-      if (b.status === "confirmed") {
-        // Pay first: the request was paid, so it's booked now.
-        notify(s, b.driver_id, { kind: "booking", title: `${owner} accepted. You're booked`, body: `Your parking at ${title} is confirmed. Show your code at the entrance.`, href: `/bookings/${b.id}` });
-      } else {
-        // A request from before pay-first: pay now to confirm.
-        b.hold_expires_at = holdExpiry(now);
-        notify(s, b.driver_id, { kind: "booking", title: "Request accepted", body: `${owner} accepted. Pay within 10 minutes to confirm your parking at ${title}.`, href: `/checkout?booking=${b.id}` });
-      }
+      notify(s, b.driver_id, { kind: "booking", title: `${owner} accepted. You're booked`, body: `Your parking at ${title} is confirmed. Pay ${owner} ${cash} in cash when you arrive.`, href: `/bookings/${b.id}` });
       break;
-    case "reject": {
+    case "reject":
       b.cancelled_by = "owner";
-      const back = b.refund_paise ? settleFullRefund(s, b, now) : 0;
-      const cash = b.cashback_returned_paise ? ` ${rupees(b.cashback_returned_paise)} went back to your ParkFee cash.` : "";
-      notify(s, b.driver_id, {
-        kind: "booking", title: `${owner} declined your request`,
-        body: b.refund_paise ? `${owner} can't host you at that time. Full refund of ${rupees(back)} (${refundHow(b)}).${cash}` : `${owner} can't host you at that time. Nothing was charged.`,
-        href: `/bookings/${b.id}`,
-      });
+      notify(s, b.driver_id, { kind: "booking", title: `${owner} declined your request`, body: `${owner} can't host you at that time. You haven't paid anything.`, href: `/bookings/${b.id}` });
       break;
-    }
     case "check_in":
-      notify(s, b.driver_id, { kind: "booking", title: `${owner} checked you in`, body: `Parking at ${title} until your departure time.`, href: `/bookings/${b.id}/active` });
+      notify(s, b.driver_id, { kind: "cash", title: `${owner} checked you in`, body: `Parking at ${title} until your departure time. Pay ${owner} ${cash} in cash now.`, href: `/bookings/${b.id}/active` });
       break;
     case "depart":
-      unlockCashback(s, b.id, now);
       notify(s, b.driver_id, { kind: "booking", title: "Checked out", body: `${owner} marked you as left. Rate your stay?`, href: `/bookings/${b.id}/check-out` });
       break;
     case "cancel": {
       b.hold_expires_at = null;
       b.cancelled_by = "owner";
-      const back = settleFullRefund(s, b, now);
       const reason = e.reason?.split("\n")[0] ?? "not given";
-      const refund = b.refund_paise ? ` Full refund of ${rupees(back)} (${refundHow(b)}).` : "";
-      notify(s, b.driver_id, { kind: "booking", title: `${owner} cancelled your booking`, body: `Reason: ${reason}.${refund}`, href: `/bookings/${b.id}` });
+      notify(s, b.driver_id, { kind: "booking", title: `${owner} cancelled your booking`, body: `Reason: ${reason}. You haven't paid anything.`, href: `/bookings/${b.id}` });
       break;
     }
+    case "cash_received":
+      notify(s, b.driver_id, { kind: "cash", title: `${owner} received your cash`, body: `${cash} paid in cash for booking ${b.reference}. Thanks!`, href: `/bookings/${b.id}` });
+      syncCashDispute(s, b, owner, Date.parse(e.at) || Date.now());
+      break;
+    case "cash_not_received":
+      notify(s, b.driver_id, { kind: "cash", title: `${owner} says the cash wasn't received`, body: `${cash} for booking ${b.reference}. ParkFee will look into it. If you paid, tell ${owner} from your booking or report an issue.`, href: `/bookings/${b.id}` });
+      syncCashDispute(s, b, owner, Date.parse(e.at) || Date.now());
+      break;
   }
 }
 
@@ -115,7 +105,6 @@ function applyEvents(epoch: string, events: OwnerEvent[]) {
   if (!events.length) return false;
   return mutate((s) => {
     let moved = false;
-    const now = Date.now();
     for (const e of [...events].sort((a, b) => a.seq - b.seq)) {
       const b = s.bookings.find((x) => x.id === e.booking_id);
       if (!b) continue;
@@ -126,7 +115,7 @@ function applyEvents(epoch: string, events: OwnerEvent[]) {
       if (e.seq <= (b.link_seq ?? 0)) continue;
       b.link_seq = e.seq;
       moved = true;
-      if (applyOwnerAction(b, e.action, e.at)) afterOwnerAction(s, b, e, now);
+      if (applyOwnerAction(b, e.action, e.at)) afterOwnerAction(s, b, e);
     }
     return moved;
   });
@@ -160,8 +149,6 @@ async function run(): Promise<boolean> {
   if (applyEvents(view.epoch, view.events)) {
     again = true;
     changed = true;
-    // A decline or cancellation may have queued a Razorpay test refund.
-    void flushDemoRefunds();
   }
   if (changed) window.dispatchEvent(new Event(LINK_EVENT));
   return changed;

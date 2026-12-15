@@ -7,10 +7,11 @@ test.beforeEach(async ({ request }) => {
 
 /**
  * The wireframe's main path: home → search results → details → availability
- * → checkout (mock payment) → confirmation → check-in → active (extend)
- * → check-out with ratings → My bookings.
+ * → checkout (cash on arrival, nothing paid in the app) → confirmation
+ * → check-in → active (extend, owner marks the cash received) → check-out
+ * with ratings → My bookings.
  */
-test("search, filter, pick a time, pay (mock) and see the confirmation", async ({ page }, info) => {
+test("search, filter, pick a time, book with cash on arrival and see the confirmation", async ({ page }, info) => {
   const errors = watchErrors(page);
   await signInDemo(page);
 
@@ -65,33 +66,32 @@ test("search, filter, pick a time, pay (mock) and see the confirmation", async (
   await end.selectOption({ label: opts[Math.min(3, opts.length - 1)] });
   await page.getByRole("button", { name: "Continue" }).click();
 
-  // Checkout with the labelled mock provider
+  // Checkout: no fees and nothing to pay now; the price is paid in cash on arrival.
   await expect(page.getByRole("heading", { name: "Checkout" })).toBeVisible();
-  await expect(page.getByText("Platform fee", { exact: true })).toBeVisible();
+  await expect(page.getByText("Pay in cash on arrival", { exact: true })).toBeVisible();
+  await expect(page.getByText(/nothing to pay now/)).toBeVisible();
+  await expect(page.getByText("Platform fee", { exact: true })).toHaveCount(0);
   await expect(page.getByText(/terms accepted/)).toBeVisible();
   await expect(page.getByText(/Arrive by .* no-show/)).toBeVisible();
-  await expect(page.getByText(/^Taxes/)).toBeVisible();
-  await page.getByRole("button", { name: /Proceed to Payment|Pay and send request/ }).click();
-  if (await page.getByRole("heading", { name: "Mock payment" }).isVisible().catch(() => false) || (await page.getByText("Simulated payment provider").count())) {
-    await expect(page.getByText(/No real payment is taken/)).toBeVisible();
-    await page.getByRole("button", { name: "Simulate successful payment" }).click();
-    await expect(page).toHaveURL(/\/bookings\/[0-9a-f-]+/);
-    // A request-to-book space is paid first, then waits for the owner.
-    if (/[?&]confirmed=1/.test(page.url())) {
-      await expect(page.getByText("You're booked!")).toBeVisible();
-      await expect(page.getByText(/demo address/)).toBeVisible();
-      await expect(page.getByRole("link", { name: "Add to Google Calendar" })).toHaveAttribute("href", /calendar\.google\.com/);
-    } else {
-      await expect(page.getByText(/Waiting for .* to accept/)).toBeVisible();
-      await page.getByRole("button", { name: "Simulate owner accepting (mock)" }).click();
-      await expect(page.getByText(/accepted\. You're booked!/).first()).toBeVisible();
-    }
+  await page.getByRole("button", { name: /^(Confirm booking|Send request)$/ }).click();
+  await expect(page).toHaveURL(/\/bookings\/[0-9a-f-]+/);
+  // An instant space is booked at once; a request-to-book space waits for the owner.
+  if (/[?&]confirmed=1/.test(page.url())) {
+    await expect(page.getByText("You're booked!")).toBeVisible();
+    await expect(page.getByText(/Pay .* in cash when you arrive/).first()).toBeVisible();
+    await expect(page.getByText(/demo address/)).toBeVisible();
+    await expect(page.getByRole("link", { name: "Add to Google Calendar" })).toHaveAttribute("href", /calendar\.google\.com/);
+  } else {
+    await expect(page.getByText(/Waiting for .* to accept/)).toBeVisible();
+    await page.getByRole("button", { name: "Simulate owner accepting (mock)" }).click();
+    await expect(page.getByText(/accepted\. You're booked!/).first()).toBeVisible();
   }
+  await expect(page.getByTestId("cash-card")).toContainText(/in cash/);
   await page.screenshot({ path: test.info().outputPath(`confirmation-${info.project.name}.png`) });
   expect(errors).toEqual([]);
 });
 
-test("check in, countdown, extend and check out an active booking", async ({ page }) => {
+test("check in, pay cash, countdown, extend and check out an active booking", async ({ page }) => {
   // The longest flow here: against `next dev` it runs close to the default 60 s.
   test.setTimeout(120_000);
   const errors = watchErrors(page);
@@ -108,13 +108,13 @@ test("check in, countdown, extend and check out an active booking", async ({ pag
   await free.nth(0).click();
   await free.nth(0).click();
   await page.getByRole("button", { name: "Continue" }).click();
-  await page.getByRole("button", { name: "Proceed to Payment" }).click();
-  await page.getByRole("button", { name: "Simulate successful payment" }).click();
+  await page.getByRole("button", { name: "Confirm booking" }).click();
   await expect(page).toHaveURL(/confirmed=1/);
 
-  // Check in (self check-in space)
+  // Check in (self check-in space): the cash to hand over is shown up front.
   await page.getByRole("button", { name: /^Check in$/i }).click();
   await expect(page.getByRole("heading", { name: "Check in" })).toBeVisible();
+  await expect(page.getByTestId("check-in-cash")).toContainText(/Pay .* ₹[\d,.]+ in cash/);
   await page.getByRole("button", { name: /Check in$/ }).click();
 
   // Active session with a live countdown that survives reload
@@ -126,25 +126,35 @@ test("check in, countdown, extend and check out an active booking", async ({ pag
   await expect(page.getByRole("timer")).toHaveText(/\d+:\d{2}:\d{2}/);
   expect(before).not.toBeNull();
 
-  // Extend: availability is checked before payment
+  // The owner is told to collect the cash; the driver sees what to pay now.
+  await expect(page.getByTestId("cash-card")).toContainText(/Pay .* in cash now/);
+
+  // Extend: availability is checked first, and the extra is paid in cash too.
   await page.getByRole("button", { name: "Extend" }).click();
   await page.getByRole("button", { name: "+30m" }).click();
   await expect(page.getByText(/Available\.|booked or closed/)).toBeVisible();
-  const pay = page.getByRole("button", { name: /Pay .* and extend/ });
-  if (await pay.isEnabled()) {
-    await pay.click();
-    await page.getByRole("button", { name: "Simulate successful payment" }).click();
-    await expect(page.getByText(/Extended until/)).toBeVisible();
+  const extend = page.getByRole("button", { name: /^Extend for .* more in cash$/ });
+  if (await extend.isVisible() && await extend.isEnabled()) {
+    await extend.click();
+    await expect(page.getByText(/Extended until/).first()).toBeVisible();
   } else {
     await page.keyboard.press("Escape");
   }
+
+  // The owner marks the cash received (simulated in mock mode) and the driver sees it.
+  await page.goto(page.url().replace(/\/active$/, ""));
+  await page.getByRole("button", { name: "Simulate owner: cash received (mock)" }).click();
+  await expect(page.getByText(/marked the cash as received/)).toBeVisible();
+  await page.goto(page.url().replace(/(\/bookings\/[0-9a-f-]+).*$/, "$1/active"));
+  await expect(page.getByTestId("cash-card")).toContainText(/paid in cash/);
 
   // Check out and review
   await page.getByRole("button", { name: "Check out" }).first().click();
   await page.getByRole("button", { name: "Check out" }).last().click();
   await expect(page).toHaveURL(/\/check-out$/);
   await expect(page.getByText("Parking complete")).toBeVisible();
-  await expect(page.getByText("Final amount")).toBeVisible();
+  await expect(page.getByText(/^Cash to /)).toBeVisible();
+  await expect(page.getByText(/paid in cash\.$/)).toBeVisible();
   await page.getByRole("radiogroup", { name: "Parking rating" }).getByRole("radio", { name: "5 stars" }).click();
   await page.getByRole("radiogroup", { name: "Owner rating" }).getByRole("radio", { name: "4 stars" }).click();
   await page.getByLabel("Review (optional)").fill("Easy to find, owner was helpful.");
@@ -179,10 +189,8 @@ test("join the waiting queue for booked time and take the slot when it's release
   await expect(page.getByRole("heading", { name: "Waiting queue" })).toBeVisible();
   await page.getByRole("button", { name: "Simulate no-show (mock)" }).click();
   await expect(page.getByText("Slot free for you")).toBeVisible();
-  await page.getByRole("button", { name: "Accept and pay" }).click();
-  await expect(page).toHaveURL(/\/checkout\?booking=/);
-  await page.getByRole("button", { name: "Proceed to Payment" }).click();
-  await page.getByRole("button", { name: "Simulate successful payment" }).click();
+  await page.getByRole("button", { name: "Accept and book" }).click();
+  await expect(page).toHaveURL(/\/bookings\/[0-9a-f-]+\?confirmed=1/);
   await expect(page.getByText("You're booked!")).toBeVisible();
   expect(errors).toEqual([]);
 });

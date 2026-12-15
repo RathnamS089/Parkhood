@@ -2,8 +2,7 @@ import "server-only";
 import { NextResponse } from "next/server";
 import { sameOrigin } from "@backend/lib/api";
 import { serverEnv } from "@backend/lib/env.server";
-import { paymentsConfig, razorpayFor } from "@backend/lib/payments/config";
-import { adminDb, errorResponse } from "@backend/lib/payments/route-helpers";
+import { adminDb, errorResponse } from "@backend/lib/server-db";
 import { rateLimit } from "@backend/lib/rate-limit";
 import { createAdminClient } from "@backend/lib/supabase/admin";
 import { bearerToken, userFromRequest, type RequestUser } from "@backend/lib/auth/request-user";
@@ -15,7 +14,7 @@ import { OwnerFlowError } from "./flow";
  * /host in this app. The caller is the signed-in session cookie, same origin
  * only (a Supabase access token as `Authorization: Bearer` also works, for
  * scripts and tests; browsers on other origins get no CORS, so they can't
- * use it). The user must be a host (a public.hosts row). Booking and money
+ * use it). The user must be a host (a public.hosts row). Booking and cash
  * work runs with the service role, scoped to that host; spaces, profile and
  * settings go through a client acting as the owner, so RLS and the listing
  * guards apply.
@@ -65,9 +64,8 @@ export async function ownerContext(req: Request, opts: { limit?: number } = {}) 
   if (!rateLimit(`${userId}:${new URL(req.url).pathname}`, opts.limit ?? 60).ok) return no(429, "Too many requests, slow down a little", "rate_limited");
   const { data: host } = await createAdminClient().from("hosts").select("user_id").eq("user_id", userId).maybeSingle();
   if (!host) return no(403, "This account isn't set up to host yet.", "forbidden");
-  const cfg = paymentsConfig();
   return {
-    ok: true as const, hostId: userId, db: adminDb(), rzp: cfg.flow === "backend" ? razorpayFor(cfg) : null,
+    ok: true as const, hostId: userId, db: adminDb(),
     /** The signed-in owner and a client acting as them (RLS applies): for their spaces and settings. */
     user: caller.who.user, supabase: caller.who.supabase,
   };

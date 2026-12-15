@@ -55,7 +55,7 @@ export function ListingBadge({ listing }: { listing: Listing }) {
 }
 export function BookingBadge({ status }: { status: Booking["status"] }) {
   const tone = status === "active" || status === "completed" ? "green" : status === "confirmed" ? "blue"
-    : ["pending_approval", "payment_pending", "disputed"].includes(status) ? "amber" : status === "cancelled" ? "red" : "neutral";
+    : ["pending_approval", "disputed"].includes(status) ? "amber" : status === "cancelled" ? "red" : "neutral";
   return <Badge tone={tone} dot>{bookingLabels[status]}</Badge>;
 }
 export function VerificationBadge({ value }: { value: Verification }) {
@@ -117,8 +117,8 @@ export function InlineMessage({ children, type = "info" }: { children: ReactNode
 }
 
 export function EarningsChart({ data, height = 225 }: { data: { label: string; amount: number }[]; height?: number }) {
-  if (!data.some(point => point.amount !== 0)) return <EmptyState title="No earnings in this period">Completed bookings with payment records will appear here.</EmptyState>;
-  return <div className="chart" role="img" aria-label={"Earnings by day. " + data.map(item => item.label + " " + money(item.amount)).join(", ")} style={{ height }}>
+  if (!data.some(point => point.amount !== 0)) return <EmptyState title="No cash collected in this period">Cash you mark received from drivers shows up here.</EmptyState>;
+  return <div className="chart" role="img" aria-label={"Cash collected by day. " + data.map(item => item.label + " " + money(item.amount)).join(", ")} style={{ height }}>
     <ResponsiveContainer width="100%" height="100%" minWidth={0}>
       <BarChart data={data} margin={{ left: -9, right: 4, top: 12, bottom: 0 }} barCategoryGap="24%">
         <CartesianGrid stroke="var(--border)" vertical={false} />

@@ -1,6 +1,6 @@
 import { adminApi } from "@backend/lib/admin/auth";
 import { adminError, listings } from "@backend/lib/admin/server";
-import { ok } from "@backend/lib/payments/route-helpers";
+import { ok } from "@backend/lib/server-db";
 
 /** Listings waiting for review (?tab=pending, default) or already reviewed (?tab=reviewed). Admins only. */
 export async function GET(req: Request) {

@@ -1,11 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowDownRight, ArrowRight, ArrowUpRight, CalendarDays, ChevronDown, CircleParking, KeyRound, MapPin, Plus } from "lucide-react";
+import { ArrowDownRight, ArrowRight, ArrowUpRight, Banknote, CalendarDays, CheckCircle2, ChevronDown, CircleParking, KeyRound, MapPin, Plus } from "lucide-react";
 import { useState } from "react";
 import {
-  atLocal, canAct, chartDays, checkInWindow, dateOffset, entriesBetween, displayPlate, formatDate, formatTime, localDate,
-  money, monthOffset, overlaps, totalNet, zone, type Booking, type Listing, type Workspace,
+  atLocal, canAct, chartDays, checkInWindow, collectNow, dateOffset, entriesBetween, displayPlate, formatDate, formatTime, localDate,
+  money, monthOffset, overlaps, totalCollected, zone, type Booking, type Listing, type Workspace,
 } from "@shared/owner/domain";
 import { bookingService, parkingService } from "@/host/services";
 import { Avatar, Button, ButtonLink, DateStamp, EarningsChart, EmptyState, ListingBadge, PageTitle, PhotoView, SectionTitle, Toggle, VehicleLine } from "./ui";
@@ -48,10 +48,10 @@ export function Dashboard({ data, run, busy }: { data: Workspace; run: Run; busy
   const day = localDate(now);
   const month = monthOffset(day, 0);
   const priorMonth = monthOffset(day, -1);
-  const lastMonth = totalNet(entriesBetween(entries, priorMonth, dateOffset(month, -1)));
-  const periodTotal = totalNet(entriesBetween(entries, month, day));
+  const lastMonth = totalCollected(entriesBetween(entries, priorMonth, dateOffset(month, -1)));
+  const periodTotal = totalCollected(entriesBetween(entries, month, day));
   const priorComparable = dateOffset(priorMonth, Math.min(Number(day.slice(8)) - 1, Number(dateOffset(month, -1).slice(8)) - 1));
-  const previousToDate = totalNet(entriesBetween(entries, priorMonth, priorComparable));
+  const previousToDate = totalCollected(entriesBetween(entries, priorMonth, priorComparable));
   const change = previousToDate > 0 ? Math.round((periodTotal - previousToDate) / previousToDate * 100) : null;
   const occupied = bookings.filter(item => item.status === "active");
   const today = bookings.filter(item => !["cancelled", "expired", "no_show"].includes(item.status) &&
@@ -62,10 +62,11 @@ export function Dashboard({ data, run, busy }: { data: Workspace; run: Run; busy
   const laterToday = today.filter(item => item.status === "confirmed" && Date.parse(item.startsAt) > now)
     .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
   const pending = bookings.filter(item => item.status === "pending_approval").sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+  const collect = bookings.filter(collectNow).sort((a, b) => (b.checkedInAt ?? b.startsAt).localeCompare(a.checkedInAt ?? a.startsAt));
   const bays = spaces.reduce((sum, item) => sum + item.capacity, 0);
   const chartFrom = range === "week" ? dateOffset(day, -6) : range === "prior" ? priorMonth : month;
   const chartTo = range === "prior" ? dateOffset(month, -1) : day;
-  const chartValue = range === "month" ? periodTotal : range === "prior" ? lastMonth : totalNet(entriesBetween(entries, chartFrom, chartTo));
+  const chartValue = range === "month" ? periodTotal : range === "prior" ? lastMonth : totalCollected(entriesBetween(entries, chartFrom, chartTo));
   const firstName = data.owner.name.trim().split(/\s+/)[0] || "there";
   const nextSpace = next && listings.find(item => item.id === next.listingId);
   const checkInOpen = next && canAct(next, "check_in", now);
@@ -91,6 +92,10 @@ export function Dashboard({ data, run, busy }: { data: Workspace; run: Run; busy
         <strong className="stat-value">{pending.length}</strong>
         <span className="stat-note">{pending.length ? (pending.length > 1 ? "First starts " : "Starts ") + relativeDay(pending[0].startsAt, day) : "Nothing waiting"}</span></Link>
     </div>
+    {collect.length > 0 && <section className="card approvals-card collect-card" id="collect" data-testid="collect-cash">
+      <SectionTitle title="Collect cash" subtitle="These drivers have arrived. Mark the cash received once you have it." />
+      {collect.map(booking => <CollectRow key={booking.id} booking={booking} space={listings.find(item => item.id === booking.listingId)?.title} run={run} busy={busy} />)}
+    </section>}
     {pending.length > 0 && <section className="card approvals-card" id="approvals">
       <SectionTitle title="Needs your approval" />
       {pending.map(booking => <ApprovalRow key={booking.id} booking={booking} today={day} space={listings.find(item => item.id === booking.listingId)?.title}
@@ -98,7 +103,7 @@ export function Dashboard({ data, run, busy }: { data: Workspace; run: Run; busy
     </section>}
     <div className="dashboard-grid">
       <section className="card revenue-card">
-        <SectionTitle title="Earnings">
+        <SectionTitle title="Cash collected">
           <select className="compact-select" aria-label="Earnings period" value={range} onChange={event => setRange(event.target.value)}>
             <option value="month">This month</option><option value="week">Last 7 days</option><option value="prior">Last month</option>
           </select>
@@ -108,7 +113,7 @@ export function Dashboard({ data, run, busy }: { data: Workspace; run: Run; busy
             {change >= 0 ? <ArrowUpRight size={14} /> : <ArrowDownRight size={14} />} {change > 0 ? "+" : ""}{change}% on last month to date</span>}
         </div>
         <EarningsChart data={chartDays(entries, chartFrom, chartTo)} height={205} />
-        <Link className="card-footer-link" href="/host/revenue">Earnings and payouts <ArrowRight size={16} /></Link>
+        <Link className="card-footer-link" href="/host/revenue">Earnings and cash <ArrowRight size={16} /></Link>
       </section>
       <section className="card next-card">
         <SectionTitle title="Next arrival" />
@@ -140,16 +145,32 @@ function ApprovalRow({ booking, today, space, declining, setDeclining, run, busy
   return <div className="approval-row">
     <Avatar initials={booking.customer.initials} src={booking.customer.avatar} />
     <div className="booking-person"><Link href={"/host/bookings/" + booking.id}><strong>{booking.customer.name}</strong></Link><span>{booking.vehicle.model} · {displayPlate(booking.vehicle.plate_masked)}</span></div>
-    <div className="booking-time"><strong>{dayLabel(booking.startsAt, today)} · {formatTime(booking.startsAt)} – {formatTime(booking.endsAt)}</strong><span>{space} · Bay {booking.bay}{booking.answerBy ? " · Paid · accept by " + formatTime(booking.answerBy) : ""}</span></div>
-    <strong className="booking-price">{money(booking.expectedPaise)}</strong>
+    <div className="booking-time"><strong>{dayLabel(booking.startsAt, today)} · {formatTime(booking.startsAt)} – {formatTime(booking.endsAt)}</strong><span>{space} · Bay {booking.bay}{booking.answerBy ? " · Accept by " + formatTime(booking.answerBy) : ""}</span></div>
+    <strong className="booking-price" title="Paid to you in cash on arrival">{money(booking.cash.amountPaise)}<small> cash</small></strong>
     <div className="approval-actions">{declining ? <>
         <span>Decline this request?</span>
         <Button variant="ghost" disabled={busy} onClick={() => setDeclining(false)}>Keep</Button>
-        <Button variant="danger" disabled={busy} onClick={() => void run(() => bookingService.action(booking.id, "reject"), booking.paymentStatus === "paid" ? "Request declined. The driver gets a full refund." : "Booking request declined.")}>Decline</Button>
+        <Button variant="danger" disabled={busy} onClick={() => void run(() => bookingService.action(booking.id, "reject"), "Request declined. The driver has been told.")}>Decline</Button>
       </> : <>
         <Button variant="secondary" disabled={busy} onClick={() => setDeclining(true)}>Decline</Button>
-        <Button disabled={busy} onClick={() => void run(() => bookingService.action(booking.id, "approve"), booking.paymentStatus === "paid" ? "Booking accepted. The driver has been told." : "Booking approved. Waiting for the driver to pay.")}>Accept</Button>
+        <Button disabled={busy} onClick={() => void run(() => bookingService.action(booking.id, "approve"), "Booking accepted. The driver pays you in cash on arrival.")}>Accept</Button>
       </>}</div>
+  </div>;
+}
+
+/** A driver who has checked in and owes cash: the arrival notification, on the dashboard. */
+function CollectRow({ booking, space, run, busy }: { booking: Booking; space?: string; run: Run; busy: boolean }) {
+  const name = booking.customer.name.split(" ")[0];
+  const amount = money(booking.cash.amountPaise);
+  return <div className="approval-row">
+    <Avatar initials={booking.customer.initials} src={booking.customer.avatar} />
+    <div className="booking-person"><Link href={"/host/bookings/" + booking.id}><strong>{booking.customer.name}</strong></Link><span>{booking.vehicle.model} · {displayPlate(booking.vehicle.plate_masked)}</span></div>
+    <div className="booking-time"><strong><Banknote size={15} /> Arrived{booking.checkedInAt ? " " + formatTime(booking.checkedInAt) : ""}: collect {amount} cash</strong><span>{space} · Bay {booking.bay}</span></div>
+    <strong className="booking-price">{amount}</strong>
+    <div className="approval-actions">
+      <ButtonLink href={"/host/bookings/" + booking.id} variant="secondary">Not received?</ButtonLink>
+      <Button disabled={busy} onClick={() => void run(() => bookingService.action(booking.id, "cash_received"), `Cash received: ${amount}. ${name} has been told.`)}><CheckCircle2 size={16} /> Cash received</Button>
+    </div>
   </div>;
 }
 

@@ -379,13 +379,13 @@ export class RushEngine {
     if (blocked) {
       r.counters.conflicts++;
       if (!t.bot || r.counters.conflicts % 5 === 1) {
-        this.log(r, "conflict", `${t.label} was stopped from double-booking ${fmtTime(blocked.slots[0] ?? start)}: ${blocked.kind === "held" ? "someone is paying for it" : blocked.kind === "booked" ? "already booked" : "closed"}`, now);
+        this.log(r, "conflict", `${t.label} was stopped from double-booking ${fmtTime(blocked.slots[0] ?? start)}: ${blocked.kind === "held" ? "someone is booking it" : blocked.kind === "booked" ? "already booked" : "closed"}`, now);
       }
       this.bump(r);
       const dayStart = fromIST(r.date).getTime();
       return {
         ok: false, code: "taken", blocker: blocked.kind,
-        message: blocked.kind === "held" ? "Someone is paying for part of that time right now. Pick another time, or wait: it frees up if they don't pay."
+        message: blocked.kind === "held" ? "Someone is booking part of that time right now. Pick another time, or wait: it frees up if they don't finish."
           : blocked.kind === "booked" ? "Someone just booked part of that time. Pick another time." : "The space is closed for part of that time.",
         slots: blocked.slots.map((s) => Math.round((s - dayStart) / this.slotMs)),
       };
@@ -427,7 +427,7 @@ export class RushEngine {
     const c = this.claims.get(holdId);
     if (!c || c.userId !== userId) return { ok: false, code: "not_found", message: "Hold not found." };
     const t = this.tickets.get(c.ticketId);
-    if (c.state === "expired") return { ok: false, code: "expired", message: "Your hold ran out before payment finished. You weren't charged." };
+    if (c.state === "expired") return { ok: false, code: "expired", message: "Your hold ran out before the booking went through. Pick the time again." };
     if (c.state === "released") return { ok: false, code: "released", message: "This hold was released. Pick the time again." };
     if (c.state === "held") {
       c.state = "booked";

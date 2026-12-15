@@ -24,7 +24,7 @@ import { maskPlate } from "@shared/lib/plates";
 
 /** "1 Details · 2 Time · 3 Pay" from the wireframe's flow. */
 export function BookingSteps({ step }: { step: 1 | 2 | 3 }) {
-  const steps = ["Details", "Time", "Pay"];
+  const steps = ["Details", "Time", "Confirm"];
   return (
     <ol className="flex items-center gap-2 text-[13px] font-medium" aria-label="Booking steps">
       {steps.map((s, i) => (
@@ -250,7 +250,7 @@ export function BookDetailsScreen({ id }: { id: string }) {
               </ul>
               <div className="space-y-2 border-t border-border p-5">
                 <Button size="lg" block onClick={next} loading={busy} disabled={!p}>Continue</Button>
-                <p className="text-center text-[13px] text-muted-foreground">{ready ? "Nothing is charged yet." : status}</p>
+                <p className="text-center text-[13px] text-muted-foreground">{ready ? "Nothing to pay now: you pay the owner in cash on arrival." : status}</p>
               </div>
             </div>
           </aside>

@@ -3,25 +3,24 @@ import { NextResponse } from "next/server";
 import { sameOrigin } from "@backend/lib/api";
 import { publicEnv, supabaseConfigured } from "@shared/lib/env";
 import { serverEnv } from "@backend/lib/env.server";
-import { toDriverBooking } from "@backend/lib/payments/booking-dto";
-import type { PaymentsDb } from "@backend/lib/payments/flow";
-import { adminDb, errorResponse } from "@backend/lib/payments/route-helpers";
+import { toDriverBooking } from "@backend/lib/bookings/booking-dto";
+import { adminDb, errorResponse, type ServerDb } from "@backend/lib/server-db";
 import { rateLimit } from "@backend/lib/rate-limit";
 import { createClient } from "@backend/lib/supabase/server";
 import { BookingFlowError, type BookingDeps } from "./flow";
 
 /**
  * Shared bits for the /api/driver/bookings routes. Signed-in routes use
- * backendContext() from the payments routes (same origin, signed-in driver,
+ * backendContext() from server-db (same origin, signed-in driver,
  * service role); errors use the contract envelope with `details` so the app
  * can read `details.code` / `details.ticket` / `details.blocker`.
  */
 
-export function bookingDeps(ctx: { db: PaymentsDb; cfg: { keyId: string | null } }): BookingDeps {
+export function bookingDeps(ctx: { db: ServerDb }): BookingDeps {
   return {
     db: ctx.db,
     toBooking: (row) => toDriverBooking(row, {
-      supabaseUrl: publicEnv.NEXT_PUBLIC_SUPABASE_URL ?? "", razorpayKeyId: ctx.cfg.keyId, accessSecret: serverEnv.ACCESS_TOKEN_SECRET,
+      supabaseUrl: publicEnv.NEXT_PUBLIC_SUPABASE_URL ?? "", accessSecret: serverEnv.ACCESS_TOKEN_SECRET,
     }),
   };
 }

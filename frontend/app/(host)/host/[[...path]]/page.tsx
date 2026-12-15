@@ -7,8 +7,8 @@ import { notFound } from "next/navigation";
  * and names the tab.
  */
 const TITLES: Record<string, string> = {
-  schedule: "Schedule", parking: "My parking", bookings: "Booking", revenue: "Earnings", transactions: "Transactions",
-  payouts: "Payouts", notifications: "Notifications", profile: "Host profile", onboarding: "Host onboarding", settings: "Settings",
+  schedule: "Schedule", parking: "My parking", bookings: "Booking", revenue: "Earnings", transactions: "Cash",
+  notifications: "Notifications", profile: "Host profile", onboarding: "Host onboarding", settings: "Settings",
 };
 const ID = /^[\w-]{1,64}$/;
 

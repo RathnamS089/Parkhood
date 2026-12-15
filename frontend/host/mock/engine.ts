@@ -2,12 +2,12 @@
  * Mock mode: what the backend does to a host workspace, done in the browser.
  * Pure functions over a Workspace (the adapter in ../services.ts loads and
  * saves it), so they are unit tested directly. The shared backend applies the
- * same rules in SQL (owner_booking_check_in, booking_cancel_by_host, the
- * payout functions); see docs/owner-workspace.md.
+ * same rules in SQL (owner_booking_check_in, booking_cancel_by_host,
+ * owner_booking_cash); see docs/owner-workspace.md and docs/cash-payments.md.
  */
 import {
-  canAct, cancellationReasons, displayPlate, formatTime, money, overlaps, refreshLedger, reserved, totalNet,
-  type BookingAction, type Payout, type Workspace,
+  canAct, cancellationReasons, displayPlate, formatTime, money, overlaps, refreshLedger, reserved,
+  type BookingAction, type Workspace,
 } from "@shared/owner/domain";
 import { readCheckInQr, type CheckInCredential } from "@shared/owner/check-in";
 import { demoOtp } from "./demo";
@@ -27,21 +27,20 @@ export function getBooking(state: Workspace, id: string) {
   return booking;
 }
 
-const lapsedMessage = "This request ran out before you answered, so the driver got a full refund.";
+const lapsedMessage = "This request ran out before you answered, so the time is free again.";
 
 /**
  * The host's own demo requests that weren't answered by their answer-by time
- * expire and are refunded in full (drivers' requests through the owner link
- * expire on the driver side).
+ * expire (drivers' requests through the owner link expire on the driver side).
  */
 export function expireMockRequests(state: Workspace, now = Date.now()) {
   let changed = false;
   for (const booking of state.bookings) {
     if (booking.linked || booking.status !== "pending_approval" || !booking.answerBy || Date.parse(booking.answerBy) > now) continue;
     booking.status = "expired";
-    if (booking.paymentStatus === "paid") booking.paymentStatus = "refunded";
+    booking.cash = { ...booking.cash, status: "none" };
     state.notifications.unshift({ id: crypto.randomUUID(), kind: "cancellation", title: "Request " + booking.reference + " expired",
-      description: `It wasn't answered by ${formatTime(booking.answerBy)}, so ${booking.customer.name} was refunded in full (demo, no money moves).`, at: new Date(now).toISOString(), read: false, href: "/host/bookings/" + booking.id });
+      description: `It wasn't answered by ${formatTime(booking.answerBy)}, so the time is free again.`, at: new Date(now).toISOString(), read: false, href: "/host/bookings/" + booking.id });
     changed = true;
   }
   return changed;
@@ -54,14 +53,11 @@ export function transitionMockBooking(state: Workspace, id: string, action: Book
     if (booking.status === "expired" && booking.answerBy) throw new Error(lapsedMessage);
   }
   if (!canAct(booking, action, now)) throw new Error("This action is unavailable for the current booking status.");
-  if (action === "approve") {
-    // Pay first: a paid request is booked. One from before pay-first waits for payment, as it used to.
-    booking.status = booking.paymentStatus === "paid" ? "confirmed" : "payment_pending";
-  }
+  if (action === "approve") booking.status = "confirmed";
   if (action === "reject") {
     booking.status = "cancelled";
     booking.cancellation = { reason: "Owner declined the booking request", details: "" };
-    if (booking.paymentStatus === "paid") booking.paymentStatus = "refunded";
+    booking.cash = { ...booking.cash, status: "none" };
   }
   if (action === "check_in") {
     const credential = input.credential;
@@ -70,8 +66,9 @@ export function transitionMockBooking(state: Workspace, id: string, action: Book
       : credential?.otp === demoOtp;
     if (!verified) throw new Error("That demo code does not match this booking. Check the code and try again.");
     booking.status = "active";
-    state.notifications.unshift({ id: crypto.randomUUID(), kind: "arrival", title: booking.customer.name + " has arrived",
-      description: booking.vehicle.model + " · " + displayPlate(booking.vehicle.plate_masked), at: new Date().toISOString(), read: false, href: "/host/bookings/" + id });
+    booking.checkedInAt = new Date(now).toISOString();
+    state.notifications.unshift({ id: crypto.randomUUID(), kind: "arrival", title: `${booking.customer.name} arrived: collect ${money(booking.cash.amountPaise)} cash`,
+      description: booking.vehicle.model + " · " + displayPlate(booking.vehicle.plate_masked) + " · Bay " + booking.bay + ". Mark it received once you have it.", at: new Date(now).toISOString(), read: false, href: "/host/bookings/" + id });
   }
   if (action === "depart") {
     booking.status = "completed";
@@ -84,7 +81,11 @@ export function transitionMockBooking(state: Workspace, id: string, action: Book
     const conflict = state.bookings.some(other => other.id !== id && other.listingId === listing.id && other.bay === booking.bay && reserved(other) && overlaps(booking.endsAt, end, other.startsAt, other.endsAt));
     const blocked = listing.availability.blocks.some(block => overlaps(booking.endsAt, end, block.startsAt, block.endsAt));
     if (conflict || blocked) throw new Error("The requested extension overlaps another reservation or a blocked period.");
+    // The extra time is paid in cash too, at the owner's rate.
+    const extra = Math.round((listing.hourlyPaise * (Date.parse(end) - Date.parse(booking.endsAt))) / 3_600_000);
     booking.endsAt = end;
+    booking.cash = { ...booking.cash, amountPaise: booking.cash.amountPaise + extra };
+    booking.expectedPaise = booking.cash.amountPaise;
     delete booking.extension;
   }
   if (action === "reject_extension") delete booking.extension;
@@ -92,45 +93,21 @@ export function transitionMockBooking(state: Workspace, id: string, action: Book
     if (!cancellationReasons.some(reason => reason === input.reason)) throw new Error("Choose a cancellation reason.");
     booking.status = "cancelled";
     booking.cancellation = { reason: input.reason!, details: input.details?.trim() ?? "" };
-    if (booking.paymentStatus === "paid") booking.paymentStatus = "refund_pending";
+    booking.cash = { ...booking.cash, status: "none" };
     state.notifications.unshift({ id: crypto.randomUUID(), kind: "cancellation", title: "Booking " + booking.reference + " cancelled",
       description: booking.customer.name + " · " + booking.cancellation.reason, at: new Date().toISOString(), read: false, href: "/host/bookings/" + id });
   }
-  // The ledger follows: an entry once confirmed, reversed by a full refund.
-  refreshLedger(state, now);
+  if (action === "cash_received") {
+    booking.cash = { ...booking.cash, status: "received", receivedAt: new Date(now).toISOString() };
+    state.notifications.unshift({ id: crypto.randomUUID(), kind: "cash", title: `Cash received: ${money(booking.cash.amountPaise)}`,
+      description: `${booking.customer.name} paid in cash for ${booking.reference}.`, at: new Date(now).toISOString(), read: false, href: "/host/bookings/" + id });
+  }
+  if (action === "cash_not_received") {
+    booking.cash = { ...booking.cash, status: "not_received", reportedAt: new Date(now).toISOString() };
+    state.notifications.unshift({ id: crypto.randomUUID(), kind: "cash", title: "Reported: cash not received",
+      description: `${booking.reference} · ${money(booking.cash.amountPaise)}. ParkFee will contact ${booking.customer.name} and you. Mark it received if they pay later.`, at: new Date(now).toISOString(), read: false, href: "/host/bookings/" + id });
+  }
+  // The cash ledger follows the bookings.
+  refreshLedger(state);
   return booking;
-}
-
-/**
- * A payout request (demo): everything ready to pay out goes into one payout
- * record. Like the shared backend, it's a record for ParkFee to pay by bank
- * transfer; automatic payouts need Razorpay Route and the owner's KYC.
- */
-export function requestMockPayout(state: Workspace, now = Date.now()): Payout {
-  refreshLedger(state, now);
-  if (!state.payout.account) throw new Error("Add a payout account first.");
-  if (state.payout.history.some(item => item.status === "processing")) throw new Error("Your last payout request is still being paid. You can ask again once it's done.");
-  const ready = state.entries.filter(entry => entry.status === "available");
-  if (!ready.length) throw new Error("Nothing is ready to pay out yet. Earnings are ready a day after each booking ends.");
-  const payout: Payout = { id: crypto.randomUUID(), amountPaise: totalNet(ready), at: new Date(now).toISOString(), status: "processing", reference: null, bookings: ready.length };
-  for (const entry of ready) { entry.status = "in_payout"; entry.payoutId = payout.id; }
-  state.payout.history.unshift(payout);
-  state.notifications.unshift({ id: crypto.randomUUID(), kind: "payout", title: "Payout requested",
-    description: `${money(payout.amountPaise)} for ${ready.length} booking${ready.length === 1 ? "" : "s"}. ParkFee pays it to your account by bank transfer.`, at: payout.at, read: false, href: "/host/payouts" });
-  refreshLedger(state, now);
-  return payout;
-}
-
-/** Demo only: what ParkFee does once the bank transfer has gone (payout_mark in the shared backend). */
-export function markMockPayoutSent(state: Workspace, id: string, now = Date.now()) {
-  const payout = state.payout.history.find(item => item.id === id);
-  if (!payout || payout.status !== "processing") throw new Error("This payout isn't waiting to be paid.");
-  payout.status = "settled";
-  payout.at = new Date(now).toISOString();
-  payout.reference = "DEMO-UTR-" + id.slice(0, 8).toUpperCase();
-  for (const entry of state.entries) if (entry.payoutId === id) entry.status = "settled";
-  state.notifications.unshift({ id: crypto.randomUUID(), kind: "payout", title: "Payout sent",
-    description: `${money(payout.amountPaise)} was sent to ${state.payout.account?.masked ?? "your account"} (demo, no money moves).`, at: payout.at, read: false, href: "/host/payouts" });
-  refreshLedger(state, now);
-  return payout;
 }

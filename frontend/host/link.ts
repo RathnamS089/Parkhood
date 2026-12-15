@@ -9,10 +9,11 @@
  *   sample bookings hold. Drivers see live, approved spaces in search.
  * - Pulls drivers' bookings on those spaces, with reviews, messages and
  *   issue reports, into the workspace (marked `linked`), and turns changes
- *   into notifications and ledger entries. On a request-to-book space the
- *   driver pays first, so a request arrives paid with an answer-by time.
+ *   into notifications and the cash ledger. A request on a request-to-book
+ *   space arrives with an answer-by time.
  * - Sends the host's actions on those bookings back (approve, decline,
- *   check in with the driver's code, confirm departure, cancel).
+ *   check in with the driver's code, confirm departure, cancel, and cash
+ *   received or not received once the driver has arrived).
  *
  * The driver side is frontend/driver/services/owner-link.ts. The server keeps
  * the link off in production builds unless OWNER_LINK=on; the routes then
@@ -20,7 +21,7 @@
  * runs: both sides use Supabase. Wire format: docs/owner-link.md.
  */
 import {
-  displayPlate, formatTime, ledgerFor, money, refreshLedger, reserved,
+  displayPlate, formatTime, money, refreshLedger, reserved,
   type Booking, type BookingAction, type LinkNote, type Listing, type Notice, type Photo, type Workspace,
 } from "@shared/owner/domain";
 
@@ -109,7 +110,7 @@ export async function linkVersion() {
 }
 
 export async function linkAction(ownerId: string, bookingId: string, action: BookingAction, input: { credential?: unknown; reason?: string; details?: string }) {
-  if (action === "approve_extension" || action === "reject_extension") throw new Error("Drivers extend from their booking and pay as they do, so there is nothing to approve.");
+  if (action === "approve_extension" || action === "reject_extension") throw new Error("Drivers extend from their booking when the space is free, so there is nothing to approve.");
   return call<LinkedBooking>("/bookings/" + encodeURIComponent(bookingId) + "/actions", { body: { owner_id: ownerId, action, ...input } });
 }
 
@@ -121,44 +122,47 @@ function notice(kind: Notice["kind"], title: string, description: string, at: st
 }
 
 /** A notification for what changed on a driver's booking since the workspace last saw it. */
-export function changeNotice(before: Booking | undefined, after: LinkedBooking, title: string, at: string, opts: { request?: boolean } = {}): Notice | null {
+export function changeNotice(before: Booking | undefined, after: LinkedBooking, title: string, at: string): Notice | null {
   const href = "/host/bookings/" + after.id;
   const who = after.customer.name;
   const when = formatTime(after.startsAt);
-  const request = () => notice("approval", "New paid booking request",
-    `${who} paid for ${title} from ${when}. Accept by ${formatTime(after.answerBy ?? after.startsAt)} or they're refunded in full · ${money(after.expectedPaise)} to you.`, at, href);
+  const cash = money(after.cash.amountPaise);
+  const request = () => notice("approval", "New booking request",
+    `${who} asked for ${title} from ${when}. Accept by ${formatTime(after.answerBy ?? after.startsAt)} or the request lapses · ${cash} in cash on arrival.`, at, href);
+  // The driver is here: the owner collects the cash and marks it received.
+  const arrived = () => notice("arrival", `${who} arrived: collect ${cash} cash`, `${after.vehicle.model} · ${displayPlate(after.vehicle.plate_masked)} · Bay ${after.bay}. Mark it received once you have it.`, at, href);
   if (!before) {
     if (after.status === "pending_approval") return request();
-    // A request space: the driver is still paying, and the request arrives once they have.
-    if (after.status === "payment_pending" && opts.request) return null;
-    if (after.status === "payment_pending" || after.status === "confirmed") return notice("new_booking", "New booking", `${who} booked ${title} from ${when} · ${money(after.expectedPaise)} to you.`, at, href);
-    if (after.status === "active") return notice("arrival", who + " has arrived", `${after.vehicle.model} · ${displayPlate(after.vehicle.plate_masked)} · Bay ${after.bay}`, at, href);
+    if (after.status === "confirmed") return notice("new_booking", "New booking", `${who} booked ${title} from ${when} · ${cash} in cash on arrival.`, at, href);
+    if (after.status === "active") return arrived();
     return null;
   }
   if (before.status !== after.status) {
     if (before.status === "pending_approval") {
       switch (after.status) {
-        case "confirmed": return notice("payment", "Request accepted", `${after.reference} is booked. ${money(after.expectedPaise)} comes to you after the stay.`, at, href);
-        case "expired": return notice("cancellation", "Request " + after.reference + " expired", `It wasn't answered in time, so ${who} was refunded in full. The bay is free again.`, at, href);
+        case "confirmed": return notice("approval", "Request accepted", `${after.reference} is booked. ${who} pays you ${cash} in cash on arrival.`, at, href);
+        case "expired": return notice("cancellation", "Request " + after.reference + " expired", "It wasn't answered in time. The bay is free again.", at, href);
         case "cancelled": return after.cancellation?.reason === "Owner declined the booking request"
-          ? notice("cancellation", "Request declined", `${who} is being refunded in full. The bay is free again.`, at, href)
-          : notice("cancellation", "Request withdrawn", `${who} withdrew ${after.reference} and was refunded in full.`, at, href);
+          ? notice("cancellation", "Request declined", "The bay is free again.", at, href)
+          : notice("cancellation", "Request withdrawn", `${who} withdrew ${after.reference}. The bay is free again.`, at, href);
         default: break;
       }
     }
     switch (after.status) {
       case "pending_approval": return request();
-      case "confirmed": return before.status === "payment_pending" ? notice("payment", "Booking paid", `${who} paid for ${after.reference}. Bay ${after.bay} is held from ${when}.`, at, href) : null;
-      case "payment_pending": return notice("approval", "Request accepted", `${after.reference} is waiting for ${who} to pay.`, at, href);
-      case "active": return notice("arrival", who + " has arrived", `${after.vehicle.model} · ${displayPlate(after.vehicle.plate_masked)} · Bay ${after.bay}`, at, href);
-      case "completed": return notice("ending", who + " has left", `${after.reference} is complete. ${money(after.expectedPaise)} is on its way to your balance.`, at, href);
+      case "active": return arrived();
+      case "completed": return notice("ending", who + " has left", after.cash.status === "due" ? `${after.reference} is complete. Mark the ${cash} cash received once you have it.` : `${after.reference} is complete.`, at, href);
       case "cancelled": return notice("cancellation", "Booking " + after.reference + " cancelled", `${who} · ${after.cancellation?.reason ?? "Cancelled"}`, at, href);
       case "no_show": return notice("cancellation", who + " didn't arrive", `${after.reference} was marked as a no-show. The bay is free again.`, at, href);
-      case "expired": return notice("cancellation", "Booking " + after.reference + " expired", `${who} didn't finish booking in time. The bay is free again.`, at, href);
+      case "expired": return notice("cancellation", "Booking " + after.reference + " expired", "The bay is free again.", at, href);
       default: return null;
     }
   }
-  if (Date.parse(after.endsAt) > Date.parse(before.endsAt)) return notice("extension", who + " extended their stay", `${after.reference} now ends at ${formatTime(after.endsAt)}.`, at, href);
+  if (before.cash?.status !== after.cash.status) {
+    if (after.cash.status === "received") return notice("cash", `Cash received: ${cash}`, `${who} paid in cash for ${after.reference}.`, at, href);
+    if (after.cash.status === "not_received") return notice("cash", "Reported: cash not received", `${after.reference} · ${cash}. ParkFee will contact ${who} and you.`, at, href);
+  }
+  if (Date.parse(after.endsAt) > Date.parse(before.endsAt)) return notice("extension", who + " extended their stay", `${after.reference} now ends at ${formatTime(after.endsAt)}. ${cash} in cash in all.`, at, href);
   if (after.review && !before.review) {
     const stars = "★".repeat(after.review.parkingRating) + "☆".repeat(5 - after.review.parkingRating);
     return notice("review", "New review for " + title, `${stars} from ${who}${after.review.comment ? ": “" + after.review.comment + "”" : ""}`, after.review.at, href);
@@ -174,15 +178,11 @@ export function mergeView(state: Workspace, view: Pick<OwnerView, "bookings"> & 
   const at = opts.now ?? new Date().toISOString();
   const previous = new Map(state.bookings.filter(booking => booking.linked).map(booking => [booking.id, booking]));
   const titles = new Map(state.listings.map(listing => [listing.id, listing.title || "your space"]));
-  const requests = new Set(state.listings.filter(listing => !listing.autoApprove).map(listing => listing.id));
   const incoming = new Map(view.bookings.map(booking => [booking.id, booking]));
   const fresh: Notice[] = [];
   for (const booking of view.bookings) {
-    const change = changeNotice(previous.get(booking.id), booking, titles.get(booking.listingId) ?? "your space", at, { request: requests.has(booking.listingId) });
+    const change = changeNotice(previous.get(booking.id), booking, titles.get(booking.listingId) ?? "your space", at);
     if (change) fresh.push(change);
-    // The ledger follows the booking: an entry once it's confirmed, less any refund.
-    const entry = ledgerFor(state.entries, booking, Date.parse(at));
-    if (entry && !state.entries.includes(entry)) state.entries.unshift(entry);
   }
   state.bookings = opts.only
     ? state.bookings.map(booking => incoming.get(booking.id) ?? booking)
@@ -196,7 +196,7 @@ export function mergeView(state: Workspace, view: Pick<OwnerView, "bookings"> & 
     }
   }
   state.notifications.unshift(...fresh.sort((a, b) => Date.parse(b.at) - Date.parse(a.at)));
-  refreshLedger(state, Date.parse(at));
+  refreshLedger(state);
   if (!opts.only) {
     state.link = {
       state: "connected", checkedAt: at, epoch: view.epoch ?? null, version: view.version ?? null, notes: view.notes ?? state.link?.notes ?? [],

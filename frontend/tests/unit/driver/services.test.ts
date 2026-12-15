@@ -5,9 +5,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   authService, availabilityService, bookingService, mockBooking, notificationService, parkingService,
-  identityService, mockWaitlist, paymentService, resetMockStore, reviewService, vehicleService, waitlistService,
+  identityService, mockWaitlist, resetMockStore, reviewService, vehicleService, waitlistService,
 } from "@/driver/services";
-import type { Booking, DayAvailability } from "@shared/driver/types";
+import type { DayAvailability } from "@shared/driver/types";
 
 const DRIVEWAY = "6b1f0c2e-8a4d-4c7e-9f00-000000000009"; // self check-in, 24 h, instant book
 const REQUEST_ONLY = "6b1f0c2e-8a4d-4c7e-9f00-000000000006"; // needs the owner's approval
@@ -28,11 +28,6 @@ function freeRun(day: DayAvailability, n: number, from = 0) {
 }
 
 const termsOf = async (id: string) => (await parkingService.get(id)).site.terms_version;
-
-async function payFor(b: Booking) {
-  const order = await paymentService.createOrder(b.id);
-  return paymentService.confirm(order, { provider: "mock", mock_outcome: "success" });
-}
 
 beforeEach(async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -99,25 +94,20 @@ describe("booking lifecycle", () => {
     expect(quote.minutes).toBe(120);
 
     const b = await bookingService.create({ parking_id: DRIVEWAY, vehicle_id: vehicle.id, ...win, terms_version: await termsOf(DRIVEWAY) }, "key-1");
-    expect(b.status).toBe("payment_pending");
+    // Instant book: confirmed straight away, nothing to pay now, the price is the cash for the owner.
+    expect(b.status).toBe("confirmed");
     expect(b.total_paise).toBe(quote.total_paise);
-    expect(b.access).toBeNull();
+    expect(quote.total_paise).toBe(quote.parking_fee_paise);
+    expect(b.cash).toEqual({ amount_paise: quote.total_paise, status: "due", received_at: null, reported_at: null });
+    expect(b.access?.address).toMatch(/demo address/);
     // Retrying with the same idempotency key does not double-book.
     expect((await bookingService.create({ parking_id: DRIVEWAY, vehicle_id: vehicle.id, ...win, terms_version: await termsOf(DRIVEWAY) }, "key-1")).id).toBe(b.id);
     // The slot is now taken for anyone else.
     await expect(bookingService.create({ parking_id: DRIVEWAY, vehicle_id: vehicle.id, ...win, terms_version: await termsOf(DRIVEWAY) }, "key-2")).rejects.toMatchObject({ code: "conflict" });
 
-    // A failed (simulated) payment leaves it unpaid; a successful one confirms it.
-    const order = await paymentService.createOrder(b.id);
-    expect(order.amount_paise).toBe(b.total_paise);
-    expect(order.provider).toBe("mock");
-    const failed = await paymentService.confirm(order, { provider: "mock", mock_outcome: "failure" });
-    expect(failed.result.status).toBe("failed");
-    expect(failed.booking.status).toBe("payment_pending");
-    const paid = await payFor(b);
-    expect(paid.booking.status).toBe("confirmed");
-    expect(paid.booking.payment_status).toBe("captured");
-    expect(paid.booking.access?.address).toMatch(/demo address/);
+    expect((await notificationService.list()).find((n) => n.title === "You're booked")?.body).toMatch(/in cash when you arrive/);
+    // No cash changes hands before the driver arrives.
+    await expect(mockBooking.simulateCash(b.id, true)).rejects.toMatchObject({ code: "conflict" });
 
     // Check-in opens 30 minutes before arrival, with this space's method only.
     const start = Date.parse(win.starts_at), end = Date.parse(win.ends_at);
@@ -128,15 +118,15 @@ describe("booking lifecycle", () => {
     const active = await bookingService.checkIn(b.id, { method: "self" });
     expect(active.status).toBe("active");
     expect((await bookingService.active())?.id).toBe(b.id);
+    expect((await notificationService.list()).some((n) => n.kind === "cash" && /in cash$/.test(n.title))).toBe(true);
 
-    // Extend by 30 minutes when the next slot is free (checked server-side).
+    // Extend by 30 minutes when the next slot is free (checked server-side); the extra goes on the cash.
     const newEnd = new Date(end + 30 * 60_000).toISOString();
     const check = await availabilityService.checkExtension(b.id, newEnd);
     if (check.ok) {
-      const ext = await paymentService.createOrder(b.id, "extension", newEnd);
-      expect(ext.amount_paise).toBe(check.quote!.total_paise);
-      const r = await paymentService.confirm(ext, { provider: "mock", mock_outcome: "success" });
-      expect(r.booking.ends_at).toBe(newEnd);
+      const r = await bookingService.extend(b.id, newEnd);
+      expect(r.ends_at).toBe(newEnd);
+      expect(r.cash.amount_paise).toBe(b.total_paise + check.quote!.total_paise);
     } else {
       expect(check.reason).toMatch(/booked or closed/);
     }
@@ -149,6 +139,9 @@ describe("booking lifecycle", () => {
     expect(out.additional_charges).toHaveLength(1);
     expect(out.additional_charges[0].paise).toBe(Math.round(4500 * 0.5 * 1.5));
     expect(out.final_amount_paise).toBeGreaterThan(b.total_paise);
+    expect(out.final_amount_paise).toBe(out.booking.cash.amount_paise);
+    // The owner marks the cash received (simulated here: demo spaces have no owner).
+    expect((await mockBooking.simulateCash(b.id, true)).cash).toMatchObject({ status: "received", received_at: expect.any(String) });
 
     await expect(reviewService.submit({ booking_id: b.id, parking_rating: 6, owner_rating: 5, comment: null })).rejects.toMatchObject({ code: "validation" });
     const review = await reviewService.submit({ booking_id: b.id, parking_rating: 5, owner_rating: 4, comment: "Easy to find." });
@@ -157,68 +150,63 @@ describe("booking lifecycle", () => {
     expect((await notificationService.list()).some((n) => n.title === "Checked out")).toBe(true);
   });
 
-  it("expires an unpaid hold after 10 minutes", async () => {
-    const [vehicle] = await vehicleService.list();
-    const win = freeRun(await availabilityService.day(DRIVEWAY, "2027-01-12"), 2);
-    const b = await bookingService.create({ parking_id: DRIVEWAY, vehicle_id: vehicle.id, ...win, terms_version: await termsOf(DRIVEWAY) }, "hold");
-    at(T0 + 11 * 60_000);
-    expect((await bookingService.get(b.id)).status).toBe("expired");
-    await expect(paymentService.createOrder(b.id)).rejects.toMatchObject({ code: "conflict" });
-  });
-
-  it("cancels with a full refund well before arrival", async () => {
+  it("cancels for free before arrival: nothing was paid", async () => {
     const [vehicle] = await vehicleService.list();
     const win = freeRun(await availabilityService.day(DRIVEWAY, "2027-01-13"), 2);
     const b = await bookingService.create({ parking_id: DRIVEWAY, vehicle_id: vehicle.id, ...win, terms_version: await termsOf(DRIVEWAY) }, "cancel");
-    await payFor(b);
     const c = await bookingService.cancel(b.id, "Plans changed");
-    expect(c.status).toBe("cancelled");
-    expect(c.refund_paise).toBe(b.total_paise);
-    expect(c.payment_status).toBe("refunded");
-    expect(c.access).toBeNull();
+    expect(c).toMatchObject({ status: "cancelled", cancelled_by: "driver", access: null, cash: { status: "none" } });
+    // The time is free again.
+    expect((await bookingService.create({ parking_id: DRIVEWAY, vehicle_id: vehicle.id, ...win, terms_version: await termsOf(DRIVEWAY) }, "again")).status).toBe("confirmed");
   });
 
-  it("pays first on request-to-book spaces, then waits for the owner", async () => {
+  it("sends a request on request-to-book spaces, with nothing to pay now, and the owner answers", async () => {
     const [vehicle] = await vehicleService.list();
     const win = freeRun(await availabilityService.day(REQUEST_ONLY, "2027-01-12"), 4);
     const b = await bookingService.create({ parking_id: REQUEST_ONLY, vehicle_id: vehicle.id, ...win, terms_version: await termsOf(REQUEST_ONLY) }, "req");
-    expect(b).toMatchObject({ status: "payment_pending", needs_approval: true });
-    const { booking: paid } = await payFor(b);
-    expect(paid).toMatchObject({ status: "pending_approval", payment_status: "captured", access: null });
+    expect(b).toMatchObject({ status: "pending_approval", needs_approval: true, access: null, cash: { status: "due", amount_paise: b.total_paise } });
     // The owner has 15 minutes to answer.
-    expect(Date.parse(paid.hold_expires_at!)).toBe(T0 + 15 * 60_000);
+    expect(Date.parse(b.hold_expires_at!)).toBe(T0 + 15 * 60_000);
     const accepted = await mockBooking.simulateOwnerApproval(b.id);
     expect(accepted).toMatchObject({ status: "confirmed", hold_expires_at: null });
     expect(accepted.access).not.toBeNull();
-    expect((await notificationService.list()).some((n) => /accepted\. You're booked/.test(n.title))).toBe(true);
+    expect((await notificationService.list()).find((n) => /accepted\. You're booked/.test(n.title))?.body).toMatch(/in cash when you arrive/);
   });
 
-  it("refunds a paid request in full when the owner declines or doesn't answer", async () => {
+  it("frees the time when the owner declines or doesn't answer; nothing to refund", async () => {
     const [vehicle] = await vehicleService.list();
     const day = await availabilityService.day(REQUEST_ONLY, "2027-01-12");
     const terms = await termsOf(REQUEST_ONLY);
     const first = freeRun(day, 4);
     const a = await bookingService.create({ parking_id: REQUEST_ONLY, vehicle_id: vehicle.id, ...first, terms_version: terms }, "req-a");
-    await payFor(a);
     const declined = await mockBooking.simulateOwnerDecline(a.id);
-    expect(declined).toMatchObject({ status: "cancelled", cancelled_by: "owner", payment_status: "refunded", refund_paise: a.total_paise });
+    expect(declined).toMatchObject({ status: "cancelled", cancelled_by: "owner", cash: { status: "none" } });
     // The time is free again.
     const again = await bookingService.create({ parking_id: REQUEST_ONLY, vehicle_id: vehicle.id, ...first, terms_version: terms }, "req-b");
-    await payFor(again);
     at(T0 + 16 * 60_000);
-    const lapsed = await bookingService.get(again.id);
-    expect(lapsed).toMatchObject({ status: "expired", payment_status: "refunded", refund_paise: again.total_paise });
+    expect(await bookingService.get(again.id)).toMatchObject({ status: "expired", cash: { status: "none" } });
     await expect(mockBooking.simulateOwnerApproval(again.id)).rejects.toMatchObject({ code: "conflict" });
     expect((await notificationService.list()).some((n) => /^No answer from/.test(n.title))).toBe(true);
   });
 
-  it("gives everything back when the driver withdraws a paid request", async () => {
+  it("lets the driver withdraw a request for free", async () => {
     const [vehicle] = await vehicleService.list();
     const win = freeRun(await availabilityService.day(REQUEST_ONLY, "2027-01-11"), 4, T0 + hours(1));
     const b = await bookingService.create({ parking_id: REQUEST_ONLY, vehicle_id: vehicle.id, ...win, terms_version: await termsOf(REQUEST_ONLY) }, "req-w");
-    await payFor(b);
     const withdrawn = await bookingService.cancel(b.id, "Found somewhere closer");
-    expect(withdrawn).toMatchObject({ status: "cancelled", cancelled_by: "driver", refund_paise: b.total_paise });
+    expect(withdrawn).toMatchObject({ status: "cancelled", cancelled_by: "driver", cash: { status: "none" } });
+  });
+
+  it("shows the driver when the owner reports the cash as not received, and when it's sorted", async () => {
+    const [vehicle] = await vehicleService.list();
+    const win = freeRun(await availabilityService.day(DRIVEWAY, "2027-01-11"), 2, T0 + hours(1));
+    const b = await bookingService.create({ parking_id: DRIVEWAY, vehicle_id: vehicle.id, ...win, terms_version: await termsOf(DRIVEWAY) }, "cash-no");
+    at(Date.parse(win.starts_at) - 5 * 60_000);
+    await bookingService.checkIn(b.id, { method: "self" });
+    const reported = await mockBooking.simulateCash(b.id, false);
+    expect(reported.cash).toMatchObject({ status: "not_received", reported_at: expect.any(String) });
+    expect((await mockBooking.simulateCash(b.id, true)).cash.status).toBe("received");
+    await expect(mockBooking.simulateCash(b.id, true)).rejects.toMatchObject({ code: "conflict" });
   });
 
   it("refuses a vehicle the space doesn't take", async () => {
@@ -268,17 +256,16 @@ describe("booking details: licence, ID, terms and fit", () => {
 });
 
 describe("no-show and the waiting queue", () => {
-  it("cancels a booking not checked in 10 minutes after start, with no refund", async () => {
+  it("marks a booking not checked in 10 minutes after start as a no-show, with nothing owed", async () => {
     const [vehicle] = await vehicleService.list();
     const win = freeRun(await availabilityService.day(DRIVEWAY, "2027-01-11"), 2, T0 + hours(1));
     const b = await bookingService.create({ parking_id: DRIVEWAY, vehicle_id: vehicle.id, ...win, terms_version: await termsOf(DRIVEWAY) }, "ns");
-    await payFor(b);
     at(Date.parse(win.starts_at) + 9 * 60_000);
     expect((await bookingService.get(b.id)).status).toBe("confirmed");
     at(Date.parse(win.starts_at) + 10 * 60_000);
     const after = await bookingService.get(b.id);
     expect(after.status).toBe("no_show");
-    expect(after.refund_paise).toBe(0);
+    expect(after.cash.status).toBe("none");
     await expect(bookingService.checkIn(b.id, { method: "self" })).rejects.toMatchObject({ code: "conflict" });
   });
 
@@ -300,7 +287,7 @@ describe("no-show and the waiting queue", () => {
     expect(offered.status).toBe("offered");
     expect(Date.parse(offered.offer_expires_at!)).toBe(T0 + 5 * 60_000);
     const b = await waitlistService.accept(w.id);
-    expect(b.status).toBe("payment_pending");
+    expect(b.status).toBe("confirmed");
     expect(b.starts_at).toBe(range.starts_at);
     expect((await waitlistService.list())[0].status).toBe("accepted");
   });

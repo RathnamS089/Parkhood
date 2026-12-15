@@ -6,24 +6,25 @@
  *
  * The /api/owner routes send the shapes in ./types.ts (OwnerWorkspace and
  * friends). The listing, profile, settings and notification types are those
- * same types; Booking, Entry and PayoutSummary are a little looser here because
- * mock data and the owner link fill some fields only sometimes.
+ * same types; Booking is a little looser here because mock data and the
+ * owner link fill some fields only sometimes.
+ *
+ * Money: drivers pay owners in cash on arrival. ParkFee takes no payment, no
+ * fee and no commission; the owner marks the cash received (or reports it
+ * wasn't), and the cash ledger is built from that (docs/cash-payments.md).
  */
-import { COMMISSION_BPS, hostTakeHome } from "@shared/lib/commission";
 import {
   OWNER_WEEKDAYS,
-  type OwnerAvailability, type OwnerListing, type OwnerListingInput, type OwnerListingStatus, type OwnerNotice,
+  type OwnerAvailability, type OwnerCash, type OwnerEntry, type OwnerListing, type OwnerListingInput, type OwnerListingStatus, type OwnerNotice,
   type OwnerPhoto, type OwnerPreferences, type OwnerProfile, type OwnerVerification, type OwnerWeekday,
 } from "./types";
 
-export { COMMISSION_BPS };
-
 export const bookingStatuses = [
-  "pending_approval", "payment_pending", "confirmed", "active", "completed",
+  "pending_approval", "confirmed", "active", "completed",
   "cancelled", "expired", "no_show", "disputed",
 ] as const;
 export type BookingStatus = (typeof bookingStatuses)[number];
-export type PaymentStatus = "unpaid" | "paid" | "refund_pending" | "refunded";
+export type Cash = OwnerCash;
 export type Verification = OwnerVerification;
 export type ListingStatus = OwnerListingStatus;
 export type Theme = "light" | "dark" | "system";
@@ -33,7 +34,7 @@ export const facilities = ["Covered parking", "Open parking", "CCTV", "Lighting"
 export const vehicles = ["Hatchback", "Sedan", "SUV", "Motorcycle", "EV"] as const;
 export const photoCategories = ["Parking space", "Entrance", "Access route", "Additional"] as const;
 export const cancellationReasons = ["Parking unavailable", "Emergency", "Maintenance", "Incorrect availability", "Access issue", "Other"] as const;
-export const notificationKinds = ["new_booking", "approval", "arrival", "starting", "ending", "extension", "cancellation", "overstay", "payment", "payout", "verification", "review", "message"] as const;
+export const notificationKinds = ["new_booking", "approval", "arrival", "starting", "ending", "extension", "cancellation", "overstay", "cash", "verification", "review", "message"] as const;
 
 export type Weekday = OwnerWeekday;
 export type Availability = OwnerAvailability;
@@ -50,15 +51,15 @@ export interface Booking {
   startsAt: string;
   endsAt: string;
   status: BookingStatus;
-  paymentStatus: PaymentStatus;
+  /** The cash the owner collects (the same as cash.amountPaise). */
   expectedPaise: number;
+  /** Cash on arrival: what the driver hands over and whether the owner confirmed it. */
+  cash: Cash;
   bay: number;
   extension?: { endsAt: string };
   cancellation?: { reason: string; details: string };
-  /** A paid request (pending_approval): accept or decline by then, or the driver is refunded in full. */
+  /** A request (pending_approval): accept or decline by then, or it expires. */
   answerBy?: string | null;
-  /** Refunded to the driver, fees included. */
-  refundPaise?: number;
   /** Made by a driver on the driver side and kept in step through the owner link (mock mode, see frontend/host/link.ts). */
   linked?: boolean;
   parkingFeePaise?: number;
@@ -71,54 +72,8 @@ export interface Booking {
 export type Preferences = OwnerPreferences;
 export type Owner = OwnerProfile;
 
-export interface Entry {
-  id: string;
-  bookingId: string;
-  reference: string;
-  listingId: string;
-  description: string;
-  at: string;
-  grossPaise: number;
-  commissionPaise: number;
-  refundPaise: number;
-  /**
-   * pending: the stay isn't over, or is less than PAYOUT_HOLD_HOURS old.
-   * available: ready to pay out. in_payout: in a payout request.
-   * settled: paid out. reversed: the driver got everything back.
-   */
-  status: "available" | "pending" | "in_payout" | "settled" | "reversed";
-  payoutId?: string | null;
-}
-
-export interface Payout {
-  id: string;
-  amountPaise: number;
-  at: string;
-  status: "processing" | "settled" | "failed";
-  /** The bank transfer's reference (UTR), once paid. */
-  reference?: string | null;
-  bookings?: number;
-}
-
-export interface PayoutSummary {
-  eligiblePaise: number;
-  /** Earned but not ready yet (the stay is under PAYOUT_HOLD_HOURS old). */
-  pendingPaise: number;
-  /** In a payout request that hasn't been paid yet. */
-  inPayoutPaise?: number;
-  paidPaise?: number;
-  account?: { label: string; masked: string };
-  history: Payout[];
-  canRequest: boolean;
-  accountManagementUrl?: string;
-  /**
-   * Payouts are records: ParkFee pays them by bank transfer and marks them
-   * paid. Automatic payouts need Razorpay Route and the owner's KYC.
-   */
-  manual?: boolean;
-  commissionBps?: number;
-  payoutHoldHours?: number;
-}
+/** One line of the cash ledger (see cashEntries). */
+export type Entry = OwnerEntry;
 
 export type Notice = OwnerNotice;
 
@@ -126,9 +81,9 @@ export interface Workspace {
   owner: Owner;
   listings: Listing[];
   bookings: Booking[];
+  /** The cash ledger, rebuilt from the bookings (refreshLedger). */
   entries: Entry[];
   notifications: Notice[];
-  payout: PayoutSummary;
   /** Mock mode: the last contact with the owner link (frontend/host/link.ts). */
   link?: LinkState;
 }
@@ -156,11 +111,15 @@ export interface LinkState {
   visible: Record<string, boolean>;
 }
 
-export type BookingAction = "approve" | "reject" | "check_in" | "depart" | "approve_extension" | "reject_extension" | "cancel";
+export type BookingAction =
+  | "approve" | "reject" | "check_in" | "depart" | "approve_extension" | "reject_extension" | "cancel"
+  | "cash_received" | "cash_not_received";
 const allowed: Record<BookingAction, BookingStatus[]> = {
   approve: ["pending_approval"], reject: ["pending_approval"], check_in: ["confirmed"],
   depart: ["active"], approve_extension: ["confirmed", "active"], reject_extension: ["confirmed", "active"],
-  cancel: ["pending_approval", "payment_pending", "confirmed"],
+  cancel: ["pending_approval", "confirmed"],
+  // The cash changes hands once the driver has arrived.
+  cash_received: ["active", "completed"], cash_not_received: ["active", "completed"],
 };
 
 // Mirrors the driver's arrival window. The shared backend applies the same rule
@@ -178,10 +137,16 @@ export function canAct(booking: Booking, action: BookingAction, now = Date.now()
   if (!allowed[action].includes(booking.status)) return false;
   if (action === "check_in") {
     const { opensAt, closesAt } = checkInWindow(booking);
-    return booking.paymentStatus === "paid" && now >= opensAt && now < closesAt;
+    return now >= opensAt && now < closesAt;
   }
+  // Received is final; a "not received" report can still turn into received.
+  if (action === "cash_received") return booking.cash.status === "due" || booking.cash.status === "not_received";
+  if (action === "cash_not_received") return booking.cash.status === "due";
   return !action.endsWith("_extension") || Boolean(booking.extension);
 }
+
+/** The driver is here and the cash hasn't been confirmed yet: what Host mode puts in front of the owner. */
+export const collectNow = (booking: Booking) => booking.cash.status === "due" && (booking.status === "active" || booking.status === "completed");
 
 export function displayPlate(value: string | null | undefined) {
   return value && /^(?:[A-Z]{2} )?•••• [A-Z0-9]{1,4}$/.test(value) ? value : "Plate unavailable";
@@ -240,72 +205,40 @@ export function entriesBetween(entries: Entry[], from: string, to: string) {
   return entries.filter(entry => localDate(entry.at) >= from && localDate(entry.at) <= to);
 }
 
-export const net = (entry: Entry) => entry.grossPaise - entry.commissionPaise - entry.refundPaise;
-
-/** Earnings are ready to pay out this long after the stay ends (platform_config.payout_hold_hours). */
-export const PAYOUT_HOLD_HOURS = 24;
-/** ParkFee's commission on a parking fee, rounded to the paisa. */
-export const commissionOf = (feePaise: number) => hostTakeHome(feePaise).commission;
-/** What the owner keeps from a parking fee. */
-export const takeHome = (feePaise: number) => hostTakeHome(feePaise).payout;
-/** The parking fee behind a take-home amount (for bookings that only carry what the owner earns). */
-export const feeFromTakeHome = (paise: number) => Math.round((paise * 10_000) / (10_000 - COMMISSION_BPS));
-
-/** Bookings that earn the owner money once paid. */
-const earning = new Set<BookingStatus>(["confirmed", "active", "completed", "no_show", "disputed"]);
-const holdMs = PAYOUT_HOLD_HOURS * 3_600_000;
+/** Bookings where cash is (or was) owed: the driver came, or is booked to come. */
+const owing = new Set<BookingStatus>(["confirmed", "active", "completed", "disputed"]);
 
 /**
- * The booking's ledger entry, kept in step with the booking (the shared
- * backend does the same with host_earnings). Pay first: an entry appears once
- * a paid booking is confirmed, ready to pay out PAYOUT_HOLD_HOURS after the
- * stay. A partial refund (a late driver cancellation) comes off the fee; a
- * full refund reverses the entry. Entries already in a payout or paid out are
- * left alone. Returns the entry (new ones aren't added to `entries`).
+ * The cash ledger, from the bookings: one entry per booking where the driver
+ * owes (or paid) cash. Upcoming bookings aren't in it until the driver
+ * arrives; a "not received" report stays in it for ParkFee to follow up.
  */
-export function ledgerFor(entries: Entry[], booking: Booking, now = Date.now()): Entry | null {
-  const existing = entries.find(entry => entry.bookingId === booking.id);
-  if (existing && (existing.status === "in_payout" || existing.status === "settled")) return existing;
-  const fee = booking.parkingFeePaise ?? feeFromTakeHome(booking.expectedPaise);
-  const paid = booking.paymentStatus !== "unpaid";
-  const refunded = booking.refundPaise ?? (booking.paymentStatus === "refunded" || booking.paymentStatus === "refund_pending" ? fee : 0);
-  const kept = !paid ? 0 : earning.has(booking.status) ? fee : booking.status === "cancelled" ? Math.max(0, fee - refunded) : 0;
-  if (!existing && kept === 0) return null;
-  const ends = booking.checkedOutAt ?? booking.endsAt;
-  const entry: Entry = existing ?? {
-    id: "earn-" + booking.id, bookingId: booking.id, reference: booking.reference, listingId: booking.listingId,
-    description: "Parking booking", at: ends, grossPaise: fee, commissionPaise: 0, refundPaise: 0, status: "pending",
-  };
-  entry.at = ends;
-  entry.grossPaise = fee;
-  entry.refundPaise = fee - kept;
-  entry.commissionPaise = commissionOf(kept);
-  const over = ["completed", "no_show", "cancelled"].includes(booking.status);
-  entry.status = kept === 0 ? "reversed" : over && Date.parse(ends) + holdMs <= now ? "available" : "pending";
-  return entry;
+export function cashEntries(bookings: Booking[]): Entry[] {
+  return bookings.flatMap((booking): Entry[] => {
+    const arrived = booking.status !== "confirmed" || booking.cash.status !== "due";
+    if (!owing.has(booking.status) || !arrived || booking.cash.status === "none") return [];
+    return [{
+      id: "cash-" + booking.id, bookingId: booking.id, reference: booking.reference, listingId: booking.listingId,
+      description: "Parking, paid in cash",
+      at: booking.cash.receivedAt ?? booking.cash.reportedAt ?? booking.checkedInAt ?? booking.startsAt,
+      amountPaise: booking.cash.amountPaise,
+      status: booking.cash.status === "received" ? "received" : booking.cash.status === "not_received" ? "not_received" : "due",
+    }];
+  }).sort((a, b) => b.at.localeCompare(a.at));
 }
 
-/** Brings every booking's entry and the balance lines up to date. */
-export function refreshLedger(state: Workspace, now = Date.now()) {
-  for (const booking of state.bookings) {
-    const entry = ledgerFor(state.entries, booking, now);
-    if (entry && !state.entries.includes(entry)) state.entries.unshift(entry);
-  }
-  const totals = payoutTotals(state.entries);
-  const open = state.payout.history.some(item => item.status === "processing");
-  Object.assign(state.payout, totals, {
-    canRequest: Boolean(state.payout.account) && totals.eligiblePaise > 0 && !open,
-    manual: true, commissionBps: COMMISSION_BPS, payoutHoldHours: PAYOUT_HOLD_HOURS,
-  });
+/** Brings the cash ledger up to date with the bookings. */
+export function refreshLedger(state: Workspace) {
+  state.entries = cashEntries(state.bookings);
   return state;
 }
 
-/** The balance lines, from the entries. */
-export function payoutTotals(entries: Entry[]) {
-  const sum = (status: Entry["status"]) => totalNet(entries.filter(entry => entry.status === status));
-  return { eligiblePaise: sum("available"), pendingPaise: sum("pending"), inPayoutPaise: sum("in_payout"), paidPaise: sum("settled") };
-}
-export const totalNet = (entries: Entry[]) => entries.reduce((sum, entry) => sum + net(entry), 0);
+/** Cash collected across these entries. */
+export const totalCollected = (entries: Entry[]) => entries.reduce((sum, entry) => sum + (entry.status === "received" ? entry.amountPaise : 0), 0);
+/** Cash still to collect (the driver is here or has been). */
+export const totalDue = (entries: Entry[]) => entries.reduce((sum, entry) => sum + (entry.status === "due" ? entry.amountPaise : 0), 0);
+/** Cash the owner reported as not received. */
+export const totalNotReceived = (entries: Entry[]) => entries.reduce((sum, entry) => sum + (entry.status === "not_received" ? entry.amountPaise : 0), 0);
 export const overlaps = (aStart: string, aEnd: string, bStart: string, bEnd: string) =>
   Date.parse(aStart) < Date.parse(bEnd) && Date.parse(bStart) < Date.parse(aEnd);
 export const reserved = (booking: Booking) => ["confirmed", "active"].includes(booking.status);
@@ -349,7 +282,7 @@ export function chartDays(entries: Entry[], from: string, to: string, maxPoints 
     const end = dateOffset(from, Math.floor((index + 1) * days / buckets) - 1);
     const label = start === end ? dateLabel(start, days <= 7 ? { weekday: "short" } : undefined)
       : start.slice(0, 7) === end.slice(0, 7) ? Number(start.slice(8)) + "–" + dateLabel(end) : dateLabel(start) + " – " + dateLabel(end);
-    return { label, amount: totalNet(entriesBetween(entries, start, end)) };
+    return { label, amount: totalCollected(entriesBetween(entries, start, end)) };
   });
 }
 
@@ -378,8 +311,12 @@ export function availableWindows(day: string, week: Weekday[]) {
 }
 
 export const bookingLabels: Record<BookingStatus, string> = {
-  pending_approval: "Needs approval", payment_pending: "Awaiting payment", confirmed: "Confirmed",
+  pending_approval: "Needs approval", confirmed: "Confirmed",
   active: "Parked", completed: "Completed", cancelled: "Cancelled", expired: "Expired", no_show: "No show", disputed: "Disputed",
+};
+
+export const cashLabels: Record<Cash["status"], string> = {
+  due: "Cash due", received: "Cash received", not_received: "Not received", none: "Nothing owed",
 };
 
 export const listingLabels: Record<ListingStatus, string> = {

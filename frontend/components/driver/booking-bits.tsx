@@ -6,12 +6,7 @@ import { z } from "zod";
 import { MessageCircle, Phone } from "lucide-react";
 import { toast } from "sonner";
 import { isMockMode } from "@shared/driver/config";
-import { refundNote } from "@/driver/lib/payment-copy";
-import { BOOKING_STATUS, PAYMENT_STATUS_LABEL } from "@shared/driver/lib/labels";
-import { formatINR } from "@/driver/lib/money";
-import { refundFor } from "@/driver/lib/rules";
-import { splitRefund } from "@/driver/lib/rewards";
-import { serverNow } from "@shared/driver/lib/time";
+import { BOOKING_STATUS, CASH_STATUS } from "@shared/driver/lib/labels";
 import { googleMapsDirectionsUrl } from "@shared/lib/directions";
 import { bookingService, errorMessage, isHostedSpace } from "@/driver/services";
 import type { Booking, IssueReport } from "@shared/driver/types";
@@ -21,8 +16,11 @@ export function StatusBadge({ b }: { b: Pick<Booking, "status"> }) {
   const s = BOOKING_STATUS[b.status];
   return <Badge tone={s.tone}>{s.label}</Badge>;
 }
-export function PaymentBadge({ b }: { b: Pick<Booking, "payment_status"> }) {
-  return <Badge tone={b.payment_status === "captured" ? "success" : b.payment_status === "failed" ? "danger" : "neutral"}>{PAYMENT_STATUS_LABEL[b.payment_status]}</Badge>;
+/** Where the driver's cash stands: due on arrival, paid, or disputed. */
+export function CashBadge({ b }: { b: Pick<Booking, "cash"> }) {
+  if (b.cash.status === "none") return null;
+  const s = CASH_STATUS[b.cash.status];
+  return <Badge tone={s.tone}>{s.label}</Badge>;
 }
 
 const issueSchema = z.object({
@@ -30,7 +28,7 @@ const issueSchema = z.object({
   message: z.string().trim().min(10, "Tell us a little more (10+ characters).").max(1000),
 });
 const ISSUE_LABEL: Record<IssueReport["category"], string> = {
-  access: "Can't get in", space_taken: "Space is occupied", safety: "Safety concern", payment: "Payment problem", damage: "Damage to my vehicle", other: "Something else",
+  access: "Can't get in", space_taken: "Space is occupied", safety: "Safety concern", payment: "Problem with the cash or price", damage: "Damage to my vehicle", other: "Something else",
 };
 
 export function ReportIssueSheet({ booking, open, onOpenChange }: { booking: Booking; open: boolean; onOpenChange: (o: boolean) => void }) {
@@ -93,15 +91,12 @@ export function ContactOwnerSheet({ booking, open, onOpenChange }: { booking: Bo
 export function CancelSheet({ booking, open, onOpenChange, onCancelled }: { booking: Booking; open: boolean; onOpenChange: (o: boolean) => void; onCancelled: (b: Booking) => void }) {
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
-  const paid = booking.payment_status === "captured";
-  // Withdrawing a paid request before the owner answers always gives everything back.
-  const refund = !paid ? { paise: 0, full: true } : booking.status === "pending_approval" ? { paise: booking.total_paise, full: true } : refundFor(booking.cancellation_policy, booking, serverNow());
-  const split = splitRefund(refund.paise, booking.total_paise, booking.cashback_used_paise ?? 0);
+  const request = booking.status === "pending_approval";
   async function cancel() {
     setBusy(true);
     try {
       const b = await bookingService.cancel(booking.id, reason);
-      toast.success("Booking cancelled", { description: paid ? `Refund: ${formatINR(b.refund_paise)}${refundNote(b)}` : undefined });
+      toast.success(request ? "Request withdrawn" : "Booking cancelled", { description: "Nothing was charged." });
       onOpenChange(false);
       onCancelled(b);
     } catch (e) {
@@ -111,15 +106,11 @@ export function CancelSheet({ booking, open, onOpenChange, onCancelled }: { book
     }
   }
   return (
-    <Sheet open={open} onOpenChange={onOpenChange} title={booking.status === "pending_approval" ? "Withdraw this request?" : "Cancel this booking?"} footer={<div className="flex gap-2"><Button variant="outline" className="flex-1" onClick={() => onOpenChange(false)}>Keep booking</Button><Button variant="danger" className="flex-1" loading={busy} onClick={cancel}>Cancel booking</Button></div>}>
+    <Sheet open={open} onOpenChange={onOpenChange} title={request ? "Withdraw this request?" : "Cancel this booking?"} footer={<div className="flex gap-2"><Button variant="outline" className="flex-1" onClick={() => onOpenChange(false)}>Keep booking</Button><Button variant="danger" className="flex-1" loading={busy} onClick={cancel}>{request ? "Withdraw request" : "Cancel booking"}</Button></div>}>
       <div className="space-y-4 text-sm">
         <div className="rounded-xl bg-muted p-3">
-          {paid ? <p>You'll get back <strong>{formatINR(refund.paise)}</strong> of {formatINR(booking.total_paise)}{refund.full ? " (full refund)" : ""}.</p> : <p>You haven't paid, so nothing is charged.</p>}
-          {booking.status === "pending_approval" ? <p className="mt-1 text-muted-foreground">The owner hasn't answered yet, so the cancellation policy doesn't apply.</p> : <p className="mt-1 text-muted-foreground">{booking.cancellation_policy.title}: {booking.cancellation_policy.summary}</p>}
-          {split.to_cash > 0 && <p className="mt-1 text-muted-foreground">{formatINR(split.to_cash)} of it goes back to your ParkFee cash, the rest to how you paid.</p>}
-          {paid && refund.paise > 0 && booking.payment?.provider === "razorpay" && (
-            <p className="mt-1 text-muted-foreground">{booking.payment.test_mode ? "Refunded through Razorpay in test mode, so no real money moves." : "Refunded through Razorpay to how you paid. Banks usually take 5 to 7 working days."}</p>
-          )}
+          <p>You pay the owner in cash on arrival, so cancelling costs nothing.</p>
+          <p className="mt-1 text-muted-foreground">{request ? `${booking.owner.first_name} hasn't answered yet.` : `${booking.owner.first_name} is told straight away and the slot opens up for other drivers.`}</p>
         </div>
         <Field label="Reason (optional)" htmlFor="cancel-reason"><Textarea id="cancel-reason" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Plans changed" maxLength={300} className="min-h-20" /></Field>
       </div>

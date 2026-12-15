@@ -1,30 +1,27 @@
 /**
- * bookingService: create (as a payment hold), list, details, cancel,
- * check in, check out, extensions, issue reports and owner messages.
- * Status values are the shared set in types.ts; payment status is separate.
+ * bookingService: create, list, details, cancel, check in, check out,
+ * extensions, issue reports and owner messages. Status values are the shared
+ * set in types.ts. Nothing is paid in the app: the driver pays the owner in
+ * cash on arrival and the owner marks it received (booking.cash).
  * In shared mode every action is validated by the backend; the mock applies
  * the same rules locally.
  */
 import { APP_MODE, RULES } from "@shared/driver/config";
-import { buildQuote, overstayCharge } from "@/driver/lib/money";
-import { refundFor, checkInOpensAt } from "@/driver/lib/rules";
-import { syncServerClock } from "@shared/driver/lib/time";
-import { POLICIES } from "@shared/driver/lib/labels";
+import { buildQuote, formatINR, overstayCharge } from "@/driver/lib/money";
+import { checkInOpensAt } from "@/driver/lib/rules";
+import { fmtTime, syncServerClock } from "@shared/driver/lib/time";
 import type { Booking, CheckoutSummary, IssueReport } from "@shared/driver/types";
 import { validateWindow } from "./availability";
 import { ServiceError } from "./errors";
 import { request } from "./http";
-import { flushDemoRefunds, refundDemoPayment } from "./payment";
-import { splitRefund } from "@/driver/lib/rewards";
-import { returnCash, unlockCashback, voidCashback } from "./mock/rewards";
-import { holdExpiry, notify, toBooking } from "./mock/bookings";
-import { closeRequest } from "./mock/requests";
+import { applyCash, cashOf, notify, toBooking } from "./mock/bookings";
+import { answerBy, closeRequest } from "./mock/requests";
 import { findListing, intervalFree } from "./mock/engine";
 import { siteFor } from "@shared/mock/fixtures";
 import { checkFit } from "@/driver/lib/fit";
 import { publicDetails } from "@/driver/lib/identity";
 import { requireUserId } from "./mock/session";
-import { rushEnabled, rushService } from "./rush";
+import { rushDetails, rushEnabled, rushService } from "./rush";
 import { isLinkedId } from "@shared/mock/linked";
 import { linkReady, sendOwnerNote } from "./owner-link";
 import { latency, load, mutate, otp, reference, sweep, uuid, type MockBooking, type MockState } from "./mock/store";
@@ -42,6 +39,7 @@ export interface CreateBookingInput {
 export interface CheckInInput { method: "otp" | "qr" | "self"; arrival_photo?: string | null }
 
 export interface BookingService {
+  /** Instant book: confirmed straight away. Request to book: pending_approval until the owner answers. */
   create(input: CreateBookingInput, idempotencyKey: string): Promise<Booking>;
   list(): Promise<Booking[]>;
   get(id: string): Promise<Booking>;
@@ -49,6 +47,8 @@ export interface BookingService {
   cancel(id: string, reason: string): Promise<Booking>;
   checkIn(id: string, input: CheckInInput): Promise<Booking>;
   checkOut(id: string): Promise<CheckoutSummary>;
+  /** Moves the departure later when the space is free (check first with availabilityService.checkExtension). The extra time is paid in cash too. */
+  extend(id: string, newEndsAt: string): Promise<Booking>;
   reportIssue(input: IssueReport): Promise<{ id: string }>;
   messageOwner(id: string, message: string): Promise<void>;
 }
@@ -56,11 +56,11 @@ export interface BookingService {
 /**
  * MOCK booking insert, shared by checkout and the waiting queue. Applies the
  * backend's rules: own vehicle that fits, licence/ID on file, current terms,
- * valid window, no overlap. Every booking starts as a 10-minute payment hold;
- * on a request-to-book space (needs_approval) payment sends it to the owner
- * (mock/requests.ts) instead of confirming it.
+ * valid window, no overlap. Instant book is confirmed straight away; on a
+ * request-to-book space the owner answers first (mock/requests.ts). Either
+ * way nothing is paid now: the driver pays the owner in cash on arrival.
  */
-export function insertMockBooking(s: MockState, uid: string, input: CreateBookingInput, idempotencyKey: string, opts: { forceInstant?: boolean; holdMs?: number; rushHoldId?: string } = {}) {
+export function insertMockBooking(s: MockState, uid: string, input: CreateBookingInput, idempotencyKey: string, opts: { forceInstant?: boolean; rushHoldId?: string } = {}) {
   const l = findListing(input.parking_id);
   if (!l) throw new ServiceError("This parking space isn't available any more.", "not_found", 404);
   const v = s.vehicles.find((x) => x.id === input.vehicle_id && x.owner_id === uid);
@@ -85,14 +85,20 @@ export function insertMockBooking(s: MockState, uid: string, input: CreateBookin
     id, reference: reference(), listing_id: l.id, driver_id: uid,
     vehicle: { id: v.id, type: v.type, registration_number: v.registration_number, make: v.make, model: v.model, colour: v.colour },
     starts_at: input.starts_at, ends_at: input.ends_at,
-    status: "payment_pending", needs_approval: !instant,
-    payment_status: "not_started", hold_expires_at: opts.holdMs != null ? new Date(now + opts.holdMs).toISOString() : holdExpiry(now),
-    parking_fee_paise: q.parking_fee_paise, platform_fee_paise: q.platform_fee_paise, tax_paise: q.tax_paise, total_paise: q.total_paise,
-    additional_charges: [], refund_paise: 0, checked_in_at: null, checked_out_at: null, extensions: [],
+    status: instant ? "confirmed" : "pending_approval", needs_approval: !instant,
+    hold_expires_at: instant ? null : answerBy(now, input.starts_at),
+    parking_fee_paise: q.parking_fee_paise, total_paise: q.total_paise, additional_charges: [],
+    cash_status: "due", cash_received_at: null, cash_reported_at: null,
+    checked_in_at: null, checked_out_at: null, extensions: [],
     otp: otp(), qr_payload: `parkfee:mock:${id}`, reviewed: false, created_at: new Date(now).toISOString(), idempotency_key: idempotencyKey,
     terms_version: input.terms_version, driver_details: publicDetails(details), rush_hold_id: opts.rushHoldId ?? null,
   };
   s.bookings.push(b);
+  const owner = l.owner.first_name;
+  const cash = formatINR(q.total_paise);
+  notify(s, uid, instant
+    ? { kind: "booking", title: "You're booked", body: `${l.title}, ${fmtTime(input.starts_at)}–${fmtTime(input.ends_at)}. Pay ${owner} ${cash} in cash when you arrive.`, href: `/bookings/${id}` }
+    : { kind: "booking", title: `Request sent to ${owner}`, body: `${owner} has until ${fmtTime(b.hold_expires_at!)} to accept. If they do, you pay ${cash} in cash when you arrive.`, href: `/bookings/${id}` });
   return b;
 }
 
@@ -105,7 +111,11 @@ function own(id: string) {
   return b;
 }
 
-export const mockBooking: BookingService & { simulateOwnerApproval(id: string): Promise<Booking>; simulateOwnerDecline(id: string): Promise<Booking> } = {
+export const mockBooking: BookingService & {
+  simulateOwnerApproval(id: string): Promise<Booking>;
+  simulateOwnerDecline(id: string): Promise<Booking>;
+  simulateCash(id: string, received: boolean): Promise<Booking>;
+} = {
   async create(input, idempotencyKey) {
     await Promise.all([latency(500), linkReady()]);
     const uid = requireUserId();
@@ -120,27 +130,40 @@ export const mockBooking: BookingService & { simulateOwnerApproval(id: string): 
     const rush = l?.instant_book && rushEnabled()
       ? (await rushService.hold({ ticketId: input.rush_ticket_id, parkingId: input.parking_id, starts_at: input.starts_at, ends_at: input.ends_at })).hold
       : null;
+    let booking: Booking;
     try {
-      return mutate((s) => toBooking(insertMockBooking(s, uid, input, idempotencyKey, rush ? { holdMs: rush.ms_left, rushHoldId: rush.id } : {})));
+      booking = mutate((s) => toBooking(insertMockBooking(s, uid, input, idempotencyKey, rush ? { rushHoldId: rush.id } : {})));
     } catch (e) {
       if (rush) void rushService.release(rush.id).catch(() => {});
       throw e;
     }
+    // Nothing to pay first: the rush server's claim becomes a booking at once.
+    if (rush) {
+      try {
+        await rushService.confirm(rush.id);
+      } catch (e) {
+        const code = rushDetails(e).code;
+        if (code !== "expired" && code !== "released") throw e;
+        mutate((s) => {
+          const b = s.bookings.find((x) => x.id === booking.id);
+          if (b) { b.status = "expired"; b.cash_status = "none"; }
+        });
+        throw new ServiceError("That time went to another driver a moment ago. Pick another time.", "conflict", 409);
+      }
+    }
+    return booking;
   },
   async list() {
     await Promise.all([latency(320), linkReady()]);
     const uid = requireUserId();
-    const out = mutate((s) => {
+    return mutate((s) => {
       sweep(s);
       return s.bookings.filter((b) => b.driver_id === uid).sort((a, b) => Date.parse(b.starts_at) - Date.parse(a.starts_at)).map((b) => toBooking(b));
     });
-    void flushDemoRefunds();
-    return out;
   },
   async get(id) {
     await Promise.all([latency(240), linkReady()]);
     const b = mutate(() => own(id));
-    void flushDemoRefunds();
     return toBooking(b);
   },
   async active() {
@@ -154,41 +177,19 @@ export const mockBooking: BookingService & { simulateOwnerApproval(id: string): 
   },
   async cancel(id, reason) {
     await latency(400);
-    // Check and price the refund first; a Razorpay test payment is refunded for
-    // real (test mode) before the booking flips to cancelled.
-    const pre = mutate(() => {
-      const b = own(id);
-      const now = Date.now();
-      if (!["pending_approval", "payment_pending", "confirmed"].includes(b.status) || Date.parse(b.starts_at) <= now) {
-        throw new ServiceError("This booking can't be cancelled any more.", "conflict", 409);
-      }
-      const paid = b.payment_status === "captured";
-      // A paid request the owner hasn't accepted yet comes back in full, whatever the policy.
-      const refund = !paid ? 0 : b.status === "pending_approval" ? b.total_paise : refundFor(POLICIES[findListing(b.listing_id)!.policy], b, now).paise;
-      // Paid partly with ParkFee cash: that share comes back as ParkFee cash.
-      return {
-        paid, refund, split: splitRefund(refund, b.total_paise, b.cashback_used_paise ?? 0), payment: b.payment ?? null,
-        rushHoldId: b.status === "payment_pending" ? b.rush_hold_id ?? null : null,
-      };
-    });
-    // Hand the time straight back to other drivers instead of waiting for the hold to run out.
-    if (pre.rushHoldId && rushEnabled()) await rushService.release(pre.rushHoldId).catch(() => {});
-    const viaRazorpay = pre.paid && pre.payment?.provider === "razorpay" && !!pre.payment.payment_id;
-    if (viaRazorpay && pre.split.to_payment > 0) await refundDemoPayment(pre.payment!.payment_id!, pre.split.to_payment);
+    // Nothing was paid, so there is nothing to refund: the time goes back to other drivers.
     return mutate((s) => {
       const b = own(id);
       const now = Date.now();
+      if (!["pending_approval", "confirmed"].includes(b.status) || Date.parse(b.starts_at) <= now) {
+        throw new ServiceError("This booking can't be cancelled any more.", "conflict", 409);
+      }
+      const request = b.status === "pending_approval";
       b.status = "cancelled";
       b.cancelled_by = "driver";
-      b.refund_paise = pre.refund;
-      b.cashback_returned_paise = pre.split.to_cash;
-      returnCash(s, b, pre.split.to_cash, now);
-      voidCashback(s, b.id);
-      b.payment_status = pre.paid ? (pre.refund === b.total_paise ? "refunded" : pre.refund > 0 ? "partially_refunded" : "captured") : "not_started";
+      b.cash_status = "none";
       b.hold_expires_at = null;
-      const how = viaRazorpay ? "Razorpay test refund, no real money" : "mock, no money moved";
-      const cashBack = pre.split.to_cash ? ` ₹${(pre.split.to_cash / 100).toFixed(0)} went back to your ParkFee cash.` : "";
-      notify(s, b.driver_id, { kind: "booking", title: "Booking cancelled", body: pre.paid ? `Refund of ₹${(pre.split.to_payment / 100).toFixed(0)} (${how}).${cashBack} Reason: ${reason || "not given"}.` : "Your hold was released.", href: `/bookings/${b.id}` });
+      notify(s, b.driver_id, { kind: "booking", title: request ? "Request withdrawn" : "Booking cancelled", body: `Nothing to pay. Reason: ${reason || "not given"}.`, href: `/bookings/${b.id}` });
       return toBooking(b, now);
     });
   },
@@ -207,7 +208,8 @@ export const mockBooking: BookingService & { simulateOwnerApproval(id: string): 
       }
       b.status = "active";
       b.checked_in_at = new Date(now).toISOString();
-      notify(s, b.driver_id, { kind: "booking", title: "You're checked in", body: `Parking at ${l.title} until your departure time.`, href: `/bookings/${b.id}/active` });
+      // The owner hears about it through the owner link (host spaces): "Driver arrived, collect ₹X cash".
+      notify(s, b.driver_id, { kind: "cash", title: `Pay ${l.owner.first_name} ${formatINR(cashOf(b).amount_paise)} in cash`, body: `You're checked in at ${l.title}. Hand over the cash now; ${l.owner.first_name} marks it received.`, href: `/bookings/${b.id}/active` });
       return toBooking(b, now);
     });
   },
@@ -223,11 +225,27 @@ export const mockBooking: BookingService & { simulateOwnerApproval(id: string): 
       if (charge > 0) b.additional_charges.push({ label: `Overstay ${overMin} min (after ${RULES.overstayGraceMinutes} min grace)`, paise: charge });
       b.status = "completed";
       b.checked_out_at = new Date(now).toISOString();
-      unlockCashback(s, b.id, now);
       notify(s, b.driver_id, { kind: "booking", title: "Checked out", body: `Thanks for parking with ${l.owner.first_name}. Rate your stay?`, href: `/bookings/${b.id}/check-out` });
       const booking = toBooking(b, now);
-      const extra = b.additional_charges.reduce((a, c) => a + c.paise, 0);
-      return { booking, actual_minutes: Math.max(1, Math.round((now - Date.parse(b.checked_in_at ?? b.starts_at)) / 60_000)), additional_charges: b.additional_charges, final_amount_paise: b.total_paise + b.extensions.reduce((a, e) => a + e.amount_paise, 0) + extra };
+      return { booking, actual_minutes: Math.max(1, Math.round((now - Date.parse(b.checked_in_at ?? b.starts_at)) / 60_000)), additional_charges: b.additional_charges, final_amount_paise: booking.cash.amount_paise };
+    });
+  },
+  async extend(id, newEndsAt) {
+    await latency(450);
+    return mutate((s) => {
+      const b = own(id);
+      if (b.status !== "active") throw new ServiceError("Only an active parking session can be extended.", "conflict", 409);
+      const l = findListing(b.listing_id)!;
+      const now = Date.now();
+      const from = Date.parse(b.ends_at), to = Date.parse(newEndsAt);
+      if (!(to > from) || (to / 60_000) % RULES.slotMinutes) throw new ServiceError("Pick a later departure on a 30-minute step.", "validation", 422);
+      if ((to - Date.parse(b.starts_at)) / 60_000 > l.max_minutes) throw new ServiceError(`Maximum stay here is ${l.max_minutes / 60} h.`, "validation", 422);
+      if (!intervalFree(l, from, to, now, s, b.id)) throw new ServiceError("The space is booked or closed for part of that time.", "conflict", 409);
+      const q = buildQuote({ parkingId: l.id, hourlyPaise: l.hourly_paise, startsAt: b.ends_at, endsAt: newEndsAt, source: "mock" });
+      b.extensions.push({ id: uuid(), previous_ends_at: b.ends_at, new_ends_at: newEndsAt, amount_paise: q.total_paise, created_at: new Date(now).toISOString() });
+      b.ends_at = newEndsAt;
+      notify(s, b.driver_id, { kind: "booking", title: `Extended until ${fmtTime(newEndsAt)}`, body: `${formatINR(q.total_paise)} more in cash to ${l.owner.first_name}: ${formatINR(cashOf(b).amount_paise)} in all.`, href: `/bookings/${b.id}/active` });
+      return toBooking(b, now);
     });
   },
   async reportIssue(input) {
@@ -257,30 +275,30 @@ export const mockBooking: BookingService & { simulateOwnerApproval(id: string): 
       const b = own(id);
       if (b.status !== "pending_approval") throw new ServiceError("This booking isn't waiting for the owner.", "conflict", 409);
       const owner = findListing(b.listing_id)!.owner.first_name;
-      if (b.payment_status !== "captured") {
-        // A request made before pay-first: accepting starts the payment hold, as it used to.
-        b.status = "payment_pending";
-        b.needs_approval = false;
-        b.hold_expires_at = holdExpiry(Date.now());
-        notify(s, b.driver_id, { kind: "booking", title: "Request accepted", body: "Pay within 10 minutes to confirm your parking.", href: `/checkout?booking=${b.id}` });
-        return toBooking(b);
-      }
       b.status = "confirmed";
       b.hold_expires_at = null;
-      notify(s, b.driver_id, { kind: "booking", title: `${owner} accepted. You're booked`, body: "The exact address and entry steps are now in your booking.", href: `/bookings/${b.id}` });
+      notify(s, b.driver_id, { kind: "booking", title: `${owner} accepted. You're booked`, body: `The exact address and entry steps are now in your booking. Pay ${formatINR(cashOf(b).amount_paise)} in cash when you arrive.`, href: `/bookings/${b.id}` });
       return toBooking(b);
     });
   },
-  /** MOCK ONLY: the owner declines. A paid request is refunded in full. */
+  /** MOCK ONLY: the owner declines. Nothing was paid, so the time is simply free again. */
   async simulateOwnerDecline(id) {
     await latency(400);
-    const b = mutate((s) => {
+    return mutate((s) => {
       const bk = own(id);
       if (!closeRequest(s, bk, "declined", Date.now())) throw new ServiceError("This booking isn't waiting for the owner.", "conflict", 409);
       return toBooking(bk);
     });
-    await flushDemoRefunds();
-    return b;
+  },
+  /** MOCK ONLY (demo spaces have no owner): the owner marks the cash received, or reports it wasn't paid. */
+  async simulateCash(id, received) {
+    await latency(400);
+    return mutate((s) => {
+      const b = own(id);
+      if (!["active", "completed"].includes(b.status) || b.cash_status === "received") throw new ServiceError("There's no cash waiting to be confirmed on this booking.", "conflict", 409);
+      applyCash(s, b, received, Date.now());
+      return toBooking(b);
+    });
   },
 };
 
@@ -298,6 +316,7 @@ export const sharedBooking: BookingService = {
   cancel: (id, reason) => request<Booking>(`/driver/bookings/${id}/cancel`, { method: "POST", body: { reason } }),
   checkIn: (id, input) => withClock(request<Booking>(`/driver/bookings/${id}/check-in`, { method: "POST", body: input })),
   checkOut: (id) => request<CheckoutSummary>(`/driver/bookings/${id}/check-out`, { method: "POST" }),
+  extend: (id, newEndsAt) => withClock(request<Booking>(`/driver/bookings/${id}/extension`, { method: "POST", body: { new_ends_at: newEndsAt } })),
   reportIssue: (input) => request<{ id: string }>(`/driver/bookings/${input.booking_id}/issues`, { method: "POST", body: input }),
   async messageOwner(id, message) {
     await request(`/driver/bookings/${id}/messages`, { method: "POST", body: { message } });
