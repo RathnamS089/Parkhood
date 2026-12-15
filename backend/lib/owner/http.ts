@@ -17,15 +17,17 @@ import { OwnerFlowError } from "./flow";
  *   - the owner app (apps/parkfee-owner) on its own origin: a Supabase access
  *     token as `Authorization: Bearer`, with CORS for localhost and
  *     OWNER_APP_ORIGINS.
- * Either way the user must be a host (a public.hosts row). The database work
- * runs with the service role, scoped to that host.
+ * Either way the user must be a host (a public.hosts row). Booking and money
+ * work runs with the service role, scoped to that host; spaces, profile and
+ * settings go through a client acting as the owner, so RLS and the listing
+ * guards apply.
  */
 
 function cors(req: Request, res: NextResponse) {
   const origin = req.headers.get("origin");
   if (origin && origin !== new URL(req.url).origin && allowedOrigin(origin)) {
     res.headers.set("Access-Control-Allow-Origin", origin);
-    res.headers.set("Access-Control-Allow-Methods", "GET, POST, PATCH, OPTIONS");
+    res.headers.set("Access-Control-Allow-Methods", "GET, POST, PATCH, PUT, DELETE, OPTIONS");
     res.headers.set("Access-Control-Allow-Headers", "Authorization, Content-Type");
     res.headers.set("Access-Control-Max-Age", "600");
     res.headers.append("Vary", "Origin");
@@ -81,5 +83,9 @@ export async function ownerContext(req: Request, opts: { limit?: number } = {}) 
   const { data: host } = await createAdminClient().from("hosts").select("user_id").eq("user_id", userId).maybeSingle();
   if (!host) return no(403, "This account isn't set up to host yet.", "forbidden");
   const cfg = paymentsConfig();
-  return { ok: true as const, hostId: userId, db: adminDb(), rzp: cfg.flow === "backend" ? razorpayFor(cfg) : null };
+  return {
+    ok: true as const, hostId: userId, db: adminDb(), rzp: cfg.flow === "backend" ? razorpayFor(cfg) : null,
+    /** The signed-in owner and a client acting as them (RLS applies): for their spaces and settings. */
+    user: caller.who.user, supabase: caller.who.supabase,
+  };
 }

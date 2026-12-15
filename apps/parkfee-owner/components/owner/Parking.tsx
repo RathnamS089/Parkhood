@@ -124,17 +124,19 @@ const steps = [
 ] as const;
 
 const required = (label: string, max = 250) => z.string().trim().min(1, "Enter " + label + ".").max(max);
-const measurement = z.number().positive("Enter a measurement greater than zero.").max(50);
+// The same limits as the shared backend (the listing tables in Supabase).
+const measurement = (label: string, min: number, max: number) => z.number().min(min, label + " must be between " + min + " m and " + max + " m.").max(max, label + " must be between " + min + " m and " + max + " m.");
 const whole = (min: number, max: number) => z.number().int().min(min).max(max);
-const price = whole(100, 100_000_000);
+const rupees = (paise: number) => "₹" + (paise / 100).toLocaleString("en-IN");
+const price = (min: number, max: number) => z.number().int().min(min, "Enter at least " + rupees(min) + ".").max(max, "Enter at most " + rupees(max) + ".");
 const stepSchemas = [
-  z.object({ address: required("the property address"), area: required("the locality"), entranceLocation: required("the entrance location"), propertyType: required("the property type"), latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180) }),
-  z.object({ title: required("a listing title", 90), description: required("a description", 1800), capacity: whole(1, 50), length: measurement, width: measurement, clearance: measurement, entranceWidth: measurement, vehicles: z.array(z.string()).min(1, "Select at least one vehicle type.") }),
+  z.object({ address: required("the property address"), area: required("the locality", 80), entranceLocation: required("the entrance location", 200), propertyType: required("the property type"), latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180) }),
+  z.object({ title: required("a listing title", 90), description: required("a description", 1800), capacity: whole(1, 50), length: measurement("Bay length", 1.5, 15), width: measurement("Bay width", 0.8, 6), clearance: measurement("Height clearance", 1, 6), entranceWidth: measurement("Entrance width", 0.8, 10), vehicles: z.array(z.string()).min(1, "Select at least one vehicle type.") }),
   z.object({ photos: z.array(z.object({ category: z.string() })).refine(photos => photos.some(photo => photo.category === "Parking space"), "Upload a parking space photograph.") }),
   z.object({ facilities: z.array(z.string()) }),
-  z.object({ hourlyPaise: price, dailyPaise: price.nullable(), monthlyPaise: price.nullable(), minMinutes: whole(15, 43200), maxMinutes: whole(15, 43200), availability: z.object({ bufferMinutes: whole(0, 10080) }) }).refine(value => value.maxMinutes >= value.minMinutes, "Maximum duration must be at least the minimum duration."),
+  z.object({ hourlyPaise: price(500, 100_000), dailyPaise: price(1000, 500_000).nullable(), monthlyPaise: price(10_000, 5_000_000).nullable(), minMinutes: whole(30, 43200), maxMinutes: whole(60, 43200), availability: z.object({ bufferMinutes: whole(0, 240) }) }).refine(value => value.maxMinutes >= value.minMinutes, "Maximum duration must be at least the minimum duration."),
   undefined,
-  z.object({ entryInstructions: required("entry instructions", 1200), gateInstructions: z.string().max(1200), restrictions: z.string().max(1200), access: z.enum(["self_service", "owner_assisted"]) }),
+  z.object({ entryInstructions: required("entry instructions", 1200), gateInstructions: z.string().max(200, "Keep the gate instructions to 200 characters."), restrictions: z.string().max(1000, "Keep the restrictions to 1,000 characters."), access: z.enum(["self_service", "owner_assisted"]) }),
   z.object({ permission: z.literal(true, "Confirm that you have permission to list this parking space.") }),
 ];
 

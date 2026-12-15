@@ -39,7 +39,7 @@ export function adminDb(): PaymentsDb {
 export async function loadDriverBooking(db: PaymentsDb, bookingId: string, driverId: string, razorpayKeyId: string | null) {
   const row = await db.call<DriverBookingRow | null>("driver_booking_json", { p_booking: bookingId, p_driver: driverId });
   if (!row) return null;
-  return toDriverBooking(row, { supabaseUrl: publicEnv.NEXT_PUBLIC_SUPABASE_URL ?? "", razorpayKeyId });
+  return toDriverBooking(row, { supabaseUrl: publicEnv.NEXT_PUBLIC_SUPABASE_URL ?? "", razorpayKeyId, accessSecret: serverEnv.ACCESS_TOKEN_SECRET });
 }
 
 /** Turn flow / Razorpay / database errors into contract error responses. */

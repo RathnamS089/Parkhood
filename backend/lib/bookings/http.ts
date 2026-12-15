@@ -20,7 +20,9 @@ import { BookingFlowError, type BookingDeps } from "./flow";
 export function bookingDeps(ctx: { db: PaymentsDb; cfg: { keyId: string | null } }): BookingDeps {
   return {
     db: ctx.db,
-    toBooking: (row) => toDriverBooking(row, { supabaseUrl: publicEnv.NEXT_PUBLIC_SUPABASE_URL ?? "", razorpayKeyId: ctx.cfg.keyId }),
+    toBooking: (row) => toDriverBooking(row, {
+      supabaseUrl: publicEnv.NEXT_PUBLIC_SUPABASE_URL ?? "", razorpayKeyId: ctx.cfg.keyId, accessSecret: serverEnv.ACCESS_TOKEN_SECRET,
+    }),
   };
 }
 

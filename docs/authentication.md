@@ -104,7 +104,7 @@ The "Continue with Google" button only shows once the four Firebase values are s
 
 ## Limits
 
-- The owner app signs in against the real backend, but its workspace (`GET /api/owner/workspace` and the listing, settings and notification endpoints in `OWNER_API.md`) isn't built yet. After sign-in it says so; manage spaces in Host mode of the driver app for now. Booking answers, transactions and payouts under `/api/owner` work.
+- After sign-in the owner app runs on the real backend: workspace, spaces, availability, check-in, departure, cancel, settings and notifications ([owner-workspace.md](owner-workspace.md), migration `000017`).
 - Sign-in by phone number (OTP) isn't built. Supabase's phone provider or Firebase phone auth would both need an SMS provider and, for Indian numbers, DLT-registered templates.
 - The sign-in rate limit is per server instance (in memory), like the rest of the API.
 

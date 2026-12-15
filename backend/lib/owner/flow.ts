@@ -214,3 +214,45 @@ export async function requestPayout(db: PaymentsDb, hostId: string): Promise<Own
   if (r.error === "nothing") throw new OwnerFlowError("Nothing is ready to pay out yet. Earnings are ready a day after each booking ends.", 409, "nothing");
   return ownerEarnings(db, hostId);
 }
+
+/* ------------------------------- at the space ------------------------------ */
+
+const CHECK_IN_ERRORS: Record<string, [string, number, string]> = {
+  too_early: ["Check-in opens 30 minutes before the booking starts.", 409, "too_early"],
+  ended: ["This booking has ended.", 409, "ended"],
+  closed: ["Check-in closed 10 minutes after the start time.", 409, "check_in_closed"],
+  method: ["Enter the driver's code or scan their QR code.", 422, "validation"],
+};
+
+/**
+ * The owner confirms the driver has arrived. The caller has already checked
+ * the driver's code or QR against this booking (access-codes.ts).
+ */
+export async function checkInBooking(db: PaymentsDb, input: { hostId: string; bookingId: string; method: "otp" | "qr" }): Promise<OwnerBooking> {
+  const r = await db.call<{ error?: string }>("owner_booking_check_in", { p_booking: input.bookingId, p_host: input.hostId, p_method: input.method });
+  if (r.error) {
+    const [message, status, code] = CHECK_IN_ERRORS[r.error] ?? ["Only confirmed bookings can be checked in.", 409, "not_confirmed"];
+    throw new OwnerFlowError(message, status, code);
+  }
+  return mustLoad(db, input.hostId, input.bookingId);
+}
+
+/** The owner confirms the car has left: the stay is checked out (any overstay goes on the driver's bill). */
+export async function departBooking(db: PaymentsDb, input: { hostId: string; bookingId: string }): Promise<OwnerBooking> {
+  const r = await db.call<{ error?: string }>("owner_booking_depart", { p_booking: input.bookingId, p_host: input.hostId });
+  if (r.error) throw new OwnerFlowError("Only a car that is parked now can be checked out.", 409, "not_active");
+  return mustLoad(db, input.hostId, input.bookingId);
+}
+
+/**
+ * The owner cancels. A request they haven't answered is declined; a confirmed
+ * booking that hasn't ended is cancelled. Either way the driver gets back
+ * everything they paid and the owner earns nothing on it.
+ */
+export async function cancelBooking(deps: OwnerDeps, input: { hostId: string; bookingId: string; reason: string }): Promise<OwnerBooking> {
+  const r = await deps.db.call<Close>("booking_cancel_by_host", { p_booking: input.bookingId, p_host: input.hostId, p_reason: input.reason });
+  if (r.error === "paying") throw new OwnerFlowError("The driver is paying for this booking right now. Try again in a few minutes.", 409, "paying");
+  if (r.error || r.outcome === "unchanged") throw new OwnerFlowError("This booking can't be cancelled any more.", 409, "not_cancellable");
+  await sendRefund(deps, r, "owner_cancelled");
+  return mustLoad(deps.db, input.hostId, input.bookingId);
+}

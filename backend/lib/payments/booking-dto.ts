@@ -4,7 +4,8 @@
  */
 import { RULES } from "@shared/driver/config";
 import { POLICIES } from "@shared/driver/lib/labels";
-import type { Booking, BookingStatus, CancellationPolicyKey, PaymentStatus, Photo, VehicleType } from "@shared/driver/types";
+import type { Booking, BookingStatus, CancellationPolicyKey, CheckInMethod, PaymentStatus, Photo, VehicleType } from "@shared/driver/types";
+import { checkInOtp, checkInQr } from "@backend/lib/bookings/access-codes";
 import { keyMode } from "./razorpay";
 
 export interface DriverBookingRow {
@@ -72,7 +73,21 @@ export function overstayCharges(row: Pick<DriverBookingRow, "overstay_minutes" |
   return [{ label: `Overstay ${row.overstay_minutes ?? 0} min (after ${RULES.overstayGraceMinutes} min grace)`, paise: row.overstay_paise }];
 }
 
-export function toDriverBooking(row: DriverBookingRow, opts: { supabaseUrl: string; razorpayKeyId?: string | null; now?: number }): Booking {
+/**
+ * How the driver gets in: a 6-digit code for the owner (host_assisted) or a QR
+ * code for security (security_assisted), once ACCESS_TOKEN_SECRET is set;
+ * otherwise, and for open access, they check themselves in.
+ */
+export function checkInAccess(row: Pick<DriverBookingRow, "id" | "ends_at" | "access_method">, secret?: string | null) {
+  const method: CheckInMethod = row.access_method === "host_assisted" ? "otp" : row.access_method === "security_assisted" ? "qr" : "self";
+  if (method === "self" || !secret) return { check_in_method: "self" as const, otp: null, qr_payload: null };
+  return { check_in_method: method, otp: checkInOtp(secret, row.id), qr_payload: checkInQr(secret, row.id, row.ends_at) };
+}
+
+export function toDriverBooking(
+  row: DriverBookingRow,
+  opts: { supabaseUrl: string; razorpayKeyId?: string | null; now?: number; accessSecret?: string | null },
+): Booking {
   const now = opts.now ?? Date.now();
   const policy = POLICIES[(row.cancellation_policy as CancellationPolicyKey) in POLICIES ? (row.cancellation_policy as CancellationPolicyKey) : "moderate"];
   const [make, ...model] = (row.vehicle.make_model ?? "").split(" ");
@@ -105,8 +120,7 @@ export function toDriverBooking(row: DriverBookingRow, opts: { supabaseUrl: stri
       address: row.access.address, location: { lat: row.access.lat, lng: row.access.lng },
       entrance_photo: photo(opts.supabaseUrl, row.access.entrance_photo_path, "entrance", "Entrance"),
       instructions: row.access.instructions,
-      // OTP / QR issuing is Phase 5 (hashed, single-use credentials).
-      check_in_method: "self", otp: null, qr_payload: null,
+      ...checkInAccess(row, opts.accessSecret),
     } : null,
     extensions: row.extensions ?? [],
     reviewed: row.reviewed,
