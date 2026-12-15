@@ -1,5 +1,5 @@
 /**
- * Spaces listed in the owner app, as the owner link last reported them
+ * Spaces listed in the host workspace, as the owner link last reported them
  * (see backend/lib/owner-link). Mock mode only.
  *
  * - In the browser the driver app's sync fills this, and keeps a copy in
@@ -50,7 +50,7 @@ export const isLinkedId = (id: string) => registry().byId.has(id);
 
 /**
  * Replace the set. Spaces that drop out of the link (say the link server
- * restarted and the owner app hasn't published again yet) are kept, marked
+ * restarted and the host workspace hasn't published again yet) are kept, marked
  * not bookable, so existing bookings on them still show.
  */
 export function setLinkedListings(list: MockListing[], opts: { persist?: boolean; keepMissing?: boolean } = {}) {

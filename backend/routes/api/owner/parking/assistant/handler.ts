@@ -4,7 +4,7 @@ import { suggestListing } from "@backend/lib/ai/listing-assistant";
 import { serverEnv } from "@backend/lib/env.server";
 import type { ListingBundle } from "@backend/lib/listing-data";
 import { photoPathAllowed } from "@backend/lib/owner/listing-map";
-import { ownerContext, ownerError, ownerFail, ownerOk, ownerPreflight } from "@backend/lib/owner/http";
+import { ownerContext, ownerError, ownerFail, ownerOk } from "@backend/lib/owner/http";
 import { createAdminClient } from "@backend/lib/supabase/admin";
 
 const DAILY_LIMIT = 20;
@@ -13,14 +13,14 @@ const schema = z.object({
   photos: z.array(z.object({ category: z.string().max(40), storagePath: z.string().max(300).optional() })).min(1).max(7),
 });
 
-/** Owner app labels for what the assistant saw (its words are free text). */
+/** Host workspace labels for what the assistant saw (its words are free text). */
 const FACILITY_WORDS: [RegExp, string][] = [
   [/cctv|camera/i, "CCTV"], [/light/i, "Lighting"], [/guard|security/i, "Security"], [/gate/i, "Gate"],
   [/cover|roof|shed|canopy/i, "Covered parking"], [/\bev\b|charg/i, "EV charging"], [/independent|private entrance/i, "Independent access"],
 ];
 
 /**
- * The listing assistant for the owner app's form: a title, a description,
+ * The listing assistant for the host workspace's form: a title, a description,
  * facilities it can see in the photos, possible obstacles and missing photos.
  * Works from the photos alone (the form isn't saved yet); without
  * GEMINI_API_KEY it answers from simple rules. 20 a day per owner.
@@ -63,4 +63,3 @@ export async function POST(req: Request) {
     return ownerError(req, e, "assistant");
   }
 }
-export const OPTIONS = ownerPreflight;

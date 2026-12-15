@@ -4,8 +4,8 @@ import { NextResponse, type NextRequest } from "next/server";
 // Driver screens that need a session. Browsing (/, /explore, /parking/*, /help) stays public.
 const DRIVER_PROTECTED = ["/bookings", "/checkout", "/saved", "/notifications", "/profile", "/settings", "/vehicles", "/onboarding"];
 const PROTECTED = [...DRIVER_PROTECTED, "/host", "/admin"];
-// Mock mode gates the admin space by the mock session too; the admin role is checked in the page.
-const MOCK_PROTECTED = [...DRIVER_PROTECTED, "/admin"];
+// Mock mode gates host mode and the admin space by the mock session too; the roles are checked in the page.
+const MOCK_PROTECTED = [...DRIVER_PROTECTED, "/host", "/admin"];
 const matches = (list: string[], path: string) => list.some((p) => path === p || path.startsWith(`${p}/`));
 
 function toLogin(request: NextRequest) {

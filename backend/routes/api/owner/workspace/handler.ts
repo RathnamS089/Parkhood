@@ -1,11 +1,11 @@
-import { ownerContext, ownerError, ownerOk, ownerPreflight } from "@backend/lib/owner/http";
+import { ownerContext, ownerError, ownerOk } from "@backend/lib/owner/http";
 import { ownerWorkspace } from "@backend/lib/owner/workspace";
 
 /**
- * Everything the owner app shows after sign-in, in one call: the owner's
+ * Everything the host workspace shows after sign-in, in one call: the owner's
  * profile and settings, their spaces, bookings (plates masked), earnings,
  * payout summary and notifications. Bare JSON (Workspace in
- * apps/parkfee-owner/lib/owner/domain.ts).
+ * shared/owner/domain.ts).
  */
 export async function GET(req: Request) {
   const ctx = await ownerContext(req, { limit: 120 });
@@ -16,4 +16,3 @@ export async function GET(req: Request) {
     return ownerError(req, e, "workspace");
   }
 }
-export const OPTIONS = ownerPreflight;

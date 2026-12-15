@@ -21,7 +21,7 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]) {
   useEffect(() => {
     void load();
   }, [load]);
-  // Mock mode: the owner app changed something (a new price, an accepted request), so reload quietly.
+  // Mock mode: the host workspace changed something (a new price, an accepted request), so reload quietly.
   useEffect(() => {
     const onLink = () => void load(true);
     window.addEventListener(LINK_EVENT, onLink);

@@ -1,10 +1,11 @@
-# The owner app on the shared backend
+# Host mode on the shared backend
 
-What the owner app (`apps/parkfee-owner`) calls once someone has signed in
-(email or Google through Firebase, see [authentication.md](authentication.md)),
-and how it maps onto the tables the driver app already uses. One account, one
-set of spaces: a space added in the owner app shows up in Host mode of the
-ParkFee app and the other way round.
+What Host mode (`/host`, the host workspace in `frontend/components/host/workspace`
+with its services in `frontend/host/services.ts`) calls in shared mode, and how
+it maps onto the tables the driver side already uses. One app, one account, one
+login (email or Google through Firebase, see [authentication.md](authentication.md)):
+the host is whoever is signed in, switched with the Driver / Host control.
+Route by route: [owner-api.md](owner-api.md).
 
 ## Set up
 
@@ -14,23 +15,23 @@ ParkFee app and the other way round.
    data.
 2. **Set `ACCESS_TOKEN_SECRET`** in `frontend/.env.local` (and on Vercel):
    `openssl rand -hex 32`. Without it drivers keep checking themselves in and
-   the owner app's check-in answers "Check-in codes aren't set up".
-3. Owner app `.env.local`: `NEXT_PUBLIC_APP_MODE=shared`,
-   `NEXT_PUBLIC_API_BASE_URL=http://localhost:3000/api` (later the deployed
-   driver app), the Supabase URL and anon key, and the Firebase settings for
-   Google. The driver app needs `SUPABASE_SERVICE_ROLE_KEY` and, for a
-   deployed owner app, `OWNER_APP_ORIGINS`.
+   Host mode's check-in answers "Check-in codes aren't set up".
+3. The rest is the app's usual shared-mode setup in `frontend/.env.local`
+   (`NEXT_PUBLIC_APP_MODE=shared`, the Supabase URL and keys including
+   `SUPABASE_SERVICE_ROLE_KEY`, Firebase for Google). There is no second app
+   to configure, no second address and no extra redirect URLs.
 4. Optional: `GEMINI_API_KEY` for the listing assistant (without it the
    assistant answers from simple rules), `VAPID_PUBLIC_KEY` and
    `VAPID_PRIVATE_KEY` to let owners turn on web push.
 
 ## Endpoints
 
-Under `/api/owner`, bare JSON in the owner app's own shapes
-(`apps/parkfee-owner/lib/owner/domain.ts`, mirrored in `shared/owner/types.ts`),
-errors as `{ message }`. Every call needs a Supabase access token
-(`Authorization: Bearer`, from an allowed origin) or this app's session cookie,
-and a `hosts` row.
+Under `/api/owner`, bare JSON in the host workspace's shapes
+(`shared/owner/domain.ts` and `shared/owner/types.ts`), errors as
+`{ message }`. Every call needs this app's session cookie from this origin (or
+a Supabase access token as `Authorization: Bearer` from a client without a
+browser origin) and a `hosts` row. `GET /session` and `POST /session` (start
+hosting) only need the sign-in.
 
 | Route | What |
 |---|---|
@@ -50,12 +51,12 @@ and a `hosts` row.
 Spaces, profile, settings and notifications go through a Supabase client acting
 as the owner, so RLS and the listing guards apply: owners only touch their own
 rows, can't verify a space, and can't take away time or bays a driver booked
-(the database refuses with a sentence the owner app shows). Bookings and money
+(the database refuses with a sentence Host mode shows). Bookings and money
 use the service role, scoped to the owner.
 
 ## How the form maps
 
-| Owner app | Database |
+| Host workspace form | Database |
 |---|---|
 | title, description, area | `properties.title`, `description`, `locality` |
 | address + map pin | `property_private.address_line`, `location` (the address is saved once there's a pin) |
@@ -91,7 +92,7 @@ and on a security-assisted space a QR code
 (`parkfee:check-in:v1:<HS256 token>` with the booking id and its end time).
 Both come from `ACCESS_TOKEN_SECRET` and the booking id
 (`backend/lib/bookings/access-codes.ts`), so nothing is stored. The owner types
-the code or scans the QR in the owner app; the server checks it belongs to
+the code or scans the QR in Host mode; the server checks it belongs to
 that booking, then `owner_booking_check_in` applies the same window as the
 driver's own check-in (30 minutes before the start to 10 minutes after). Five
 wrong codes lock a booking for 15 minutes (per server instance). A booking can
@@ -121,7 +122,7 @@ can't be cancelled.
 
 - `backend/tests/db/owner-workspace.test.ts`: check-in with the code, the
   window, departure, owner cancel with a full refund, permissions, and the
-  weekly hours the owner app writes, on a real Postgres.
+  weekly hours Host mode writes, on a real Postgres.
 - `backend/tests/unit/owner/listing-map.test.ts`, `access-codes.test.ts`,
   `workspace.test.ts`: form mapping both ways, the database limits as
   messages, codes and QR signatures, notifications and profile.

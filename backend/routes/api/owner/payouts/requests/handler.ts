@@ -1,5 +1,5 @@
 import { requestPayout } from "@backend/lib/owner/flow";
-import { ownerContext, ownerError, ownerOk, ownerPreflight } from "@backend/lib/owner/http";
+import { ownerContext, ownerError, ownerOk } from "@backend/lib/owner/http";
 
 /**
  * Ask for a payout of everything that is ready. This records the payout
@@ -17,4 +17,3 @@ export async function POST(req: Request) {
     return ownerError(req, e, "payout request");
   }
 }
-export const OPTIONS = ownerPreflight;

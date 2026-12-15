@@ -1,6 +1,6 @@
 /* ParkFee service worker: makes the app installable and keeps the shell usable offline.
    Pages and API data are network-first (never served stale when online); static assets are cache-first. */
-const VERSION = "pf-v1";
+const VERSION = "pf-v2";
 const SHELL = ["/offline.html", "/icons/icon-192.png"];
 
 self.addEventListener("install", (e) => {
@@ -26,4 +26,20 @@ self.addEventListener("fetch", (e) => {
       return res;
     })));
   }
+});
+
+/* Web push (host notifications). Only this app's own pages open from a notification. */
+self.addEventListener("push", (e) => {
+  let data = {};
+  try { data = e.data ? e.data.json() : {}; } catch {}
+  const path = typeof data.href === "string" && /^\/(host|bookings|notifications)(\/[\w/-]*)?$/.test(data.href) ? data.href : "/host/notifications";
+  e.waitUntil(self.registration.showNotification(data.title || "ParkFee update", {
+    body: data.body || "Open ParkFee to see your latest update.", icon: "/icons/icon-192.png", data: { path },
+  }));
+});
+
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  const path = (e.notification.data && e.notification.data.path) || "/host/notifications";
+  e.waitUntil(self.clients.openWindow(path));
 });

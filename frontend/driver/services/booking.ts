@@ -235,7 +235,7 @@ export const mockBooking: BookingService & { simulateOwnerApproval(id: string): 
     const b = own(input.booking_id);
     const id = uuid();
     mutate((s) => void s.issues.push({ ...input, id, created_at: new Date().toISOString() }));
-    // Owner-app spaces: the owner sees the report too (the admin space still gets it as a dispute).
+    // Host spaces: the owner sees the report too (the admin space still gets it as a dispute).
     if (isLinkedId(b.listing_id)) await sendOwnerNote(b.id, "issue", input.message, input.category);
     return { id };
   },
@@ -244,13 +244,13 @@ export const mockBooking: BookingService & { simulateOwnerApproval(id: string): 
     const b = own(id);
     if (!message.trim()) throw new ServiceError("Write a message first.", "validation", 422);
     const owner = findListing(b.listing_id)!.owner.first_name;
-    // Owner-app spaces: the message reaches the owner app through the owner link.
+    // Host spaces: the message reaches the host workspace through the owner link.
     const delivered = isLinkedId(b.listing_id) && (await sendOwnerNote(b.id, "message", message));
     if (isLinkedId(b.listing_id) && !delivered) throw new ServiceError(`Couldn't reach ${owner} just now. Try again in a moment.`, "unavailable", 503);
     const note = delivered ? "" : " (mock: owners of demo spaces don't receive messages)";
     mutate((s) => notify(s, b.driver_id, { kind: "booking", title: `Message sent to ${owner}`, body: `“${message.slice(0, 80)}”${note}`, href: `/bookings/${id}` }));
   },
-  /** MOCK ONLY (demo spaces have no owner): what the owner app does when the owner accepts a request. */
+  /** MOCK ONLY (demo spaces have no owner): what the host workspace does when the owner accepts a request. */
   async simulateOwnerApproval(id) {
     await latency(400);
     return mutate((s) => {

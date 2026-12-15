@@ -8,33 +8,27 @@ const SITE = "https://parkfee.app";
 
 describe("resolveNext", () => {
   it("keeps paths on this site and falls back when there is no next", () => {
-    expect(resolveNext("/bookings?tab=past", SITE, "/onboarding")).toEqual({ to: "/bookings?tab=past", external: false });
-    expect(resolveNext(null, SITE, "/onboarding")).toEqual({ to: "/onboarding", external: false });
+    expect(resolveNext("/bookings?tab=past", SITE, "/onboarding")).toEqual("/bookings?tab=past");
+    expect(resolveNext(null, SITE, "/onboarding")).toEqual("/onboarding");
   });
 
   it("accepts full addresses on this site ({{ .RedirectTo }}) and unwraps one that points back at /auth/confirm", () => {
-    expect(resolveNext("https://parkfee.app/onboarding", SITE, "/")).toEqual({ to: "/onboarding", external: false });
-    expect(resolveNext("https://parkfee.app/auth/confirm?next=/onboarding", SITE, "/")).toEqual({ to: "/onboarding", external: false });
-    expect(resolveNext("https://parkfee.app/auth/callback?next=/reset-password", SITE, "/")).toEqual({ to: "/reset-password", external: false });
+    expect(resolveNext("https://parkfee.app/onboarding", SITE, "/")).toEqual("/onboarding");
+    expect(resolveNext("https://parkfee.app/auth/confirm?next=/onboarding", SITE, "/")).toEqual("/onboarding");
+    expect(resolveNext("https://parkfee.app/auth/callback?next=/reset-password", SITE, "/")).toEqual("/reset-password");
     // Supabase puts the bare Site URL there when the redirect isn't allow-listed: use the default.
-    expect(resolveNext("https://parkfee.app", SITE, "/onboarding")).toEqual({ to: "/onboarding", external: false });
+    expect(resolveNext("https://parkfee.app", SITE, "/onboarding")).toEqual("/onboarding");
   });
 
-  it("sends owner-app sign-ups back to an allowed owner-app origin only", () => {
-    const before = process.env.OWNER_APP_ORIGINS;
-    process.env.OWNER_APP_ORIGINS = "https://owner.parkfee.app";
-    try {
-      expect(resolveNext("https://owner.parkfee.app/login", SITE, "/")).toEqual({ to: "https://owner.parkfee.app/login", external: true });
-      expect(resolveNext("http://localhost:3001/login", SITE, "/")).toEqual({ to: "http://localhost:3001/login", external: true });
-      expect(resolveNext("https://evil.example/steal", SITE, "/onboarding")).toEqual({ to: "/onboarding", external: false });
-    } finally {
-      process.env.OWNER_APP_ORIGINS = before;
-    }
+  it("never leaves this site, not even for localhost (one app: hosting is /host here)", () => {
+    expect(resolveNext("https://evil.example/steal", SITE, "/onboarding")).toBe("/onboarding");
+    expect(resolveNext("http://localhost:3001/login", SITE, "/")).toBe("/");
+    expect(resolveNext("https://parkfee.app/host", SITE, "/")).toBe("/host");
   });
 
   it("refuses open redirects", () => {
     for (const bad of ["//evil.example", "/\\evil.example", "javascript:alert(1)", "https://parkfee.app.evil.example/"]) {
-      expect(resolveNext(bad, SITE, "/onboarding")).toEqual({ to: "/onboarding", external: false });
+      expect(resolveNext(bad, SITE, "/onboarding")).toEqual("/onboarding");
     }
   });
 });

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { dbFail } from "@backend/lib/owner/listings";
-import { ownerContext, ownerError, ownerFail, ownerOk, ownerPreflight } from "@backend/lib/owner/http";
+import { ownerContext, ownerError, ownerFail, ownerOk } from "@backend/lib/owner/http";
 
 const schema = z.object({ message: z.string().trim().min(5).max(4000), bookingId: z.uuid().optional() });
 
@@ -17,7 +17,7 @@ export async function POST(req: Request) {
       if (!data) return ownerFail(req, 404, "This booking could not be found.", "not_found");
     }
     const firstLine = message.split("\n")[0].trim();
-    const subject = (firstLine.length > 3 ? firstLine : "Message from the owner app").slice(0, 150);
+    const subject = (firstLine.length > 3 ? firstLine : "Message from the host workspace").slice(0, 150);
     const { data: ticket, error } = await ctx.supabase.from("support_tickets")
       .insert({ user_id: ctx.hostId, booking_id: bookingId ?? null, category: bookingId ? "booking" : "listing", subject })
       .select("id").single();
@@ -29,4 +29,3 @@ export async function POST(req: Request) {
     return ownerError(req, e, "support");
   }
 }
-export const OPTIONS = ownerPreflight;

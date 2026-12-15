@@ -44,13 +44,6 @@ export async function requireOnboarded(next?: string): Promise<SessionContext> {
   return s;
 }
 
-/** Onboarded AND holds the host role; anyone else is sent to "Become a host". */
-export async function requireHost(next = "/host"): Promise<SessionContext> {
-  const s = await requireOnboarded(next);
-  if (!s.roles.includes("host")) redirect("/host/start");
-  return s;
-}
-
 export async function requireAdmin(): Promise<SessionContext> {
   const s = await requireSession("/admin");
   if (!s.roles.includes("admin")) notFound();

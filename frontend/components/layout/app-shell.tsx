@@ -11,13 +11,11 @@ import { DRIVER_NAV, HOST_NAV } from "./nav-config";
 
 export function AppShell({
   mode,
-  isHost,
   isAdmin,
   unread,
   children,
 }: {
   mode: AppMode;
-  isHost: boolean;
   isAdmin: boolean;
   unread: number;
   children: React.ReactNode;
@@ -46,7 +44,7 @@ export function AppShell({
               </Link>
             )}
           </nav>
-          <ModeSwitch mode={mode} isHost={isHost} />
+          <ModeSwitch mode={mode} />
         </div>
       </header>
 

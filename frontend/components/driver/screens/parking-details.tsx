@@ -11,7 +11,7 @@ import { formatINR, parkingFee } from "@/driver/lib/money";
 import { firstBlocked, slotIndexAt, slotIndexEndingAt } from "@/driver/lib/slots";
 import { fmtDay, fmtTime, formatMinutes, istParts } from "@shared/driver/lib/time";
 import { tripFromParams, tripToParams } from "@/driver/lib/trip";
-import { availabilityService, errorMessage, isOwnerAppSpace, parkingService } from "@/driver/services";
+import { availabilityService, errorMessage, isHostedSpace, parkingService } from "@/driver/services";
 import type { ParkingDetails, Slot, WeeklyWindow } from "@shared/driver/types";
 import { googleMapsDirectionsUrl } from "@shared/lib/directions";
 import { cn } from "@/lib/utils";
@@ -101,9 +101,9 @@ export function ParkingDetailsScreen({ id }: { id: string }) {
               </p>
               <div className="flex flex-wrap items-center gap-2">
                 {p.verified && <Badge tone="success"><BadgeCheck />Verified space</Badge>}
-                {!p.instant_book && <Badge tone="warning">Owner approves requests</Badge>}
+                {!p.instant_book && <Badge tone="warning">Host workspaceroves requests</Badge>}
                 {p.is_mock && <MockBadge>Demo listing</MockBadge>}
-                {isOwnerAppSpace(p.id) && <Badge><Store />Listed in the owner app</Badge>}
+                {isHostedSpace(p.id) && <Badge><Store />Listed by a host</Badge>}
               </div>
             </header>
 

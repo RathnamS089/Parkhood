@@ -1,7 +1,7 @@
 /**
- * Owner link (mock mode): owner-app listings -> driver listings, the link
+ * Owner link (mock mode): host listings -> driver listings, the link
  * store's two sides, the shared owner-action rule, and the driver app's mock
- * services booking an owner-app space.
+ * services booking an host space.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -190,7 +190,7 @@ describe("link store", () => {
   });
 });
 
-describe("driver app with an owner-app space (mock services)", () => {
+describe("driver app with an host space (mock services)", () => {
   beforeEach(async () => {
     resetMockStore();
     await authService.signIn("driver@parkfee.dev", "ParkFee2026");

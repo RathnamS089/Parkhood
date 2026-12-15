@@ -5,7 +5,7 @@
  * read by driver_booking_create() and payment_capture() when a booking is
  * priced and paid). This constant is its default, for the code that has no
  * database to ask: the mock adapters, the owner link and the admin demo. The
- * owner app (apps/parkfee-owner/lib/owner/domain.ts) keeps a copy because it
+ * host workspace (shared/owner/domain.ts) keeps a copy because it
  * is its own package; shared/tests/unit/commission.test.ts fails if the two
  * ever differ.
  *

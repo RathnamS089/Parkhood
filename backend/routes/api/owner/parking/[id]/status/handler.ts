@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { setOwnerListingStatus } from "@backend/lib/owner/listings";
-import { ownerContext, ownerError, ownerFail, ownerOk, ownerPreflight } from "@backend/lib/owner/http";
+import { ownerContext, ownerError, ownerFail, ownerOk } from "@backend/lib/owner/http";
 
 const schema = z.object({ status: z.enum(["live", "paused", "archived"]) });
 
@@ -17,4 +17,3 @@ export async function POST(req: Request, rc: RouteContext<"/api/owner/parking/[i
     return ownerError(req, e, "status");
   }
 }
-export const OPTIONS = ownerPreflight;

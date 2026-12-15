@@ -3,7 +3,7 @@
  * other drivers' bookings. Pure and deterministic, so the browser's mock
  * adapters (frontend/driver/services/mock) and the server's rush line
  * (backend/lib/rush/server.ts) see the same day. Moved here from the mock
- * engine and store; spaces listed in the owner app come from ./linked.
+ * engine and store; spaces listed in the host workspace come from ./linked.
  */
 import { RULES } from "@shared/driver/config";
 import { fromIST, istParts } from "@shared/driver/lib/time";
@@ -16,10 +16,10 @@ export const SLOTS_PER_DAY = 1440 / RULES.slotMinutes;
 /** Booking statuses that hold a slot. */
 export const BLOCKING = new Set(["pending_approval", "payment_pending", "confirmed", "active"]);
 
-/** A demo listing, or a space listed in the owner app (see ./linked). */
+/** A demo listing, or a space listed in the host workspace (see ./linked). */
 export const findListing = (id: string) => MOCK_LISTINGS.find((l) => l.id === id) ?? linkedListing(id);
 
-/** Everything drivers can search: the demo listings plus owner-app spaces that are live and approved. */
+/** Everything drivers can search: the demo listings plus host spaces that are live and approved. */
 export const searchableListings = () => [...MOCK_LISTINGS, ...linkedListings().filter((l) => l.linked?.bookable)];
 
 function hm(t: string) {
@@ -31,14 +31,14 @@ export function isOpen(l: MockListing, slotStart: number) {
   const { weekday, minutesOfDay } = istParts(slotStart);
   const open = l.hours.some((w) => w.weekday === weekday && minutesOfDay >= hm(w.start) && minutesOfDay + RULES.slotMinutes <= hm(w.end));
   if (!open || !l.linked) return open;
-  // Owner-app spaces: the owner's blocked dates close the slot too.
+  // Host spaces: the owner's blocked dates close the slot too.
   return !l.linked.blocks.some((b) => Date.parse(b.start) < slotStart + slotMs && Date.parse(b.end) > slotStart);
 }
 
 interface SlotBooking { id: string; listing_id: string; status: string; starts_at: string; ends_at: string }
 
 /**
- * Owner-app spaces can have several bays: a slot is booked once every bay is
+ * Host spaces can have several bays: a slot is booked once every bay is
  * taken, counting this browser's bookings and everyone else's (busy, from the link).
  */
 export function linkedTaken(l: MockListing, slotStart: number, bookings: readonly SlotBooking[] | null, ignoreBookingId?: string) {

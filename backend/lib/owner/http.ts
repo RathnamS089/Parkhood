@@ -2,7 +2,6 @@ import "server-only";
 import { NextResponse } from "next/server";
 import { sameOrigin } from "@backend/lib/api";
 import { serverEnv } from "@backend/lib/env.server";
-import { allowedOrigin } from "@backend/lib/owner-link/http";
 import { paymentsConfig, razorpayFor } from "@backend/lib/payments/config";
 import { adminDb, errorResponse } from "@backend/lib/payments/route-helpers";
 import { rateLimit } from "@backend/lib/rate-limit";
@@ -12,41 +11,25 @@ import { supabaseConfigured } from "@shared/lib/env";
 import { OwnerFlowError } from "./flow";
 
 /**
- * Shared bits for the /api/owner routes (shared mode). Two ways in:
- *   - this app's host pages: the signed-in session cookie, same origin only;
- *   - the owner app (apps/parkfee-owner) on its own origin: a Supabase access
- *     token as `Authorization: Bearer`, with CORS for localhost and
- *     OWNER_APP_ORIGINS.
- * Either way the user must be a host (a public.hosts row). Booking and money
+ * Shared bits for the /api/owner routes (shared mode): the host workspace at
+ * /host in this app. The caller is the signed-in session cookie, same origin
+ * only (a Supabase access token as `Authorization: Bearer` also works, for
+ * scripts and tests; browsers on other origins get no CORS, so they can't
+ * use it). The user must be a host (a public.hosts row). Booking and money
  * work runs with the service role, scoped to that host; spaces, profile and
  * settings go through a client acting as the owner, so RLS and the listing
  * guards apply.
  */
 
-function cors(req: Request, res: NextResponse) {
-  const origin = req.headers.get("origin");
-  if (origin && origin !== new URL(req.url).origin && allowedOrigin(origin)) {
-    res.headers.set("Access-Control-Allow-Origin", origin);
-    res.headers.set("Access-Control-Allow-Methods", "GET, POST, PATCH, PUT, DELETE, OPTIONS");
-    res.headers.set("Access-Control-Allow-Headers", "Authorization, Content-Type");
-    res.headers.set("Access-Control-Max-Age", "600");
-    res.headers.append("Vary", "Origin");
-  }
+function noStore(res: NextResponse) {
   res.headers.set("Cache-Control", "no-store");
   return res;
 }
 
-/**
- * Bare JSON, as the owner app's contract asks (apps/parkfee-owner/OWNER_API.md);
- * errors carry a user-facing `message`.
- */
-export const ownerOk = (req: Request, data: unknown) => cors(req, data === undefined ? new NextResponse(null, { status: 204 }) : NextResponse.json(data));
-export const ownerFail = (req: Request, status: number, message: string, code?: string) =>
-  cors(req, NextResponse.json({ error: { message, code }, message }, { status }));
-
-export function ownerPreflight(req: Request) {
-  return cors(req, new NextResponse(null, { status: 204 }));
-}
+/** Bare JSON (docs/owner-api.md); errors carry a user-facing `message`. */
+export const ownerOk = (_req: Request, data: unknown) => noStore(data === undefined ? new NextResponse(null, { status: 204 }) : NextResponse.json(data));
+export const ownerFail = (_req: Request, status: number, message: string, code?: string) =>
+  noStore(NextResponse.json({ error: { message, code }, message }, { status }));
 
 export function ownerError(req: Request, e: unknown, where: string) {
   if (e instanceof OwnerFlowError) return ownerFail(req, e.status, e.message, e.code);
@@ -55,19 +38,19 @@ export function ownerError(req: Request, e: unknown, where: string) {
 }
 
 /**
- * The signed-in account behind an owner app or host page request, before any
- * host check: a bearer token from an allowed origin, or this app's cookie
- * from this origin only.
+ * The signed-in account behind a host workspace request, before any host
+ * check: this app's cookie from this origin, or a bearer token sent without a
+ * foreign Origin.
  */
 export async function ownerCaller(req: Request): Promise<{ ok: true; who: RequestUser } | { ok: false; response: NextResponse }> {
   const no = (status: number, message: string, code?: string) => ({ ok: false as const, response: ownerFail(req, status, message, code) });
-  if (!supabaseConfigured) return no(503, "The owner app needs the shared backend: Supabase isn't configured.", "unavailable");
+  if (!supabaseConfigured) return no(503, "Hosting needs the shared backend: Supabase isn't configured.", "unavailable");
   const origin = req.headers.get("origin");
   if (bearerToken(req)) {
-    if (origin && origin !== new URL(req.url).origin && !allowedOrigin(origin)) return no(403, "Origin not allowed", "forbidden");
+    if (origin && origin !== new URL(req.url).origin) return no(403, "Origin not allowed", "forbidden");
   } else if (!sameOrigin(req)) return no(403, "Cross-site request blocked", "forbidden");
   const who = await userFromRequest(req);
-  if (!who) return no(401, "Sign in to your owner account.", "unauthorized");
+  if (!who) return no(401, "Sign in to continue.", "unauthorized");
   return { ok: true, who };
 }
 

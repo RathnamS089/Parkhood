@@ -11,7 +11,7 @@ import { availabilitySchema, dbFail, loadOwnerListings } from "./listings";
 
 /**
  * The owner's profile, settings and notifications in shared mode, and the
- * whole workspace the owner app loads after sign-in. Reads and writes go
+ * whole workspace the /host screens load. Reads and writes go
  * through a client acting as the owner (RLS: their own rows only).
  */
 
@@ -125,10 +125,10 @@ function noticeKind(kind: string, title: string): OwnerNoticeKind {
 }
 
 function noticeHref(row: Row): string | undefined {
-  if (row.booking_id) return `/bookings/${row.booking_id}`;
+  if (row.booking_id) return `/host/bookings/${row.booking_id}`;
   const listing = typeof row.link === "string" ? row.link.match(/^\/host\/listings\/([0-9a-f-]{36})/) : null;
-  if (listing) return `/parking/${listing[1]}`;
-  if (row.kind === "payout") return "/payouts";
+  if (listing) return `/host/parking/${listing[1]}`;
+  if (row.kind === "payout") return "/host/payouts";
   return undefined;
 }
 
@@ -139,7 +139,7 @@ export function toOwnerNotice(row: Row): OwnerNotice {
   };
 }
 
-/** Notifications about hosting: an account that also drives sees its driver ones in the ParkFee app. */
+/** Notifications about hosting: the driver ones of the same account stay on the driver side. */
 const OWNER_SIDE = "link.like./host*,kind.in.(payout,listing_review,review)";
 
 export async function loadOwnerNotices(sb: SupabaseClient, userId: string, limit = 50): Promise<OwnerNotice[]> {
@@ -159,7 +159,7 @@ export async function markOwnerNoticesRead(sb: SupabaseClient, userId: string, i
 
 /* -------------------------------- workspace -------------------------------- */
 
-/** Everything the owner app shows after sign-in. Requests that ran out are expired (and refunded) first. */
+/** Everything the host workspace shows after sign-in. Requests that ran out are expired (and refunded) first. */
 export async function ownerWorkspace(ctx: OwnerDeps & { hostId: string; supabase: SupabaseClient; user: Pick<User, "id" | "email"> }): Promise<OwnerWorkspace> {
   await expireRequests(ctx, { hostId: ctx.hostId });
   const [owner, listings, bookings, earnings, notifications] = await Promise.all([

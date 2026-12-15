@@ -2,7 +2,7 @@
 
 How a booking on a request-to-book space works, what the owner earns from it,
 and how payouts are recorded. Same rules in the shared backend (Supabase +
-Razorpay), the mock driver app, the owner link and the owner app's demo.
+Razorpay), the mock driver side, the owner link and Host mode's demo.
 
 ## The flow
 
@@ -71,10 +71,10 @@ every minute; the refunds it opens are sent by the next cron call.
 
 ### Owner API
 
-Same paths and JSON as `apps/parkfee-owner/OWNER_API.md` (bare JSON, errors
-as `{ message }`). Signed in with a Supabase access token (`Authorization:
-Bearer`, from an allowed origin) or the driver app's session cookie; the
-caller must be a host.
+Same paths and JSON as [owner-api.md](owner-api.md) (bare JSON, errors as
+`{ message }`). Signed in with the app's session cookie, same origin (or a
+Supabase access token as `Authorization: Bearer` from a client without a
+browser origin); the caller must be a host.
 
 | Route | What |
 |---|---|
@@ -84,9 +84,9 @@ caller must be a host.
 | `GET /api/owner/payouts` | `{ entries, payout }`: balance lines, payout history, commission and hold hours |
 | `POST /api/owner/payouts/requests` | Records a payout of everything ready (204). 409 while one is open or nothing is ready. |
 
-The driver app's host pages use the same routes: `/host` shows waiting
-requests with Accept and Decline, and `/host/earnings` shows the ledger and
-lets the host request a payout.
+Host mode uses these routes: `/host` shows waiting requests with Accept and
+Decline, `/host/revenue` and `/host/transactions` show the ledger, and
+`/host/payouts` lets the host request a payout.
 
 ## Commission
 
@@ -94,15 +94,15 @@ One rule: ParkFee keeps **15% of the parking fee** (`commission_bps` = 1500),
 rounded to the paisa; the owner keeps the rest. The platform fee and GST are
 ParkFee's. The database (`platform_config.commission_bps`) is the source of
 truth; `shared/lib/commission.ts` is the default for code without a database
-(mock adapters, owner link, admin demo), and the owner app keeps a copy in
-`apps/parkfee-owner/lib/owner/domain.ts`. `shared/tests/unit/commission.test.ts`
-fails if any of them differ. The owner link's old 10% is gone.
+(mock adapters, owner link, admin demo, Host mode through
+`shared/owner/domain.ts`). `shared/tests/unit/commission.test.ts` fails if
+any of them differ. The owner link's old 10% is gone.
 
 ## Earnings and payouts
 
 Each paid, confirmed booking gets a ledger entry (`host_earnings`):
 
-| Status (DB / owner app) | Meaning |
+| Status (DB / Host mode) | Meaning |
 |---|---|
 | `pending` / Not ready yet | The stay hasn't ended, or ended less than `payout_hold_hours` (24) ago |
 | `eligible` / Ready to pay out | Can go into a payout |
@@ -128,7 +128,7 @@ select public.payout_mark('<payout id>', 'failed', null);
 ```
 
 The owner gets a "Payout sent" notification when it's marked processed. In
-the owner app's demo the same thing is a **Mark as sent (demo)** button.
+Host mode's demo the same thing is a **Mark as sent (demo)** button.
 
 ## Tests
 
@@ -140,6 +140,7 @@ the owner app's demo the same thing is a **Mark as sent (demo)** button.
   first, accept, decline, expiry and withdrawal.
 - `backend/tests/unit/owner-link/owner-link.test.ts`: the owner link with paid
   requests and answer-by.
-- `apps/parkfee-owner/tests/*.test.mjs`: the owner app's ledger, payouts and
-  request notifications (`cd apps/parkfee-owner && npm test`).
+- `frontend/tests/unit/host/*.test.ts`: Host mode's ledger, payouts, check-in
+  and request notifications in mock mode (`npm run test:unit`), and
+  `frontend/tests/e2e/host.spec.ts` for the screens (`npm run test:e2e`).
 - `shared/tests/unit/commission.test.ts`: one commission everywhere.

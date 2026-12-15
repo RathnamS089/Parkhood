@@ -18,4 +18,4 @@ export { publicParkingService, type PublicLot, type PublicLotResponse, type Publ
 export { ServiceError, errorMessage, isServiceError } from "./errors";
 export { resetMockStore } from "./mock/store";
 export { startOwnerLink, LINK_EVENT } from "./owner-link";
-export { isLinkedId as isOwnerAppSpace } from "@shared/mock/linked";
+export { isLinkedId as isHostedSpace } from "@shared/mock/linked";

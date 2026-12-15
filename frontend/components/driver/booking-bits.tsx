@@ -13,7 +13,7 @@ import { refundFor } from "@/driver/lib/rules";
 import { splitRefund } from "@/driver/lib/rewards";
 import { serverNow } from "@shared/driver/lib/time";
 import { googleMapsDirectionsUrl } from "@shared/lib/directions";
-import { bookingService, errorMessage, isOwnerAppSpace } from "@/driver/services";
+import { bookingService, errorMessage, isHostedSpace } from "@/driver/services";
 import type { Booking, IssueReport } from "@shared/driver/types";
 import { Badge, Button, Chip, Field, Select, Sheet, Textarea } from "./ui";
 
@@ -84,7 +84,7 @@ export function ContactOwnerSheet({ booking, open, onOpenChange }: { booking: Bo
       <div className="space-y-3">
         <div className="flex flex-wrap gap-2">{QUICK.map((q) => <Chip key={q} onClick={() => setMsg(q)}>{q}</Chip>)}</div>
         <Textarea aria-label="Message" value={msg} onChange={(e) => setMsg(e.target.value)} placeholder="Write a message" maxLength={500} />
-        {isMockMode && <p className="text-xs text-muted-foreground">{isOwnerAppSpace(booking.parking.id) ? `${booking.owner.first_name} reads this in the owner app.` : "Mock mode: owners of demo spaces don't receive these messages."} Calling uses a masked number in the shared backend.</p>}
+        {isMockMode && <p className="text-xs text-muted-foreground">{isHostedSpace(booking.parking.id) ? `${booking.owner.first_name} reads this in Host mode.` : "Mock mode: owners of demo spaces don't receive these messages."} Calling uses a masked number in the shared backend.</p>}
       </div>
     </Sheet>
   );

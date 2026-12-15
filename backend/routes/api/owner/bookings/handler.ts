@@ -1,5 +1,5 @@
 import { expireRequests, ownerBookings } from "@backend/lib/owner/flow";
-import { ownerContext, ownerError, ownerOk, ownerPreflight } from "@backend/lib/owner/http";
+import { ownerContext, ownerError, ownerOk } from "@backend/lib/owner/http";
 
 /**
  * The signed-in owner's bookings, newest start first: paid requests waiting
@@ -16,4 +16,3 @@ export async function GET(req: Request) {
     return ownerError(req, e, "bookings");
   }
 }
-export const OPTIONS = ownerPreflight;

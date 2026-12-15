@@ -203,7 +203,7 @@ export function ownerView(ownerId: string): OwnerView {
   };
 }
 
-/** The owner app sends its spaces (all but drafts) and the bays its own bookings hold. */
+/** The host workspace sends its spaces (all but drafts) and the bays its own bookings hold. */
 export function publishOwner(p: OwnerPublish): OwnerView {
   const s = state();
   const ownerId = p.owner.id;
@@ -218,7 +218,7 @@ export function publishOwner(p: OwnerPublish): OwnerView {
   const keep = new Set(listings.map((l) => l.id));
   for (const [id, l] of Object.entries(s.listings)) {
     if (l.ownerId !== ownerId || keep.has(id)) continue;
-    // Gone from the owner app: drop it, unless a driver booked it (then keep it, archived, so the booking still opens).
+    // Gone from the host workspace: drop it, unless a driver booked it (then keep it, archived, so the booking still opens).
     if (Object.values(s.bookings).some((b) => b.listing_id === id)) s.listings[id] = { ...l, status: "archived" };
     else delete s.listings[id];
   }
@@ -274,7 +274,7 @@ function firstFreeBay(s: LinkState, b: DriverBookingPush) {
   return 1;
 }
 
-/** The driver app sends its bookings on owner-app spaces and gets the spaces and the owner's actions back. */
+/** The driver app sends its bookings on host spaces and gets the spaces and the owner's actions back. */
 export function driverSync(p: DriverPush): DriverView {
   const s = state();
   let dirty = false;

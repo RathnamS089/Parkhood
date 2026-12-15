@@ -1,14 +1,14 @@
 /**
- * Wire format of the owner link: the mock-mode bridge between the owner app
- * (apps/parkfee-owner) and this driver app. Field names on the owner side
- * follow the owner app's own types (apps/parkfee-owner/lib/owner/domain.ts),
- * as its OWNER_API.md asks; the driver side follows shared/driver/types.ts.
+ * Wire format of the owner link: the mock-mode bridge between Host mode
+ * (/host, frontend/host) and the driver side, which keep their demo data in
+ * the browser. Field names on the owner side follow the host workspace's
+ * types (shared/owner/domain.ts); the driver side follows shared/driver/types.ts.
  * Described for people in docs/owner-link.md.
  */
 import type { BookingStatus, PaymentStatus, VehicleType } from "@shared/driver/types";
 import type { MockListing } from "@shared/mock/fixtures";
 
-/* ----------------------------- owner app -> link ----------------------------- */
+/* ----------------------------- host workspace -> link ----------------------------- */
 
 export type OwnerListingStatus = "draft" | "pending" | "live" | "paused" | "archived";
 export type OwnerVerification = "unsubmitted" | "pending" | "approved" | "rejected";
@@ -22,7 +22,7 @@ export interface OwnerWeekday {
   overnight: boolean;
 }
 
-/** The owner app's Listing, with photo URLs the driver app can load (data: or absolute https/http). */
+/** The host workspace's Listing, with photo URLs the driver app can load (data: or absolute https/http). */
 export interface OwnerListing {
   id: string;
   ownerId: string;
@@ -38,7 +38,7 @@ export interface OwnerListing {
   longitude: number | null;
   propertyType: string;
   capacity: number;
-  /** Metres, as the owner app stores them. */
+  /** Metres, as the host workspace stores them. */
   length: number;
   width: number;
   clearance: number;
@@ -90,7 +90,7 @@ export interface OwnerPublish {
 
 /* ----------------------------- driver app -> link ---------------------------- */
 
-/** A driver's booking on an owner-app space. The plate is masked before it leaves the browser. */
+/** A driver's booking on an host space. The plate is masked before it leaves the browser. */
 export interface DriverBookingPush {
   id: string;
   reference: string;
@@ -108,7 +108,7 @@ export interface DriverBookingPush {
   refund_paise: number;
   checked_in_at: string | null;
   checked_out_at: string | null;
-  /** The check-in code and QR text, so the link can check what the owner types or scans. Never sent to the owner app. */
+  /** The check-in code and QR text, so the link can check what the owner types or scans. Never sent to the host workspace. */
   otp: string;
   qr_payload: string;
   created_at: string;
@@ -147,12 +147,12 @@ export interface OwnerEvent {
 export interface DriverView {
   epoch: string;
   version: number;
-  /** Owner-app spaces in the driver app's listing shape, including paused ones (bookable: false). */
+  /** Host spaces in the driver app's listing shape, including paused ones (bookable: false). */
   listings: MockListing[];
   events: OwnerEvent[];
 }
 
-/** A driver's booking as the owner app shows it (the owner app's Booking type, plus link fields). */
+/** A driver's booking as the host workspace shows it (the host workspace's Booking type, plus link fields). */
 export interface OwnerBookingView {
   id: string;
   listingId: string;

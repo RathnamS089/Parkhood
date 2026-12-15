@@ -41,6 +41,14 @@ const nextConfig: NextConfig = {
     return [
       { source: "/spaces/:id", destination: "/parking/:id", permanent: true },
       { source: "/signup", destination: "/register", permanent: true },
+      // The older host pages, now screens of the host workspace.
+      { source: "/host/calendar", destination: "/host/schedule", permanent: false },
+      { source: "/host/listings", destination: "/host/parking", permanent: false },
+      { source: "/host/listings/new", destination: "/host/parking/new", permanent: false },
+      { source: "/host/listings/:id", destination: "/host/parking/:id", permanent: false },
+      { source: "/host/earnings", destination: "/host/revenue", permanent: false },
+      { source: "/host/start", destination: "/host", permanent: false },
+      { source: "/host/dashboard", destination: "/host", permanent: false },
     ];
   },
   async headers() {

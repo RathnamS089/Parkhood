@@ -1,1 +1,1 @@
-export { POST, OPTIONS } from "@backend/routes/api/auth/firebase/handler";
+export { POST } from "@backend/routes/api/auth/firebase/handler";

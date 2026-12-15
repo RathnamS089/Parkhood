@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ownerContext, ownerError, ownerFail, ownerOk, ownerPreflight } from "@backend/lib/owner/http";
+import { ownerContext, ownerError, ownerFail, ownerOk } from "@backend/lib/owner/http";
 import { createAdminClient } from "@backend/lib/supabase/admin";
 
 const subscription = z.object({
@@ -38,4 +38,3 @@ export async function DELETE(req: Request) {
   if (error) return ownerError(req, error, "push");
   return ownerOk(req, undefined);
 }
-export const OPTIONS = ownerPreflight;

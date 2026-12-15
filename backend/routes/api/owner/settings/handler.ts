@@ -1,4 +1,4 @@
-import { ownerContext, ownerError, ownerFail, ownerOk, ownerPreflight } from "@backend/lib/owner/http";
+import { ownerContext, ownerError, ownerFail, ownerOk } from "@backend/lib/owner/http";
 import { settingsSchema, updateOwnerSettings } from "@backend/lib/owner/workspace";
 
 /** Theme, defaults for new spaces, automatic approval, vacation mode and email/push choices. Returns the Preferences. */
@@ -13,4 +13,3 @@ export async function PATCH(req: Request) {
     return ownerError(req, e, "settings");
   }
 }
-export const OPTIONS = ownerPreflight;

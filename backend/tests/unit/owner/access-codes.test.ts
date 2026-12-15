@@ -5,7 +5,7 @@ import { QR_PREFIX, checkInCredentialMatches, checkInOtp, checkInQr } from "@bac
 const B1 = "b0000000-0000-4000-8000-000000000001";
 const B2 = "b0000000-0000-4000-8000-000000000002";
 const ENDS = "2030-01-11T12:00:00.000Z";
-/** The shape the owner app accepts from its scanner (apps/parkfee-owner/lib/owner/checkIn.ts). */
+/** The shape the host workspace accepts from its scanner (shared/owner/check-in.ts). */
 const OWNER_APP_QR = /^parkfee:check-in:v1:[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
 
 describe("check-in codes", () => {
@@ -24,7 +24,7 @@ describe("check-in codes", () => {
     expect(checkInCredentialMatches("s", B1, { method: "otp", otp: "12345" })).toBe(false);
   });
 
-  it("signs a QR payload the owner app can scan, for this booking only, until it ends", () => {
+  it("signs a QR payload the host workspace can scan, for this booking only, until it ends", () => {
     const qr = checkInQr("s", B1, ENDS);
     expect(qr.startsWith(QR_PREFIX)).toBe(true);
     expect(qr).toMatch(OWNER_APP_QR);

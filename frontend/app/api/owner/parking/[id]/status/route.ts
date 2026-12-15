@@ -1,1 +1,1 @@
-export { POST, OPTIONS } from "@backend/routes/api/owner/parking/[id]/status/handler";
+export { POST } from "@backend/routes/api/owner/parking/[id]/status/handler";

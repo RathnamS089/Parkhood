@@ -1,5 +1,5 @@
 import { ownerEarnings } from "@backend/lib/owner/flow";
-import { ownerContext, ownerError, ownerOk, ownerPreflight } from "@backend/lib/owner/http";
+import { ownerContext, ownerError, ownerOk } from "@backend/lib/owner/http";
 
 /**
  * The owner's balance, ledger and payout records ({ entries, payout }).
@@ -14,4 +14,3 @@ export async function GET(req: Request) {
     return ownerError(req, e, "payouts");
   }
 }
-export const OPTIONS = ownerPreflight;

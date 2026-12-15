@@ -1,8 +1,8 @@
 /**
- * The owner app on the shared backend (migration 000017) against the real
+ * The host workspace on the shared backend (migration 000017) against the real
  * SQL: the owner checks a driver in with the code from their booking, confirms
  * they've left, and cancels a booking (full refund at Razorpay, no earning).
- * Also: the weekly hours the owner app writes mean what it shows.
+ * Also: the weekly hours the host workspace writes mean what it shows.
  */
 import { afterAll, describe, expect, it } from "vitest";
 import { createBookingOrder, verifyCheckout, type PaymentsDb } from "@backend/lib/payments/flow";
@@ -155,8 +155,8 @@ describe("the owner cancels", () => {
   });
 });
 
-describe("weekly hours from the owner app", () => {
-  it("writes overnight and 24-hour days that open when the owner app says", async () => {
+describe("weekly hours from the host workspace", () => {
+  it("writes overnight and 24-hour days that open when the host workspace says", async () => {
     const l = await makeHostWithListing(email());
     const week = OWNER_WEEKDAYS.map((day) => ({ day, enabled: false, opens: "09:00", closes: "18:00", overnight: false }));
     week[0] = { day: "Mon", enabled: true, opens: "20:00", closes: "06:00", overnight: true };
