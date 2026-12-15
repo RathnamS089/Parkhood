@@ -18,7 +18,8 @@ export const googleSignIn = !isMock && firebaseConfigured;
 const storageKey = "parkfee-owner-workspace-v1";
 const sessionKey = "parkfee-owner-session-v1";
 const accountsKey = "parkfee-owner-test-accounts-v1";
-const mediaBucket = "parking-photos";
+/** Photos go to the shared listing-photos bucket under the owner's own folder (its storage policy allows that). */
+const mediaBucket = "listing-photos";
 const baseUrl = process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/$/, "");
 let supabaseClient: SupabaseClient | undefined;
 
@@ -51,9 +52,6 @@ async function backend<T>(path: string, init: { body?: unknown; method?: string;
   }
   if (!response.ok) {
     const data = await response.json().catch(() => null);
-    if (response.status === 404 && path === "/owner/workspace") {
-      throw new BackendError("You're signed in. The owner workspace doesn't run on the shared backend yet, so for now manage your spaces in Host mode of the ParkFee app.", 404);
-    }
     throw new BackendError(data?.message ?? data?.error?.message ?? "ParkFee could not complete this request.", response.status);
   }
   if (response.status === 204) return undefined as T;
@@ -285,7 +283,7 @@ export const ownerService = {
   },
   async settings(input: Preferences) {
     validateAvailability(input.availability);
-    if (!Number.isSafeInteger(input.hourlyPaise) || input.hourlyPaise < 100) throw new Error("Enter an hourly rate of at least ₹1.");
+    if (!Number.isSafeInteger(input.hourlyPaise) || input.hourlyPaise < 500 || input.hourlyPaise > 100_000) throw new Error("Enter an hourly rate between ₹5 and ₹1,000.");
     if (!isMock) return api<Preferences>("/settings", input, "PATCH");
     const state = workspace();
     state.owner.preferences = input;
@@ -545,8 +543,9 @@ export const notificationService = {
       return () => { window.removeEventListener("storage", listener); if (poll) window.clearInterval(poll); };
     }
     const client = supabase();
+    // The shared notifications table (in the supabase_realtime publication); RLS keeps it to this owner's rows.
     const channel = client.channel("owner-notifications-" + ownerId).on("postgres_changes", {
-      event: "*", schema: "public", table: "owner_notifications", filter: "owner_id=eq." + ownerId,
+      event: "*", schema: "public", table: "notifications", filter: "user_id=eq." + ownerId,
     }, callback).subscribe();
     return () => { void client.removeChannel(channel); };
   },

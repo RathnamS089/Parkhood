@@ -143,7 +143,7 @@ export function Settings({ owner, run, busy, logout, previewTheme }: { owner: Ow
           <Field label="Appearance"><select value={value.theme} onChange={event => {
             const theme = event.target.value as Preferences["theme"]; update({ theme }); previewTheme(theme);
           }}><option value="light">Light</option><option value="dark">Dark</option><option value="system">System</option></select></Field>
-          <Field label="Default hourly price (₹)"><input required type="number" step="1" min="1" inputMode="numeric" value={value.hourlyPaise / 100} onChange={event => update({ hourlyPaise: Math.round(Number(event.target.value) * 100) })} /></Field>
+          <Field label="Default hourly price (₹)"><input required type="number" step="1" min="5" max="1000" inputMode="numeric" value={value.hourlyPaise / 100} onChange={event => update({ hourlyPaise: Math.round(Number(event.target.value) * 100) })} /></Field>
         </div>
         <div className="switch-list">
           <SwitchLine title="Approve requests automatically" note="New listings accept eligible requests without waiting for you." checked={value.autoApprove} change={autoApprove => update({ autoApprove })} />

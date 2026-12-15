@@ -62,6 +62,9 @@ Google sign-in goes through Firebase Authentication, for the driver app and the 
 
 Without Firebase you can still use Supabase's own Google provider: Google Cloud OAuth client with redirect URI `https://<project-ref>.supabase.co/auth/v1/callback`, client id/secret in Supabase → Authentication → Providers → Google, then `NEXT_PUBLIC_GOOGLE_AUTH_ENABLED=true`.
 
+### Owner app on the real backend
+The owner app (`apps/parkfee-owner`) uses the same accounts and spaces. Run migration `000017_owner_workspace.sql` (it's in the one-paste setup SQL too), set `ACCESS_TOKEN_SECRET` (`openssl rand -hex 32`) for check-in codes, and point the owner app at this app's API with `NEXT_PUBLIC_APP_MODE=shared` and `NEXT_PUBLIC_API_BASE_URL=http://localhost:3000/api`. Details: [docs/owner-workspace.md](docs/owner-workspace.md).
+
 ### Phone OTP (optional)
 Configure an SMS provider in Supabase → Authentication → Providers → Phone (Indian numbers need DLT-registered templates). Then set `NEXT_PUBLIC_PHONE_AUTH_ENABLED=true`.
 

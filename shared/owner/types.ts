@@ -95,3 +95,127 @@ export interface OwnerEarnings {
   entries: OwnerEntry[];
   payout: OwnerPayoutSummary;
 }
+
+/* ------------------------- spaces, profile, workspace ------------------------- */
+
+export const OWNER_WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
+export type OwnerWeekdayName = (typeof OWNER_WEEKDAYS)[number];
+
+/** One day of the weekly hours. Overnight: closes the next day (closes <= opens; equal means 24 hours). */
+export interface OwnerWeekday {
+  day: OwnerWeekdayName;
+  enabled: boolean;
+  opens: string;
+  closes: string;
+  overnight: boolean;
+}
+
+export interface OwnerAvailability {
+  week: OwnerWeekday[];
+  blocks: { id: string; startsAt: string; endsAt: string }[];
+  /** The owner's vacation mode: it applies to all of their spaces. */
+  vacation: boolean;
+  bufferMinutes: number;
+  noticeMinutes: number;
+}
+
+export type OwnerPhotoCategory = "Parking space" | "Entrance" | "Access route" | "Additional";
+export interface OwnerPhoto {
+  id: string;
+  url: string;
+  category: OwnerPhotoCategory;
+  /** Path in the listing-photos bucket: <owner id>/... */
+  storagePath?: string;
+}
+
+/** What the owner app's listing form edits. Sizes in metres, money in paise. */
+export interface OwnerListingInput {
+  title: string;
+  description: string;
+  address: string;
+  area: string;
+  entranceLocation: string;
+  latitude: number | null;
+  longitude: number | null;
+  propertyType: string;
+  capacity: number;
+  length: number;
+  width: number;
+  clearance: number;
+  entranceWidth: number;
+  vehicles: string[];
+  facilities: string[];
+  photos: OwnerPhoto[];
+  hourlyPaise: number;
+  dailyPaise: number | null;
+  monthlyPaise: number | null;
+  minMinutes: number;
+  maxMinutes: number;
+  availability: OwnerAvailability;
+  access: "self_service" | "owner_assisted";
+  entryInstructions: string;
+  gateInstructions: string;
+  restrictions: string;
+  autoApprove: boolean;
+  permission: boolean;
+}
+
+export type OwnerVerification = "unsubmitted" | "pending" | "approved" | "rejected";
+export type OwnerListingStatus = "draft" | "pending" | "live" | "paused" | "archived";
+
+export interface OwnerListing extends OwnerListingInput {
+  id: string;
+  ownerId: string;
+  status: OwnerListingStatus;
+  verification: OwnerVerification;
+  updatedAt: string;
+  /** Why ParkFee sent it back, when it was not approved. */
+  rejectionReason?: string | null;
+}
+
+export interface OwnerPreferences {
+  theme: "light" | "dark" | "system";
+  hourlyPaise: number;
+  availability: OwnerAvailability;
+  autoApprove: boolean;
+  email: boolean;
+  push: boolean;
+}
+
+export interface OwnerProfile {
+  id: string;
+  role: "owner";
+  name: string;
+  email: string;
+  phone: string;
+  bio: string;
+  property: string;
+  permission: boolean;
+  onboarded: boolean;
+  verification: OwnerVerification;
+  preferences: OwnerPreferences;
+}
+
+export type OwnerNoticeKind =
+  | "new_booking" | "approval" | "arrival" | "starting" | "ending" | "extension" | "cancellation"
+  | "overstay" | "payment" | "payout" | "verification" | "review" | "message";
+
+export interface OwnerNotice {
+  id: string;
+  kind: OwnerNoticeKind;
+  title: string;
+  description: string;
+  at: string;
+  read: boolean;
+  href?: string;
+}
+
+/** GET /api/owner/workspace: everything the owner app shows, in one call. */
+export interface OwnerWorkspace {
+  owner: OwnerProfile;
+  listings: OwnerListing[];
+  bookings: OwnerBooking[];
+  entries: OwnerEntry[];
+  notifications: OwnerNotice[];
+  payout: OwnerPayoutSummary;
+}

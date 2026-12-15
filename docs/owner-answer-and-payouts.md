@@ -79,7 +79,7 @@ caller must be a host.
 | Route | What |
 |---|---|
 | `GET /api/owner/bookings` | The owner's bookings, plates masked, `answerBy` on waiting requests |
-| `POST /api/owner/bookings/:id/actions` | `{ action: "approve" \| "reject", reason? }`. 409 when it's no longer waiting or ran out. Other actions answer 501 for now. |
+| `POST /api/owner/bookings/:id/actions` | `{ action: "approve" \| "reject", reason? }`. 409 when it's no longer waiting or ran out. Check-in, departure and cancel: [owner-workspace.md](owner-workspace.md). |
 | `GET /api/owner/transactions` | Ledger entries |
 | `GET /api/owner/payouts` | `{ entries, payout }`: balance lines, payout history, commission and hold hours |
 | `POST /api/owner/payouts/requests` | Records a payout of everything ready (204). 409 while one is open or nothing is ready. |
