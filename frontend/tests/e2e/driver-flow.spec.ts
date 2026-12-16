@@ -13,6 +13,11 @@ test.beforeEach(async ({ request }) => {
  */
 test("search, filter, pick a time, book with cash on arrival and see the confirmation", async ({ page }, info) => {
   const errors = watchErrors(page);
+  // Fixed clock: the demo's other drivers book different times each day, and at
+  // some hours both covered spaces near Jayanagar Metro are taken for the default
+  // search time, so the details page offers "Pick another time" instead. On this
+  // Tuesday the first one is free from 10:30 to 12:30.
+  await page.clock.install({ time: new Date("2027-01-12T10:05:00+05:30") });
   await signInDemo(page);
 
   // Home: destination search
