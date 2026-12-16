@@ -1,6 +1,6 @@
 # Authentication
 
-One ParkFee account works everywhere in the one app: driving, Host mode (`/host`) and the admin space. People sign in with **Google (through Firebase Authentication)** or with **email and password**. Mock mode keeps its in-browser demo accounts and needs none of this.
+One ParkFee account works everywhere in the one app: driving, Host mode (`/host`) and the admin space. People sign in with **Google (through Firebase Authentication)** or with **email and password**. Mock mode keeps its in-browser demo accounts for email and password, but Google there is real too: the same Firebase popup, which signs in to (or creates) the browser account for that Google email. Mock mode never fakes a Google sign-in.
 
 ## How it fits together
 
@@ -64,7 +64,7 @@ SUPABASE_SERVICE_ROLE_KEY=...
 NEXT_PUBLIC_GOOGLE_AUTH_ENABLED=false
 ```
 
-The "Continue with Google" button only shows once the four Firebase values are set (and always in mock mode, where it signs in the demo account).
+In shared mode the "Continue with Google" button only shows once the four Firebase values are set. In mock mode it always shows; without the Firebase values it says Google sign-in isn't set up instead of signing anyone in. Mock mode only needs the four `NEXT_PUBLIC_FIREBASE_*` values (no Supabase).
 
 ### 3. Supabase (Authentication settings)
 

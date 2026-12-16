@@ -2,7 +2,9 @@
  * authService: email + password, Google sign-in, persistent sessions, logout
  * and password reset.
  * - mock:   accounts live in the browser (labelled "mock sign-in"); a cookie
- *           lets the route proxy gate pages. Demo login: driver@parkfee.dev / ParkFee2026
+ *           lets the route proxy gate pages. Demo login: driver@parkfee.dev / ParkFee2026.
+ *           Google is the real Google popup (Firebase, NEXT_PUBLIC_FIREBASE_*),
+ *           which signs in to the browser account with that Google email.
  * - shared: the shared Supabase Auth project (no separate auth database). The
  *           session persists in Supabase's cookies; the driver profile comes
  *           from the shared backend's GET /me. Roles are checked by the backend
@@ -14,7 +16,8 @@
  */
 import { APP_MODE, MOCK_SESSION_COOKIE } from "@shared/driver/config";
 import type { Session, User } from "@shared/driver/types";
-import { firebaseGoogleEnabled, googleIdToken } from "@/lib/firebase-google";
+import { features } from "@shared/lib/env";
+import { firebaseGoogleEnabled, GOOGLE_NOT_SET_UP, googleSignIn } from "@/lib/firebase-google";
 import { ServiceError } from "./errors";
 import { request, setTokenProvider } from "./http";
 import { latency, load, mutate, suspensionOf, uuid } from "./mock/store";
@@ -100,8 +103,32 @@ export const mockAuth: AuthService = {
     return { session, needsEmailConfirmation: false };
   },
   async signInWithGoogle() {
-    // Mock Google: signs in the demo account. Clearly labelled in the UI.
-    return this.signIn("driver@parkfee.dev", load().accounts.find((a) => a.user.email === "driver@parkfee.dev")?.password ?? "");
+    // The real Google popup (Firebase), then the demo account for that Google
+    // email in this browser: found by email, or created on the first sign-in.
+    if (!firebaseGoogleEnabled) throw new ServiceError(GOOGLE_NOT_SET_UP, "unavailable", 503);
+    // googleSignIn() must run before any other await: browsers block popups opened later.
+    const google = await googleSignIn();
+    const email = norm(google.email);
+    const found = load().accounts.find((a) => a.user.email === email);
+    if (found && suspensionOf(load(), found.user.id)) throw new ServiceError("This account is suspended. Contact ParkFee support to appeal.", "forbidden", 403);
+    const user = mutate((s) => {
+      let acc = s.accounts.find((a) => a.user.email === email);
+      if (!acc) {
+        const created_at = new Date().toISOString();
+        // No password to type: Google is the way in (Forgot password can add one).
+        acc = { user: { id: uuid(), email, full_name: google.name?.trim() || null, phone: null, avatar_url: google.photoUrl, onboarded_at: null, created_at }, password: `google:${uuid()}${uuid()}` };
+        s.accounts.push(acc);
+        s.notifications.push({ id: uuid(), user_id: acc.user.id, kind: "system", title: "Welcome to ParkFee", body: "Mock mode: bookings here are simulated. You pay owners in cash when you arrive.", href: null, read_at: null, created_at });
+      } else {
+        acc.user = { ...acc.user, full_name: acc.user.full_name ?? (google.name?.trim() || null), avatar_url: acc.user.avatar_url ?? google.photoUrl };
+      }
+      s.sessionUserId = acc.user.id;
+      return acc.user;
+    });
+    setMockCookie(true);
+    const session = mockSession(user);
+    emit(session);
+    return session;
   },
   async sendPasswordReset(email) {
     await latency(400);
@@ -207,8 +234,8 @@ export const sharedAuth: AuthService = {
   },
   async signInWithGoogle(next = "/") {
     if (firebaseGoogleEnabled) {
-      // googleIdToken() must run before any other await: it opens the popup, and browsers block popups opened later.
-      const idToken = await googleIdToken();
+      // googleSignIn() must run before any other await: it opens the popup, and browsers block popups opened later.
+      const { idToken } = await googleSignIn();
       // Always this app's own route (not NEXT_PUBLIC_API_BASE_URL): it sets this site's session cookie.
       let res: Response;
       try {
@@ -225,6 +252,7 @@ export const sharedAuth: AuthService = {
       emit(s);
       return s;
     }
+    if (!features.googleAuth) throw new ServiceError(GOOGLE_NOT_SET_UP, "unavailable", 503);
     const sb = await supabase();
     const { error } = await sb.auth.signInWithOAuth({ provider: "google", options: { redirectTo: `${siteUrl()}/auth/callback?next=${encodeURIComponent(next)}` } });
     if (error) throw new ServiceError(error.message, "unknown");
