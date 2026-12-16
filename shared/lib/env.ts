@@ -57,7 +57,7 @@ export const firebaseConfig = publicEnv.NEXT_PUBLIC_FIREBASE_API_KEY && publicEn
   : null;
 
 export const features = {
-  /** Show "Continue with Google": through Firebase when it's configured, else Supabase's own Google provider. */
+  /** Google sign-in is set up: through Firebase when it's configured, else (shared mode only) Supabase's own Google provider. */
   googleAuth: Boolean(firebaseConfig) || publicEnv.NEXT_PUBLIC_GOOGLE_AUTH_ENABLED === "true",
   firebaseGoogle: Boolean(firebaseConfig),
   phoneAuth: publicEnv.NEXT_PUBLIC_PHONE_AUTH_ENABLED === "true",
