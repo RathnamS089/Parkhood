@@ -49,6 +49,7 @@ Next.js 16 (App Router) · React 19 · TypeScript · Tailwind CSS 4 · Radix pri
 4. **Apply the database migrations**, either:
    - Supabase CLI (the `supabase/` folder is inside `backend/`): `npx supabase link --workdir backend --project-ref <ref>` then `npx supabase db push --workdir backend`, or
    - Dashboard (simplest): open SQL Editor, paste all of `backend/supabase/setup/dev-reset-and-setup.sql` and run it once. It wipes the `public` schema first, so only use it on a project with no real data. It runs as one transaction and can be re-run safely. Rebuild it after changing migrations with `./backend/scripts/build-setup-sql.sh`.
+   - Dashboard, one file at a time (keeps your data): run each file in `backend/supabase/migrations` in order, oldest first. A file can need the ones before it (000013 stops with a message naming what to run first). To see which ones a project already has, run `backend/supabase/scripts/migration-status.sql`; it lists every file with yes or no. 000008 onwards are safe to re-run, except 000014; if you re-run an older file, run every later one again after it, because later files replace some of its functions.
    - Optional demo listings: run `backend/supabase/seed.sql` the same way.
 5. **Auth settings** (Supabase → Authentication), details in [docs/authentication.md](docs/authentication.md):
    - URL Configuration: Site URL `http://localhost:3000` (and your Vercel URL later); add `http://localhost:3000/**` and `https://<your-domain>/**` to Redirect URLs (that covers `/auth/confirm` and `/auth/callback`).
@@ -118,7 +119,7 @@ backend/                 server-only code, compiled into the Next.js app
                          driver booking flow (bookings/), owner workspace (owner/), public lots source,
                          owner link store (mock mode)
   content/               osm-parking.json, the OpenStreetMap snapshot of Bengaluru's public lots
-  supabase/              migrations, seed, one-paste setup SQL, grant-admin script, test shim
+  supabase/              migrations, seed, one-paste setup SQL, grant-admin and migration-status scripts, test shim
   scripts/               build-setup-sql.sh, db-test-reset.sh, fetch-osm-parking.mjs, seed-public-lots.mjs
   tests/                 database tests (db/) and server unit tests (unit/)
 shared/                  code both sides use: types (db, driver API, admin), app config and RULES,

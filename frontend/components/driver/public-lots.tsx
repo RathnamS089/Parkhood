@@ -78,13 +78,15 @@ export function PublicLotCard({ lot, href, active, onHover }: { lot: PublicLot; 
   );
 }
 
-/** Credit lines the licences ask for: OpenStreetMap for the lot data, Mapillary for the photos. */
+/** Credit lines the licences ask for: OpenStreetMap for the lot data, Mapillary and Wikimedia Commons for the photos. */
 export function LotCredits({ data, className }: { data: { lots: PublicLot[]; attribution: { text: string; url: string } }; className?: string }) {
-  const photos = data.lots.some((l) => l.photos.length);
+  const photos = data.lots.some((l) => l.photos.some((p) => p.source !== "commons"));
+  const commons = data.lots.some((l) => l.photos.some((p) => p.source === "commons"));
   return (
     <p className={cn("text-[12px] text-muted-foreground", className)}>
       Lot data <a href={data.attribution.url} target="_blank" rel="noreferrer" className="underline underline-offset-2">{data.attribution.text}</a>.
-      {photos && <> Street photos <a href={MAPILLARY_LICENCE_URL} target="_blank" rel="noreferrer" className="underline underline-offset-2">{MAPILLARY_ATTRIBUTION}</a>; open a lot to see who took each one.</>}
+      {photos && <> Street photos <a href={MAPILLARY_LICENCE_URL} target="_blank" rel="noreferrer" className="underline underline-offset-2">{MAPILLARY_ATTRIBUTION}</a>{commons ? " and Wikimedia Commons authors" : ""}; open a lot to see who took each one.</>}
+      {!photos && commons && <> Street photos from Wikimedia Commons authors; open a lot to see who took each one and its licence.</>}
     </p>
   );
 }
@@ -123,17 +125,23 @@ export function PublicLotsSection({ data, loading, query, activeId, onHover, tit
   );
 }
 
-/** Who took a photo, linked to it on Mapillary, as CC BY-SA asks. */
+/** Who took a photo, linked to it on Mapillary or Wikimedia Commons, with its licence, as CC BY and CC BY-SA ask. */
 export function PhotoCredit({ photo, className }: { photo: PublicLot["photos"][number]; className?: string }) {
   const when = photo.captured_at ? new Intl.DateTimeFormat("en-IN", { month: "short", year: "numeric" }).format(new Date(photo.captured_at)) : null;
+  const commons = photo.source === "commons";
+  const page = commons ? photo.page_url : photoPageUrl(photo.id);
+  const by = `Photo${photo.creator ? ` by ${photo.creator}` : ""}`;
+  const licence = commons ? `Wikimedia Commons${photo.licence ? `, ${photo.licence}` : ""}` : "Mapillary, CC BY-SA 4.0";
+  const licenceUrl = commons ? photo.licence_url : MAPILLARY_LICENCE_URL;
   return (
     <span className={cn("text-[12px] text-muted-foreground", className)}>
-      <a href={photoPageUrl(photo.id)} target="_blank" rel="noreferrer" className="underline decoration-dotted underline-offset-2 hover:text-foreground">
-        Photo{photo.creator ? ` by ${photo.creator}` : ""}
-      </a>
+      {page
+        ? <a href={page} target="_blank" rel="noreferrer" className="underline decoration-dotted underline-offset-2 hover:text-foreground">{by}</a>
+        : by}
       {when && `, ${when}`}
       {photo.distance_m != null && `, ${photo.distance_m} m from the lot`}
-      {" · "}<a href={MAPILLARY_LICENCE_URL} target="_blank" rel="noreferrer" className="hover:text-foreground">Mapillary, CC BY-SA 4.0</a>
+      {" · "}{licenceUrl ? <a href={licenceUrl} target="_blank" rel="noreferrer" className="hover:text-foreground">{licence}</a> : licence}
+      {photo.upscaled && " · AI-upscaled"}
     </span>
   );
 }
