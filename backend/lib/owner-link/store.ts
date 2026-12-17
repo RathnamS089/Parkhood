@@ -50,7 +50,8 @@ function state(): LinkState {
   let s = fresh();
   if (process.env.OWNER_LINK_FILE !== "off") {
     try {
-      const saved = JSON.parse(readFileSync(FILE, "utf8")) as LinkState;
+      // The file lives in the temp folder: turbopackIgnore stops the build from tracing the whole project for it.
+      const saved = JSON.parse(readFileSync(/*turbopackIgnore: true*/ FILE, "utf8")) as LinkState;
       if (saved?.epoch && saved.listings && saved.bookings) s = { ...fresh(), ...saved };
     } catch {
       // No saved link yet.
@@ -68,7 +69,7 @@ function changed(s: LinkState) {
   if (g.__parkfeeOwnerLinkSave) clearTimeout(g.__parkfeeOwnerLinkSave);
   g.__parkfeeOwnerLinkSave = setTimeout(() => {
     g.__parkfeeOwnerLinkSave = null;
-    writeFile(FILE, JSON.stringify(s), () => {});
+    writeFile(/*turbopackIgnore: true*/ FILE, JSON.stringify(s), () => {});
   }, 400);
 }
 
