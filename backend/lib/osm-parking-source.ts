@@ -2,7 +2,7 @@ import "server-only";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import snapshot from "@backend/content/osm-parking.json";
 import { OVERPASS_URL, haversine, lotsNear, overpassQuery, toPublicLots, type OsmElement, type PublicLot } from "@shared/lib/osm-parking";
-import { fromLotRow, type PublicLotRow } from "@shared/lib/public-lots";
+import { fromLotRow, oneLotPerPhoto, type PublicLotRow } from "@shared/lib/public-lots";
 
 export type LotsSource = "database" | "snapshot" | "live" | "unavailable";
 
@@ -38,8 +38,8 @@ export async function publicLotById(id: string, from?: { lat: number; lng: numbe
 }
 
 /**
- * Lots from the public_lots table (filled by backend/scripts/seed-public-lots.mjs).
- * null when Supabase isn't set up, the table is missing or empty, so the
+ * Lots from the public_lots table (filled by backend/scripts/seed-public-lots.mjs),
+ * never showing the same photo on two lots. null when Supabase isn't set up, the table is missing or empty, so the
  * caller falls back to the snapshot or Overpass.
  */
 export async function databaseLotsNear(at: { lat: number; lng: number }, radiusM: number, limit: number, client: SupabaseClient | null = lotsDb()): Promise<PublicLot[] | null> {
@@ -47,7 +47,8 @@ export async function databaseLotsNear(at: { lat: number; lng: number }, radiusM
   try {
     const { data, error } = await client.rpc("public_lots_near", { p_lat: at.lat, p_lng: at.lng, p_radius_m: radiusM, p_limit: limit });
     if (error || !Array.isArray(data)) return null;
-    if (data.length) return (data as PublicLotRow[]).map((r) => fromLotRow(r, photoBase()));
+    // Neighbouring lots can share a photo: it stays only on the lot it was taken closest to.
+    if (data.length) return oneLotPerPhoto((data as PublicLotRow[]).map((r) => fromLotRow(r, photoBase())));
     // Nothing nearby: only trust that if the table has been seeded at all.
     const { count } = await client.from("public_lots").select("id", { count: "exact", head: true });
     return count ? [] : null;
