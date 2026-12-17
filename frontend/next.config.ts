@@ -25,6 +25,10 @@ const nextConfig: NextConfig = {
   // Cache Components is off: almost every page here is per-user and reads the
   // auth cookie, so classic dynamic rendering is simpler and safer.
   cacheComponents: false,
+  // The build type-checks the app only. Tests use the repo root's dev tools
+  // (vitest, Playwright, pg), which Vercel doesn't install when its Root
+  // Directory is frontend/; `npm run typecheck` still checks them.
+  typescript: { tsconfigPath: "tsconfig.build.json" },
   turbopack: {
     root: repoRoot,
     rules: {
