@@ -36,7 +36,8 @@ export function LotPicture({ lot, index = 0, className, eager }: { lot: PublicLo
   const photo = lot.photos[index];
   if (!photo || broken) {
     return (
-      <span className={cn("grid place-items-center bg-field text-muted-foreground", className)}>
+      // grid goes last so a caller's "block" can't undo the centring (cn keeps the later display class).
+      <span className={cn("bg-field text-muted-foreground", className, "grid place-items-center")}>
         <span className="flex flex-col items-center gap-1.5 text-[13px]">
           {lot.vehicle === "two_wheeler" ? <Bike className="size-7" aria-hidden /> : <Car className="size-7" aria-hidden />}
           No street photo yet

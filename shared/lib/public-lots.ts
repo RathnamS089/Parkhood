@@ -37,6 +37,12 @@ export interface StoredLotPhoto {
   width?: number | null;
   /** True when the stored copy was enlarged with an AI upscaler (Real-ESRGAN). */
   upscaled?: boolean;
+  /**
+   * Commons photos only: the COMMONS_RULES version the photo passed. Photos
+   * without it were picked by the first, looser fallback (insects, food, a
+   * scooter...) and are never shown.
+   */
+  vetted?: number;
 }
 
 export interface PublicLotRow {
@@ -77,13 +83,19 @@ const SAFE_PATH = /^(node|way|relation)-[0-9]{1,15}\/(commons-)?[0-9]{1,30}\.jpg
 const SAFE_PAGE = /^https:\/\/commons\.wikimedia\.org\/wiki\/File:[^\s"<>]{1,300}$/;
 const SAFE_LICENCE_URL = /^https:\/\/creativecommons\.org\/[^\s"<>]{1,200}$/;
 
+/** True for a stored photo the app may show: every Mapillary photo, and Commons photos that passed the current rules. */
+export function showablePhoto(p: Pick<StoredLotPhoto, "source" | "vetted">) {
+  return p.source !== "commons" || (typeof p.vetted === "number" && p.vetted >= COMMONS_RULES);
+}
+
 /**
  * Row to lot. Stored photos become Storage URLs (needs the project URL); a
  * lot with only the Mapillary id from the first seed falls back to the
  * /api/public-parking/photo/:id redirect, which needs MAPILLARY_ACCESS_TOKEN.
+ * Commons photos from before the street-scene check are left out.
  */
 export function fromLotRow(r: PublicLotRow, supabaseUrl?: string | null): PublicLot {
-  const stored = Array.isArray(r.photos) ? r.photos : [];
+  const stored = (Array.isArray(r.photos) ? r.photos : []).filter((p) => p && showablePhoto(p));
   let photos: LotPhoto[] = supabaseUrl
     ? stored.filter((p) => p && /^[0-9]{1,30}$/.test(String(p.id)) && SAFE_PATH.test(String(p.path))).map((p): LotPhoto => {
       const base: LotPhoto = {
@@ -107,6 +119,28 @@ export function fromLotRow(r: PublicLotRow, supabaseUrl?: string | null): Public
     ...(r.distance_m != null ? { distance_m: r.distance_m } : {}),
     photos,
   };
+}
+
+/** One key per picture across both sources, for "never the same photo on two lots". */
+export const photoKey = (p: { id: string; source?: "mapillary" | "commons" | null }) => `${p.source ?? "mapillary"}:${p.id}`;
+
+/**
+ * Neighbouring lots can have been given the same photo. Each photo stays on
+ * the one lot it was taken closest to (the first listed on a tie) and is
+ * dropped from the others, which then show their next photo or none.
+ */
+export function oneLotPerPhoto<T extends { photos: LotPhoto[] }>(lots: T[]): T[] {
+  const owner = new Map<string, { at: number; d: number }>();
+  lots.forEach((l, at) => {
+    for (const p of l.photos) {
+      const k = photoKey(p), d = p.distance_m ?? Number.MAX_SAFE_INTEGER, cur = owner.get(k);
+      if (!cur || d < cur.d) owner.set(k, { at, d });
+    }
+  });
+  return lots.map((l, at) => {
+    const photos = l.photos.filter((p) => owner.get(photoKey(p))?.at === at);
+    return photos.length === l.photos.length ? l : { ...l, photos };
+  });
 }
 
 type Pt = { lat: number; lng: number };
@@ -174,14 +208,16 @@ const FACING_DEG = 50;
  * The best street photos of a lot, up to `max`: within PHOTO_MAX_DISTANCE_M,
  * flat (no 360° panoramas), the camera facing the lot first, then the
  * closest and the most recent. Near-duplicates (same spot, same direction)
- * are skipped so the pictures show the lot from different sides.
+ * are skipped so the pictures show the lot from different sides. Photos in
+ * `taken` (keys from photoKey) already belong to another lot and are skipped.
  */
-export function pickLotPhotos(images: MapillaryImage[], lot: Pt, max = PHOTOS_PER_LOT, now = Date.now()): PickedPhoto[] {
+export function pickLotPhotos(images: MapillaryImage[], lot: Pt, max = PHOTOS_PER_LOT, now = Date.now(), taken?: ReadonlySet<string>): PickedPhoto[] {
   const scored: (PickedPhoto & { score: number; at: Pt })[] = [];
   for (const img of images) {
     const c = img.computed_geometry?.coordinates ?? img.geometry?.coordinates;
     const id = String(img.id);
     if (!c || !/^\d{1,30}$/.test(id) || img.is_pano) continue;
+    if (taken?.has(photoKey({ id, source: "mapillary" }))) continue; // already another lot's photo
     if (!img.thumb_1024_url?.startsWith("https://")) continue;
     const at = { lat: c[1], lng: c[0] };
     const d = metres(at, lot);
@@ -262,8 +298,20 @@ export function commonsDate(text: string): number {
   return Date.parse(zoned);
 }
 
-/** How far from a lot a Commons photo may be. Wider than Mapillary's: Commons photos are fewer and taken from further back. */
+/**
+ * How far from a lot a Commons photo may be. Commons is searched by where a
+ * photo was taken, and most photos near a lot are of something else, so a
+ * photo has to say what it shows (see commonsScene): one of parking may be up
+ * to 200 m away, one of a street at most 80 m.
+ */
 export const COMMONS_MAX_DISTANCE_M = 200;
+export const COMMONS_STREET_DISTANCE_M = 80;
+/**
+ * Version of the rules a Commons photo must pass to be shown. Bump it when the
+ * rules get stricter: stored photos from older rules are then hidden until
+ * `npm run data:seed-lots -- --redo-commons` checks them again.
+ */
+export const COMMONS_RULES = 2;
 /** Width asked of Commons. It only scales down, so a smaller original comes back at its own size. */
 export const COMMONS_WIDTH = 2048;
 /** Narrower photos are left out: too small to show well even after upscaling. */
@@ -275,7 +323,7 @@ export function commonsSearchUrl(at: Pt, radiusM = COMMONS_MAX_DISTANCE_M) {
     action: "query", format: "json", formatversion: "2", generator: "geosearch",
     ggscoord: `${at.lat.toFixed(6)}|${at.lng.toFixed(6)}`, ggsradius: String(radiusM), ggsnamespace: "6", ggslimit: "30",
     prop: "imageinfo|coordinates", iiprop: "url|size|mime|extmetadata",
-    iiextmetadatafilter: "LicenseShortName|LicenseUrl|Artist|Credit|DateTimeOriginal|Restrictions",
+    iiextmetadatafilter: "LicenseShortName|LicenseUrl|Artist|Credit|DateTimeOriginal|Restrictions|ImageDescription|ObjectName|Categories",
     iiurlwidth: String(COMMONS_WIDTH), maxlag: "5",
   });
   return `${COMMONS_API}?${q}`;
@@ -296,6 +344,8 @@ export interface CommonsPage {
 export interface PickedCommonsPhoto {
   id: string;
   title: string;
+  /** What it shows, from its title, description and categories. */
+  scene: "parking" | "street";
   creator: string | null;
   captured_at: string | null;
   distance_m: number;
@@ -325,13 +375,47 @@ export function commonsLicenceOk(shortName: string) {
 
 /** Words in a file name that say it isn't a street view of the place. */
 const NOT_A_STREET = /\b(map|logo|locator|diagram|plan|chart|svg|icon|flag|seal|emblem|portrait|selfie|signature|document|scan)\b/i;
+/** A photo of parking: the best kind of Commons photo for a lot. */
+const PARKING = /\b(parking|car ?parks?|parking (lots?|garages?|areas?)|multi-?level car ?park)\b/i;
+/** A photo of a street or a place on one, where a lot would be in view. */
+const STREET = new RegExp([
+  String.raw`roads?|streets?|lanes?|avenues?|boulevards?|highways?|expressways?|tollways?|ring road`,
+  String.raw`junctions?|intersections?|interchanges?|crossroads?|circles?|signals?|traffic|flyovers?|overpass(es)?|underpass(es)?|grade separators?`,
+  String.raw`metro|viaducts?|railway stations?|train stations?|bus (stands?|stops?|stations?|depots?|terminals?|terminus)`,
+  String.raw`sidewalks?|footpaths?|pavements?|\d+(st|nd|rd|th) (cross|main)`,
+].map((s) => `\\b(${s})\\b`).join("|"), "i");
+/**
+ * Close-ups of something else, even when the title or a category names a
+ * street ("Street food in Bengaluru", "Butterfly by the road"): animals,
+ * plants, food and drink, people's portraits, insides of buildings.
+ */
+const OTHER_SUBJECT = new RegExp(`\\b(${[
+  String.raw`insects?|beetles?|butterfl(y|ies)|moths?|caterpillars?|spiders?|ants?|bees?|wasps?|aphids?|bugs?|dragonfl(y|ies)|lepidoptera|coleoptera|arthropods?`,
+  String.raw`birds?|animals?|mammals?|reptiles?|lizards?|snakes?|frogs?|dogs?|cats?|cows?|cattle|monkeys?|squirrels?|fauna|wildlife|species`,
+  String.raw`flowers?|blooms?|blossoms?|leaf|leaves|plants?|fung(i|us)|mushrooms?|flora`,
+  String.raw`food|foods|cuisine|dish(es)?|snacks?|meals?|drinks?|coffee|tea|chai|beverages?|fruits?|vegetables?|desserts?|sweets`,
+  String.raw`portraits?|selfies?|headshots?|baristas?|interiors?|inside|indoors?`,
+].join("|")})\\b`, "i");
+
+/** What a Commons photo shows, from its title, description and categories: parking, a street, or neither (null). */
+export function commonsScene(page: Pick<CommonsPage, "title" | "imageinfo">): "parking" | "street" | null {
+  const meta = page.imageinfo?.[0]?.extmetadata ?? {};
+  const words = [page.title ?? "", metaText(meta.ObjectName), plainText(metaText(meta.ImageDescription), 500) ?? "", metaText(meta.Categories).replace(/\|/g, " ; ")]
+    .join(" ; ").replace(/^File:/, "").replace(/[_-]+/g, " ");
+  if (NOT_A_STREET.test(page.title ?? "") || OTHER_SUBJECT.test(words)) return null;
+  if (PARKING.test(words)) return "parking";
+  return STREET.test(words) ? "street" : null;
+}
 
 /**
  * The best Commons photos of a lot, up to `max`: JPEG photos under a free
- * licence, at least COMMONS_MIN_WIDTH wide, within COMMONS_MAX_DISTANCE_M,
- * closest first, with bigger pictures winning among close ones.
+ * licence, at least COMMONS_MIN_WIDTH wide, that say they show parking
+ * (within COMMONS_MAX_DISTANCE_M) or a street (within
+ * COMMONS_STREET_DISTANCE_M). Parking first, then the closest, with bigger
+ * pictures winning among close ones. Photos in `taken` already belong to
+ * another lot.
  */
-export function pickCommonsPhotos(answer: { query?: { pages?: CommonsPage[] | Record<string, CommonsPage> } } | null, lot: Pt, max = PHOTOS_PER_LOT): PickedCommonsPhoto[] {
+export function pickCommonsPhotos(answer: { query?: { pages?: CommonsPage[] | Record<string, CommonsPage> } } | null, lot: Pt, max = PHOTOS_PER_LOT, taken?: ReadonlySet<string>): PickedCommonsPhoto[] {
   const raw = answer?.query?.pages;
   const pages = Array.isArray(raw) ? raw : raw ? Object.values(raw) : [];
   const out: (PickedCommonsPhoto & { score: number })[] = [];
@@ -339,7 +423,10 @@ export function pickCommonsPhotos(answer: { query?: { pages?: CommonsPage[] | Re
     const info = p.imageinfo?.[0];
     const c = p.coordinates?.[0];
     if (!info || !c || typeof p.pageid !== "number" || !p.title) continue;
-    if (info.mime !== "image/jpeg" || NOT_A_STREET.test(p.title)) continue;
+    if (info.mime !== "image/jpeg") continue;
+    if (taken?.has(photoKey({ id: String(p.pageid), source: "commons" }))) continue;
+    const scene = commonsScene(p);
+    if (!scene) continue; // a beetle, a plate of food, a scooter...: not a picture of the lot or its street
     const meta = info.extmetadata ?? {};
     const licence = plainText(metaText(meta.LicenseShortName), 40);
     if (!licence || !commonsLicenceOk(licence) || metaText(meta.Restrictions).trim()) continue;
@@ -348,17 +435,17 @@ export function pickCommonsPhotos(answer: { query?: { pages?: CommonsPage[] | Re
     if (!thumb?.startsWith("https://upload.wikimedia.org/") || width < COMMONS_MIN_WIDTH) continue;
     if ((info.height ?? 0) > (info.width ?? 0) * 1.6) continue; // tall slivers don't fill a 4:3 card
     const d = metres({ lat: c.lat, lng: c.lon }, lot);
-    if (d > COMMONS_MAX_DISTANCE_M) continue;
+    if (d > (scene === "parking" ? COMMONS_MAX_DISTANCE_M : COMMONS_STREET_DISTANCE_M)) continue;
     const licenceUrl = metaText(meta.LicenseUrl).replace(/^http:/, "https:");
     const date = plainText(metaText(meta.DateTimeOriginal), 40);
     const when = date ? commonsDate(date) : NaN;
     out.push({
-      id: String(p.pageid), title: p.title, creator: plainText(metaText(meta.Artist)) ?? plainText(metaText(meta.Credit)),
+      id: String(p.pageid), title: p.title, scene, creator: plainText(metaText(meta.Artist)) ?? plainText(metaText(meta.Credit)),
       captured_at: Number.isNaN(when) ? null : new Date(when).toISOString(), distance_m: Math.round(d),
       page_url: info.descriptionurl?.startsWith("https://commons.wikimedia.org/wiki/File:") ? info.descriptionurl : commonsPageUrl(p.title),
       licence, licence_url: /^https:\/\/creativecommons\.org\//.test(licenceUrl) ? licenceUrl : null,
       thumb_url: thumb, width,
-      score: d - Math.min(width, COMMONS_WIDTH) / 40,
+      score: (scene === "parking" ? 0 : 1000) + d - Math.min(width, COMMONS_WIDTH) / 40,
     });
   }
   out.sort((a, b) => a.score - b.score);
